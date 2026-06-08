@@ -68,15 +68,22 @@ export default function App() {
     try {
       // 1. Fetch active representatives databases
       const repsList = await getRepsList(accessToken);
-      setReps(repsList);
 
       // Check if logged-in user name/email correlates to registered rep profile
       const loggedEmail = currentUser.email?.toLowerCase().trim();
+      let updatedReps = [...repsList];
       const matchRep = repsList.find(r => r.email.toLowerCase().trim() === loggedEmail);
       if (matchRep) {
         setCurrentUserRepName(matchRep.name);
         triggerAlert(`Welcome back, ${matchRep.name}! Profile locked of record logs.`, "success");
+      } else {
+        const userDisplayName = currentUser.displayName || "Representative";
+        setCurrentUserRepName(userDisplayName);
+        if (loggedEmail) {
+          updatedReps.push({ name: userDisplayName, email: loggedEmail });
+        }
       }
+      setReps(updatedReps);
 
       // 2. Fetch supervisor database privileges list
       const supervisorsList = await getSupervisors(accessToken);

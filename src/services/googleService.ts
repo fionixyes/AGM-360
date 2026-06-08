@@ -427,27 +427,53 @@ export async function repLogin(repName: string, repEmail: string, password: stri
 // === SUPERVISOR LOGIN & SYSTEM DATA ===
 
 export async function getSupervisors(token: string): Promise<{ name: string; email: string; signature?: string }[]> {
-  await ensureSheetAndHeaders(
-    REFUND_ESCALATION_SHEET_ID,
-    "SUPERVISORS",
-    ["Name", "Email", "Password", "Signature"],
-    token
-  );
+  const hardcoded: { name: string; email: string; signature?: string }[] = [
+    { name: "Gabriela Sequeira", email: "gabriela.sequeira@agmarketingflorida.com" },
+    { name: "Jennifer Norris", email: "jen@agmarketingflorida.com" },
+    { name: "Luis Centeno", email: "lcenteno@agmarketingflorida.com" },
+    { name: "Maria Cano", email: "mcano@agmarketingflorida.com" },
+    { name: "Mari Lacayo", email: "mari.lacayo@agmarketingflorida.com" },
+    { name: "Sergio Larios", email: "slarios@agmarketingflorida.com" },
+    { name: "Yenesome Samuel", email: "yenesome.samuel@agmarketingflorida.com" }
+  ];
 
-  const data = await getSheetValues(REFUND_ESCALATION_SHEET_ID, "SUPERVISORS!A1:D100", token);
-  if (!data || data.length < 2) return [];
+  try {
+    await ensureSheetAndHeaders(
+      REFUND_ESCALATION_SHEET_ID,
+      "SUPERVISORS",
+      ["Name", "Email", "Password", "Signature"],
+      token
+    );
 
-  const supervisors = [];
-  for (let i = 1; i < data.length; i++) {
-    if (data[i][0] && data[i][1]) {
-      supervisors.push({
-        name: String(data[i][0]).trim(),
-        email: String(data[i][1]).trim(),
-        signature: data[i][3] ? String(data[i][3]).trim() : ""
-      });
+    const data = await getSheetValues(REFUND_ESCALATION_SHEET_ID, "SUPERVISORS!A1:D100", token);
+    if (!data || data.length < 2) {
+      return hardcoded;
     }
+
+    const supervisors = [...hardcoded];
+    for (let i = 1; i < data.length; i++) {
+      if (data[i][0] && data[i][1]) {
+        const rowName = String(data[i][0]).trim();
+        const rowEmail = String(data[i][1]).trim().toLowerCase();
+        const rowSignature = data[i][3] ? String(data[i][3]).trim() : "";
+
+        if (rowName && rowEmail) {
+          // Avoid duplicating if they are already in the list
+          if (!supervisors.some(s => s.email.toLowerCase().trim() === rowEmail)) {
+            supervisors.push({
+              name: rowName,
+              email: rowEmail,
+              signature: rowSignature
+            });
+          }
+        }
+      }
+    }
+    return supervisors;
+  } catch (err) {
+    console.warn("Failed to retrieve supervisors sheet, using static whitelist fallback", err);
+    return hardcoded;
   }
-  return supervisors;
 }
 
 export async function verifySupervisorLogin(name: string, pass: string, token: string) {
@@ -470,46 +496,90 @@ export async function verifySupervisorLogin(name: string, pass: string, token: s
 // === UNIFIED REFUND STATUS FINDER ===
 
 export async function searchRefundStatus(orderNumber: string, name: string, token: string) {
-  const values = await getSheetValues(NEW_REFUND_SHEET_ID, "Sent Refund!A1:K3000", token);
-  if (!values || values.length < 2) {
-    return { ok: false, message: "No data available in Sent Refund database." };
+  let sheetName = "Sent Refund";
+  
+  try {
+    // Dynamically retrieve spreadsheet info to find matching sheets
+    const spreadsheetInfo = await callGoogleAPI(
+      `https://sheets.googleapis.com/v4/spreadsheets/${NEW_REFUND_SHEET_ID}`,
+      { method: "GET" },
+      token
+    );
+    if (spreadsheetInfo && spreadsheetInfo.sheets && spreadsheetInfo.sheets.length > 0) {
+      const titles: string[] = spreadsheetInfo.sheets.map((s: any) => s.properties.title);
+      console.log("Dynamically discovered Sheet Tabs in refund status spreadsheet:", titles);
+      
+      // Try to find a sheet containing 'refund' or 'sent'
+      const matchedTitle = titles.find(t => 
+        t.toLowerCase().includes("refund") || 
+        t.toLowerCase().includes("sent")
+      );
+      if (matchedTitle) {
+        sheetName = matchedTitle;
+      } else {
+        sheetName = titles[0]; // fallback to first tab
+      }
+    }
+  } catch (err) {
+    console.warn("Failed to dynamically read sheets metadata, using fallback tab 'Sent Refund'", err);
+    sheetName = "Sent Refund";
   }
 
-  const header = values[0].map(h => String(h).trim().toLowerCase());
+  console.log(`Querying Sheet Tab '${sheetName}' in spreadsheet: ${NEW_REFUND_SHEET_ID}`);
+
+  const values = await getSheetValues(NEW_REFUND_SHEET_ID, `${sheetName}!A1:K3000`, token);
+  if (!values || values.length < 1) {
+    return { ok: false, message: `No data available in '${sheetName}' tab database.` };
+  }
+
+  // Find headers from row 0, if row 0 doesn't have words, find headers from index 0 or 1
+  let headerRowIndex = 0;
+  for (let i = 0; i < Math.min(values.length, 5); i++) {
+    if (values[i] && values[i].some(v => String(v).trim().length > 0)) {
+      headerRowIndex = i;
+      break;
+    }
+  }
+
+  const header = (values[headerRowIndex] || []).map(h => String(h).trim().toLowerCase());
+  console.log("Calculated header columns mapped as:", header);
+
   const col = {
-    name: header.indexOf("name"),
-    fullName: header.indexOf("first and last name"),
-    order: header.findIndex(h => h === "order#" || h === "order #"),
-    refundType: header.indexOf("refund type"),
-    amount: header.indexOf("amount"),
-    status: header.indexOf("status"),
-    requestedDate: header.indexOf("requested date"),
-    eta: header.indexOf("eta"),
-    comment: header.indexOf("comment")
+    name: header.findIndex(h => h.includes("name") || h.includes("customer") || h.includes("client")),
+    fullName: header.indexOf("first and last name") !== -1 ? header.indexOf("first and last name") : header.indexOf("customer - first and last name"),
+    order: header.findIndex(h => h === "order#" || h === "order #" || h.includes("order") || h === "id"),
+    refundType: header.findIndex(h => h.includes("type") || h.includes("class") || h.includes("account")),
+    amount: header.findIndex(h => h.includes("amount") || h.includes("total") || h.includes("sum")),
+    status: header.findIndex(h => h.includes("status") || h.includes("stage")),
+    requestedDate: header.findIndex(h => h.includes("date") && !h.includes("eta")),
+    eta: header.findIndex(h => h.includes("eta") || h.includes("estimated")),
+    comment: header.findIndex(h => h.includes("comment") || h.includes("note") || h.includes("detail"))
   };
 
+  // If order column is still not found, try using first column (index 0) or second (index 1) as search
   if (col.order === -1) {
-    return { ok: false, message: "Order# column was not found in database headers." };
+    console.warn("Could not find order status header. Fallback to index 0/1 checking.");
+    col.order = 0;
   }
 
   const matches: any[] = [];
   const searchOrderVal = orderNumber ? orderNumber.replace(/\s+/g, "").toLowerCase() : "";
   const searchNameVal = name ? name.replace(/\s+/g, " ").toLowerCase() : "";
 
-  for (let i = 1; i < values.length; i++) {
+  for (let i = headerRowIndex + 1; i < values.length; i++) {
     const row = values[i];
-    const rowOrder = String(row[col.order] || "").replace(/\s+/g, "").toLowerCase();
+    const rowOrder = col.order !== -1 ? String(row[col.order] || "").replace(/\s+/g, "").toLowerCase() : "";
     
     // Exact or alt-lookups matches
     let isMatch = false;
     let foundViaAlternative = false;
 
-    if (searchOrderVal && rowOrder === searchOrderVal) {
+    if (searchOrderVal && rowOrder && rowOrder === searchOrderVal) {
       isMatch = true;
     }
 
     // Checking embedded comment columns for alternative order references
-    if (searchOrderVal && !isMatch && col.comment !== -1) {
+    if (searchOrderVal && !isMatch && col.comment !== -1 && row[col.comment]) {
       const comment = String(row[col.comment] || "").toLowerCase();
       if (comment.includes(searchOrderVal)) {
         isMatch = true;
@@ -527,28 +597,34 @@ export async function searchRefundStatus(orderNumber: string, name: string, toke
       }
 
       if (nameMatch && (orderNumber || name)) {
-        let amount = String(row[col.amount] || "").replace(/^-/, "");
+        let amount = col.amount !== -1 ? String(row[col.amount] || "").replace(/^-/, "") : "";
         if (amount && !amount.startsWith("$")) {
-          amount = "$" + amount;
+          // If it is regular number, format it
+          const rawNum = parseFloat(amount.replace(/[$,]/g, ""));
+          if (!isNaN(rawNum)) {
+            amount = "$" + rawNum.toFixed(2);
+          } else {
+            amount = "$" + amount;
+          }
         }
 
         matches.push({
-          name: col.name !== -1 ? String(row[col.name] || "") : (col.fullName !== -1 ? String(row[col.fullName]) : ""),
-          orderNumber: String(row[col.order]),
-          refundType: col.refundType !== -1 ? String(row[col.refundType]) : "",
-          amount,
-          status: col.status !== -1 ? String(row[col.status]) : "Pending",
-          requestedDate: col.requestedDate !== -1 ? String(row[col.requestedDate]) : "",
-          eta: col.eta !== -1 ? String(row[col.eta]) : "",
+          name: col.name !== -1 ? String(row[col.name] || "") : (col.fullName !== -1 ? String(row[col.fullName] || "") : "N/A"),
+          orderNumber: col.order !== -1 ? String(row[col.order] || "") : "N/A",
+          refundType: col.refundType !== -1 ? String(row[col.refundType] || "") : "N/A",
+          amount: amount || "N/A",
+          status: col.status !== -1 ? String(row[col.status] || "Pending") : "Pending",
+          requestedDate: col.requestedDate !== -1 ? String(row[col.requestedDate] || "") : "N/A",
+          eta: col.eta !== -1 ? String(row[col.eta] || "") : "N/A",
           foundViaAlternative,
-          alternativeOrderNumber: foundViaAlternative ? String(row[col.order]) : ""
+          alternativeOrderNumber: foundViaAlternative ? (col.order !== -1 ? String(row[col.order] || "") : "") : ""
         });
       }
     }
   }
 
   if (matches.length === 0) {
-    return { ok: false, message: "No matching refund status records found." };
+    return { ok: false, message: "No matching refund status records found in target sheet." };
   }
 
   return { ok: true, results: matches, count: matches.length };
