@@ -141,9 +141,9 @@ export default function HRToolsDashboard({ token, supervisorName, supervisorEmai
     specificAccess: ""
   });
   const [itScriptForm, setItScriptForm] = useState({
-    fullName: "",
-    department: "",
-    email: "",
+    fullName: supervisorName || "",
+    department: "Customer Retention",
+    email: supervisorEmail || "",
     date: new Date().toISOString().split("T")[0],
     scenarioName: "",
     currentVerbatim: "",
@@ -679,21 +679,66 @@ export default function HRToolsDashboard({ token, supervisorName, supervisorEmai
         onAlert("Name and Problem description are required fields.", "error");
         return;
       }
-      finalHtml = buildItSupportTemplate({ ...itSupportForm, supervisorName, attachments: itAttachmentsList });
+      finalHtml = buildItSupportTemplate({
+        fullName: itSupportForm.fullName,
+        phoneExt: itSupportForm.phone,
+        supervisorName,
+        requestType: itSupportForm.requestType,
+        requestTypeOther: itSupportForm.requestTypeOther,
+        description: itSupportForm.description,
+        priority: itSupportForm.priority,
+        issueStartTime: itSupportForm.issueStartTime,
+        restarted: itSupportForm.restarted,
+        error: itSupportForm.error,
+        errorMessageText: itSupportForm.errorText,
+        affectingWho: itSupportForm.affecting,
+        recentSoftware: itSupportForm.recentSoftware,
+        recentSoftwareText: itSupportForm.recentSoftwareText,
+        stepsTried: itSupportForm.stepsTried,
+        recurringType: itSupportForm.recurring,
+        attachments: itAttachmentsList
+      });
       plainTextSubject = `IT Support Request - ${itSupportForm.fullName}`;
     } else if (type === "userCreation") {
       if (!itUserForm.fullName || !itUserForm.department) {
         onAlert("Full name and Team Department are required.", "error");
         return;
       }
-      finalHtml = buildUserCreationTemplate({ ...itUserForm, supervisorName });
+      finalHtml = buildUserCreationTemplate({
+        fullName: itUserForm.fullName,
+        department: itUserForm.department,
+        supervisorName,
+        corporateEmail: itUserForm.corporateEmail,
+        vpn: itUserForm.vpn,
+        crm: itUserForm.crm,
+        vici: itUserForm.vici,
+        xLite: itUserForm.xLite,
+        zoom: itUserForm.zoom,
+        kronos: itUserForm.kronos,
+        specificAccess: itUserForm.specificAccess
+      });
       plainTextSubject = `User Creation Request - ${itUserForm.fullName}`;
     } else {
       if (!itScriptForm.fullName || !itScriptForm.scenarioName || !itScriptForm.currentVerbatim || !itScriptForm.requestedChange) {
         onAlert("Required fields representing QA excerpt script updates must be supplied.", "error");
         return;
       }
-      finalHtml = buildScriptModificationTemplate({ ...itScriptForm });
+      finalHtml = buildScriptModificationTemplate({
+        fullName: itScriptForm.fullName,
+        department: itScriptForm.department,
+        requestorEmail: itScriptForm.email,
+        requestDate: itScriptForm.date,
+        scriptName: itScriptForm.scenarioName,
+        currentVerbatim: itScriptForm.currentVerbatim,
+        requestedChange: itScriptForm.requestedChange,
+        reasonForChange: itScriptForm.reasonForChange,
+        priority: itScriptForm.priority,
+        screenshot: itScriptForm.screenshot,
+        customerFeedback: itScriptForm.customerFeedback,
+        compliance: itScriptForm.compliance,
+        other: itScriptForm.other,
+        otherDocType: itScriptForm.otherDocType
+      });
       plainTextSubject = `Script Modification Request - ${itScriptForm.fullName}`;
     }
 
@@ -1425,26 +1470,127 @@ export default function HRToolsDashboard({ token, supervisorName, supervisorEmai
                 <h4 className="text-sm font-bold text-blue-600 border-b pb-2 flex items-center gap-2"><i className="fas fa-tools" /> File technical support logs</h4>
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-4 text-xs">
                   <div className="flex flex-col gap-1">
-                    <label className="text-[10px] uppercase font-bold text-slate-400">User full name:</label>
-                    <input type="text" value={itSupportForm.fullName} onChange={e => setItSupportForm({ ...itSupportForm, fullName: e.target.value })} className="p-2 border rounded-xl dark:bg-slate-950 font-bold" />
+                    <label className="text-[10px] uppercase font-bold text-slate-400">User full name *:</label>
+                    <input type="text" required value={itSupportForm.fullName} onChange={e => setItSupportForm({ ...itSupportForm, fullName: e.target.value })} className="p-2 border rounded-xl dark:bg-slate-950 font-bold" />
                   </div>
                   <div className="flex flex-col gap-1">
                     <label className="text-[10px] uppercase font-bold text-slate-400">Phone extension:</label>
                     <input type="text" value={itSupportForm.phone} onChange={e => setItSupportForm({ ...itSupportForm, phone: e.target.value })} className="p-2 border rounded-xl dark:bg-slate-950" />
                   </div>
+                  <div className="flex flex-col gap-1">
+                    <label className="text-[10px] uppercase font-bold text-slate-400">Request Type *:</label>
+                    <select value={itSupportForm.requestType} onChange={e => setItSupportForm({ ...itSupportForm, requestType: e.target.value })} className="p-2 border rounded-xl dark:bg-slate-950 font-bold">
+                      <option value="Technical Issue">Technical Issue</option>
+                      <option value="Access Request">Access Request</option>
+                      <option value="Software Installation">Software Installation</option>
+                      <option value="Network Issue">Network Issue</option>
+                      <option value="Other">Other (Please specify)</option>
+                    </select>
+                  </div>
+                  <div className="flex flex-col gap-1">
+                    <label className="text-[10px] uppercase font-bold text-slate-400">Priority Level *:</label>
+                    <select value={itSupportForm.priority} onChange={e => setItSupportForm({ ...itSupportForm, priority: e.target.value })} className="p-2 border rounded-xl dark:bg-slate-950 font-bold">
+                      <option value="Low">Low (non-urgent)</option>
+                      <option value="Medium">Medium (affects productivity)</option>
+                      <option value="High">High (critical or system down)</option>
+                    </select>
+                  </div>
+                  {itSupportForm.requestType === "Other" && (
+                    <div className="flex flex-col gap-1 col-span-2">
+                      <label className="text-[10px] uppercase font-bold text-blue-500">Specify other request type:</label>
+                      <input type="text" value={itSupportForm.requestTypeOther} onChange={e => setItSupportForm({ ...itSupportForm, requestTypeOther: e.target.value })} className="p-2 border rounded-xl dark:bg-slate-950 font-semibold" placeholder="e.g. Printer Offline" />
+                    </div>
+                  )}
                   <div className="flex flex-col gap-1 col-span-2">
-                    <label className="text-[10px] uppercase font-bold text-slate-400">Problem description:</label>
+                    <label className="text-[10px] uppercase font-bold text-slate-400">Date/Time Issue Started:</label>
+                    <input type="text" value={itSupportForm.issueStartTime} onChange={e => setItSupportForm({ ...itSupportForm, issueStartTime: e.target.value })} placeholder="e.g. Tuesday morning, June 9th at 9:15 AM" className="p-2 border rounded-xl dark:bg-slate-950" />
+                  </div>
+                  <div className="flex flex-col gap-1 col-span-2">
+                    <label className="text-[10px] uppercase font-bold text-slate-400">Problem description *:</label>
                     <textarea rows={3} value={itSupportForm.description} onChange={e => setItSupportForm({ ...itSupportForm, description: e.target.value })} placeholder="Describe details of the crash error screen..." className="p-2 border rounded-xl font-mono" />
                   </div>
-                  <div className="flex justify-between items-center bg-slate-50 dark:bg-slate-950 col-span-2 p-3.5 rounded-xl border border-dashed">
-                    <span className="font-bold">Have you restarted the application?</span>
-                    <div className="flex gap-4">
-                      {["Yes", "No"].map(v => (
-                        <label key={v} className="flex items-center gap-1 cursor-pointer font-bold select-none">
-                          <input type="radio" name="restarted" value={v} checked={itSupportForm.restarted === v} onChange={() => setItSupportForm({ ...itSupportForm, restarted: v as any })} />
-                          <span>{v}</span>
-                        </label>
-                      ))}
+
+                  <div className="col-span-2 border border-dashed rounded-xl p-4 bg-slate-50 dark:bg-slate-950 space-y-4">
+                    <h5 className="font-bold text-xs text-blue-800 uppercase tracking-widest border-b pb-1.5 flex items-center gap-1.5"><i className="fas fa-tasks" /> Troubleshooting Checklist Verification</h5>
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                      <div className="flex justify-between items-center text-[11px]">
+                        <span className="font-bold text-slate-600">Have you restarted the application?</span>
+                        <div className="flex gap-4">
+                          {["Yes", "No"].map(v => (
+                            <label key={v} className="flex items-center gap-1 cursor-pointer font-bold select-none">
+                              <input type="radio" name="restarted" value={v} checked={itSupportForm.restarted === v} onChange={() => setItSupportForm({ ...itSupportForm, restarted: v as any })} />
+                              <span>{v}</span>
+                            </label>
+                          ))}
+                        </div>
+                      </div>
+
+                      <div className="flex justify-between items-center text-[11px]">
+                        <span className="font-bold text-slate-600">Are there any error messages?</span>
+                        <div className="flex gap-4">
+                          {["Yes", "No"].map(v => (
+                            <label key={v} className="flex items-center gap-1 cursor-pointer font-bold select-none">
+                              <input type="radio" name="error" value={v} checked={itSupportForm.error === v} onChange={() => setItSupportForm({ ...itSupportForm, error: v as any })} />
+                              <span>{v}</span>
+                            </label>
+                          ))}
+                        </div>
+                      </div>
+
+                      {itSupportForm.error === "Yes" && (
+                        <div className="flex flex-col gap-1 col-span-1 md:col-span-2">
+                          <label className="text-[10px] uppercase font-bold text-red-500">Provide the error message verbatim:</label>
+                          <input type="text" value={itSupportForm.errorText} onChange={e => setItSupportForm({ ...itSupportForm, errorText: e.target.value })} className="p-2 border rounded-xl dark:bg-slate-950 font-mono text-red-650 font-bold" placeholder="e.g. Error code 0x80070005: Access Denied" />
+                        </div>
+                      )}
+
+                      <div className="flex flex-col gap-1.5 col-span-1 md:col-span-2 border-t pt-3 border-slate-201 text-[11px]">
+                        <span className="font-bold text-slate-600 block mb-1">Is this issue affecting only you or other supervisors/reps:</span>
+                        <div className="flex gap-6">
+                          {["Just me", "Multiple users"].map(opt => (
+                            <label key={opt} className="flex items-center gap-1.5 cursor-pointer font-bold select-none">
+                              <input type="radio" name="affecting" value={opt} checked={itSupportForm.affecting === opt} onChange={() => setItSupportForm({ ...itSupportForm, affecting: opt as any })} />
+                              <span>{opt}</span>
+                            </label>
+                          ))}
+                        </div>
+                      </div>
+
+                      <div className="flex justify-between items-center text-[11px] col-span-1 md:col-span-2 border-t pt-3 border-slate-201">
+                        <span className="font-bold text-slate-600">Have you recently installed/updated software?</span>
+                        <div className="flex gap-4">
+                          {["Yes", "No"].map(v => (
+                            <label key={v} className="flex items-center gap-1 cursor-pointer font-bold select-none">
+                              <input type="radio" name="recentSoftware" value={v} checked={itSupportForm.recentSoftware === v} onChange={() => setItSupportForm({ ...itSupportForm, recentSoftware: v as any })} />
+                              <span>{v}</span>
+                            </label>
+                          ))}
+                        </div>
+                      </div>
+
+                      {itSupportForm.recentSoftware === "Yes" && (
+                        <div className="flex flex-col gap-1 col-span-1 md:col-span-2">
+                          <label className="text-[10px] uppercase font-bold text-blue-500">Specify details of installed software:</label>
+                          <input type="text" value={itSupportForm.recentSoftwareText} onChange={e => setItSupportForm({ ...itSupportForm, recentSoftwareText: e.target.value })} className="p-2 border rounded-xl dark:bg-slate-950" placeholder="e.g. Adobe Acrobat Updater, Zoom Plugin" />
+                        </div>
+                      )}
+
+                      <div className="flex flex-col gap-1.5 col-span-1 md:col-span-2 border-t pt-3 border-slate-201 text-[11px]">
+                        <span className="font-bold text-slate-600 block mb-1 font-mono uppercase text-[9px]">Is the issue recurring or one-time?</span>
+                        <div className="flex gap-6">
+                          {["One-time", "Recurring"].map(rOption => (
+                            <label key={rOption} className="flex items-center gap-1.5 cursor-pointer font-bold select-none">
+                              <input type="radio" name="recurring" value={rOption} checked={itSupportForm.recurring === rOption} onChange={() => setItSupportForm({ ...itSupportForm, recurring: rOption as any })} />
+                              <span>{rOption}</span>
+                            </label>
+                          ))}
+                        </div>
+                      </div>
+
+                      <div className="flex flex-col gap-1 col-span-1 md:col-span-2 border-t pt-3 border-slate-201">
+                        <label className="text-[10px] uppercase font-bold text-slate-400">What steps have you already tried to fix the issue?</label>
+                        <textarea rows={1} value={itSupportForm.stepsTried} onChange={e => setItSupportForm({ ...itSupportForm, stepsTried: e.target.value })} placeholder="e.g. Cleared Chrome cache, powered down router for 10s..." className="p-2 border rounded-xl text-xs dark:bg-slate-950 font-mono" />
+                      </div>
                     </div>
                   </div>
                 </div>
@@ -1465,14 +1611,26 @@ export default function HRToolsDashboard({ token, supervisorName, supervisorEmai
                   </div>
                   <div className="col-span-2 bg-slate-50 dark:bg-slate-950 p-4 rounded-xl border border-dashed space-y-2.5">
                     <p className="text-[10px] font-bold text-slate-400 uppercase">Select Target platforms access:</p>
-                    <div className="grid grid-cols-2 md:grid-cols-4 gap-2 flex-wrap">
-                      {["corporateEmail", "vpn", "crm", "vici", "xLite", "zoom", "kronos"].map((t: any) => (
-                        <label key={t} className="flex items-center gap-1.5 cursor-pointer font-semibold p-1 hover:bg-slate-100 dark:hover:bg-slate-900 rounded">
-                          <input type="checkbox" checked={(itUserForm as any)[t]} onChange={e => setItUserForm({ ...itUserForm, [t]: e.target.checked })} />
-                          <span className="capitalize">{t}</span>
+                    <div className="grid grid-cols-2 md:grid-cols-4 gap-2 flex-wrap text-[11px]">
+                      {[
+                        { key: "corporateEmail", label: "Corporate Email" },
+                        { key: "vpn", label: "VPN Access" },
+                        { key: "crm", label: "CRM System" },
+                        { key: "vici", label: "VICI Dial" },
+                        { key: "xLite", label: "X-Lite Softphone" },
+                        { key: "zoom", label: "Zoom Conferencing" },
+                        { key: "kronos", label: "Kronos Punchclock" }
+                      ].map((t: any) => (
+                        <label key={t.key} className="flex items-center gap-1.5 cursor-pointer font-semibold p-1.5 hover:bg-slate-100 dark:hover:bg-slate-900 rounded select-none">
+                          <input type="checkbox" checked={(itUserForm as any)[t.key]} onChange={e => setItUserForm({ ...itUserForm, [t.key]: e.target.checked })} className="rounded text-green-600" />
+                          <span>{t.label}</span>
                         </label>
                       ))}
                     </div>
+                  </div>
+                  <div className="flex flex-col gap-1 col-span-2 border-t pt-3">
+                    <label className="text-[10px] uppercase font-bold text-green-700">Specific & Custom Access Requirements Details:</label>
+                    <textarea rows={3} value={itUserForm.specificAccess} onChange={e => setItUserForm({ ...itUserForm, specificAccess: e.target.value })} placeholder="State specific call queues, active lists, groups whitelists..." className="p-2 border rounded-xl font-mono" />
                   </div>
                 </div>
               </div>
@@ -1482,17 +1640,74 @@ export default function HRToolsDashboard({ token, supervisorName, supervisorEmai
               <div className="bg-white dark:bg-slate-910 p-5 rounded-2xl border border-slate-205 space-y-4 shadow-sm animate-fadeIn">
                 <h4 className="text-sm font-bold text-purple-600 border-b pb-2 flex items-center gap-2"><i className="fas fa-file-code" /> QA script verbatim updates</h4>
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-4 text-xs">
-                  <div className="flex flex-col gap-1 col-span-2">
-                    <label className="text-[10px] uppercase font-bold text-slate-400">Script Campaign Name:</label>
-                    <input type="text" value={itScriptForm.scenarioName} onChange={e => setItScriptForm({ ...itScriptForm, scenarioName: e.target.value })} className="p-2 border rounded-xl dark:bg-slate-950 font-bold" />
+                  <div className="flex flex-col gap-1">
+                    <label className="text-[10px] uppercase font-bold text-slate-400">Requestor Full Name *:</label>
+                    <input type="text" required value={itScriptForm.fullName} onChange={e => setItScriptForm({ ...itScriptForm, fullName: e.target.value })} className="p-2 border rounded-xl dark:bg-slate-950 font-bold" />
+                  </div>
+                  <div className="flex flex-col gap-1">
+                    <label className="text-[10px] uppercase font-bold text-slate-400">Requestor Email *:</label>
+                    <input type="email" required value={itScriptForm.email} onChange={e => setItScriptForm({ ...itScriptForm, email: e.target.value })} className="p-2 border rounded-xl dark:bg-slate-950" />
+                  </div>
+                  <div className="flex flex-col gap-1">
+                    <label className="text-[10px] uppercase font-bold text-slate-400">Department / Portfolio Unit *:</label>
+                    <input type="text" required value={itScriptForm.department} onChange={e => setItScriptForm({ ...itScriptForm, department: e.target.value })} className="p-2 border rounded-xl dark:bg-slate-950" />
+                  </div>
+                  <div className="flex flex-col gap-1">
+                    <label className="text-[10px] uppercase font-bold text-slate-400">Date of Request *:</label>
+                    <input type="date" required value={itScriptForm.date} onChange={e => setItScriptForm({ ...itScriptForm, date: e.target.value })} className="p-2 border rounded-xl dark:bg-slate-950" />
+                  </div>
+                  <div className="flex flex-col gap-1">
+                    <label className="text-[10px] uppercase font-bold text-slate-400">Script Campaign Name *:</label>
+                    <input type="text" required value={itScriptForm.scenarioName} onChange={e => setItScriptForm({ ...itScriptForm, scenarioName: e.target.value })} className="p-2 border rounded-xl dark:bg-slate-950 font-bold" placeholder="e.g. Inbound Saves Retention" />
+                  </div>
+                  <div className="flex flex-col gap-1">
+                    <label className="text-[10px] uppercase font-bold text-slate-400">Urgency Priority Level *:</label>
+                    <select value={itScriptForm.priority} onChange={e => setItScriptForm({ ...itScriptForm, priority: e.target.value as any })} className="p-2 border rounded-xl dark:bg-slate-950 font-bold">
+                      <option value="Low">Low</option>
+                      <option value="Medium">Medium</option>
+                      <option value="High">High</option>
+                      <option value="Urgent">Urgent</option>
+                    </select>
                   </div>
                   <div className="flex flex-col gap-1 col-span-2">
-                    <label className="text-[10px] uppercase font-bold text-slate-400">Current Verbatim paragraph:</label>
-                    <textarea rows={3} value={itScriptForm.currentVerbatim} onChange={e => setItScriptForm({ ...itScriptForm, currentVerbatim: e.target.value })} className="p-2 border rounded-xl font-mono text-[11px]" />
+                    <label className="text-[10px] uppercase font-bold text-slate-400">Current Verbatim paragraph *:</label>
+                    <textarea rows={3} value={itScriptForm.currentVerbatim} onChange={e => setItScriptForm({ ...itScriptForm, currentVerbatim: e.target.value })} className="p-2 border rounded-xl font-mono text-[11px]" placeholder="Paste current text blocks as coded on dials..." />
                   </div>
                   <div className="flex flex-col gap-1 col-span-2">
-                    <label className="text-[10px] uppercase font-bold text-slate-400">Requested new modifications:</label>
-                    <textarea rows={3} value={itScriptForm.requestedChange} onChange={e => setItScriptForm({ ...itScriptForm, requestedChange: e.target.value })} className="p-2 border rounded-xl font-mono text-[11px]" />
+                    <label className="text-[10px] uppercase font-bold text-slate-400">Requested new modifications *:</label>
+                    <textarea rows={3} value={itScriptForm.requestedChange} onChange={e => setItScriptForm({ ...itScriptForm, requestedChange: e.target.value })} className="p-2 border rounded-xl font-mono text-[11px]" placeholder="Incorporate specific new discounts conditions thresholds..." />
+                  </div>
+                  <div className="flex flex-col gap-1 col-span-2">
+                    <label className="text-[10px] uppercase font-bold text-slate-400">Reason / Narrative For Change:</label>
+                    <textarea rows={2} value={itScriptForm.reasonForChange} onChange={e => setItScriptForm({ ...itScriptForm, reasonForChange: e.target.value })} className="p-2 border rounded-xl text-xs" placeholder="e.g. Compliance guidelines mandate disclosures updates." />
+                  </div>
+
+                  <div className="col-span-2 bg-slate-50 dark:bg-slate-950 p-4 rounded-xl border border-dashed space-y-2.5">
+                    <p className="text-[10px] font-bold text-purple-705 uppercase tracking-wider">Provide Supporting Documents verification checklist:</p>
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-2 text-[11px]">
+                      <label className="flex items-center gap-1.5 cursor-pointer font-semibold p-1 hover:bg-slate-100 dark:hover:bg-slate-900 rounded select-none">
+                        <input type="checkbox" checked={itScriptForm.screenshot} onChange={e => setItScriptForm({ ...itScriptForm, screenshot: e.target.checked })} className="rounded cursor-pointer text-purple-600" />
+                        <span>Screenshot or excerpt from QA review</span>
+                      </label>
+                      <label className="flex items-center gap-1.5 cursor-pointer font-semibold p-1 hover:bg-slate-100 dark:hover:bg-slate-900 rounded select-none">
+                        <input type="checkbox" checked={itScriptForm.customerFeedback} onChange={e => setItScriptForm({ ...itScriptForm, customerFeedback: e.target.checked })} className="rounded cursor-pointer text-purple-600" />
+                        <span>Customer feedback log/transcript</span>
+                      </label>
+                      <label className="flex items-center gap-1.5 cursor-pointer font-semibold p-1 hover:bg-slate-100 dark:hover:bg-slate-900 rounded select-none">
+                        <input type="checkbox" checked={itScriptForm.compliance} onChange={e => setItScriptForm({ ...itScriptForm, compliance: e.target.checked })} className="rounded cursor-pointer text-purple-600" />
+                        <span>Compliance or legal directive guidelines</span>
+                      </label>
+                      <label className="flex items-center gap-1.5 cursor-pointer font-semibold p-1 hover:bg-slate-100 dark:hover:bg-slate-900 rounded select-none">
+                        <input type="checkbox" checked={itScriptForm.other} onChange={e => setItScriptForm({ ...itScriptForm, other: e.target.checked })} className="rounded cursor-pointer text-purple-600" />
+                        <span>Other documentary proofs</span>
+                      </label>
+                    </div>
+                    {itScriptForm.other && (
+                      <div className="flex flex-col gap-1 pt-1.5 border-t border-slate-200">
+                        <label className="text-[9px] uppercase font-bold text-slate-400">Specify other proof type:</label>
+                        <input type="text" value={itScriptForm.otherDocType} onChange={e => setItScriptForm({ ...itScriptForm, otherDocType: e.target.value })} className="p-2 border rounded-xl dark:bg-slate-950 font-semibold text-xs" />
+                      </div>
+                    )}
                   </div>
                 </div>
               </div>
