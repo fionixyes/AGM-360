@@ -527,7 +527,7 @@ export async function searchRefundStatus(orderNumber: string, name: string, toke
 
   console.log(`Querying Sheet Tab '${sheetName}' in spreadsheet: ${NEW_REFUND_SHEET_ID}`);
 
-  const values = await getSheetValues(NEW_REFUND_SHEET_ID, `${sheetName}!A1:K3000`, token);
+  const values = await getSheetValues(NEW_REFUND_SHEET_ID, `${sheetName}!A1:AZ3000`, token);
   if (!values || values.length < 1) {
     return { ok: false, message: `No data available in '${sheetName}' tab database.` };
   }
@@ -544,6 +544,14 @@ export async function searchRefundStatus(orderNumber: string, name: string, toke
   const header = (values[headerRowIndex] || []).map(h => String(h).trim().toLowerCase());
   console.log("Calculated header columns mapped as:", header);
 
+  // Column letters provided:
+  // Y = 25th letter (0-based index 24) -> Order#
+  // Z = 26th letter (0-based index 25) -> Refund Type
+  // AB = 28th column (0-based index 27) -> Amount
+  // AC = 29th column (0-based index 28) -> Status
+  // AD = 30th column (0-based index 29) -> Requested Date
+  // AE = 31st column (0-based index 30) -> Sent Date
+  // AH = 34th column (0-based index 33) -> ETA
   const col = {
     name: header.findIndex(h => h.includes("name") || h.includes("customer") || h.includes("client")),
     fullName: header.indexOf("first and last name") !== -1 ? header.indexOf("first and last name") : header.indexOf("customer - first and last name"),
@@ -551,15 +559,24 @@ export async function searchRefundStatus(orderNumber: string, name: string, toke
     refundType: header.findIndex(h => h.includes("type") || h.includes("class") || h.includes("account")),
     amount: header.findIndex(h => h.includes("amount") || h.includes("total") || h.includes("sum")),
     status: header.findIndex(h => h.includes("status") || h.includes("stage")),
-    requestedDate: header.findIndex(h => h.includes("date") && !h.includes("eta")),
+    requestedDate: header.findIndex(h => h.includes("requested date") || (h.includes("date") && !h.includes("eta") && !h.includes("sent"))),
+    sentDate: header.findIndex(h => h.includes("sent date") || h.includes("date sent") || (h.includes("date") && h.includes("sent"))),
     eta: header.findIndex(h => h.includes("eta") || h.includes("estimated")),
     comment: header.findIndex(h => h.includes("comment") || h.includes("note") || h.includes("detail"))
   };
 
-  // If order column is still not found, try using first column (index 0) or second (index 1) as search
-  if (col.order === -1) {
-    console.warn("Could not find order status header. Fallback to index 0/1 checking.");
-    col.order = 0;
+  // Merge explicitly with the columns requested by the user for precise spreadsheet matching
+  if (col.order === -1 || col.order <= 10) col.order = 24;      // Col Y
+  if (col.refundType === -1 || col.refundType <= 10) col.refundType = 25; // Col Z
+  if (col.amount === -1 || col.amount <= 10) col.amount = 27;     // Col AB
+  if (col.status === -1 || col.status <= 10) col.status = 28;     // Col AC
+  if (col.requestedDate === -1 || col.requestedDate <= 10) col.requestedDate = 29; // Col AD
+  if (col.sentDate === -1 || col.sentDate <= 10) col.sentDate = 30; // Col AE
+  if (col.eta === -1 || col.eta <= 10) col.eta = 33;            // Col AH
+
+  // If name column is not located or under column threshold, assume Column X (0-based index 23)
+  if (col.name === -1 && col.fullName === -1) {
+    col.name = 23; // Col X
   }
 
   const matches: any[] = [];
@@ -568,7 +585,7 @@ export async function searchRefundStatus(orderNumber: string, name: string, toke
 
   for (let i = headerRowIndex + 1; i < values.length; i++) {
     const row = values[i];
-    const rowOrder = col.order !== -1 ? String(row[col.order] || "").replace(/\s+/g, "").toLowerCase() : "";
+    const rowOrder = col.order < row.length ? String(row[col.order] || "").replace(/\s+/g, "").toLowerCase() : "";
     
     // Exact or alt-lookups matches
     let isMatch = false;
@@ -579,7 +596,7 @@ export async function searchRefundStatus(orderNumber: string, name: string, toke
     }
 
     // Checking embedded comment columns for alternative order references
-    if (searchOrderVal && !isMatch && col.comment !== -1 && row[col.comment]) {
+    if (searchOrderVal && !isMatch && col.comment !== -1 && col.comment < row.length && row[col.comment]) {
       const comment = String(row[col.comment] || "").toLowerCase();
       if (comment.includes(searchOrderVal)) {
         isMatch = true;
@@ -591,13 +608,13 @@ export async function searchRefundStatus(orderNumber: string, name: string, toke
       // Name lookups match checks
       let nameMatch = !searchNameVal;
       if (searchNameVal) {
-        const rowName = col.name !== -1 ? String(row[col.name] || "").toLowerCase() : "";
-        const rowFullName = col.fullName !== -1 ? String(row[col.fullName] || "").toLowerCase() : "";
+        const rowName = col.name !== -1 && col.name < row.length ? String(row[col.name] || "").toLowerCase() : "";
+        const rowFullName = col.fullName !== -1 && col.fullName < row.length ? String(row[col.fullName] || "").toLowerCase() : "";
         nameMatch = rowName.includes(searchNameVal) || rowFullName.includes(searchNameVal);
       }
 
       if (nameMatch && (orderNumber || name)) {
-        let amount = col.amount !== -1 ? String(row[col.amount] || "").replace(/^-/, "") : "";
+        let amount = col.amount !== -1 && col.amount < row.length ? String(row[col.amount] || "").replace(/^-/, "") : "";
         if (amount && !amount.startsWith("$")) {
           // If it is regular number, format it
           const rawNum = parseFloat(amount.replace(/[$,]/g, ""));
@@ -609,15 +626,16 @@ export async function searchRefundStatus(orderNumber: string, name: string, toke
         }
 
         matches.push({
-          name: col.name !== -1 ? String(row[col.name] || "") : (col.fullName !== -1 ? String(row[col.fullName] || "") : "N/A"),
-          orderNumber: col.order !== -1 ? String(row[col.order] || "") : "N/A",
-          refundType: col.refundType !== -1 ? String(row[col.refundType] || "") : "N/A",
+          name: col.name !== -1 && col.name < row.length ? String(row[col.name] || "") : (col.fullName !== -1 && col.fullName < row.length ? String(row[col.fullName] || "") : "N/A"),
+          orderNumber: col.order !== -1 && col.order < row.length ? String(row[col.order] || "") : "N/A",
+          refundType: col.refundType !== -1 && col.refundType < row.length ? String(row[col.refundType] || "") : "N/A",
           amount: amount || "N/A",
-          status: col.status !== -1 ? String(row[col.status] || "Pending") : "Pending",
-          requestedDate: col.requestedDate !== -1 ? String(row[col.requestedDate] || "") : "N/A",
-          eta: col.eta !== -1 ? String(row[col.eta] || "") : "N/A",
+          status: col.status !== -1 && col.status < row.length ? String(row[col.status] || "Pending") : "Pending",
+          requestedDate: col.requestedDate !== -1 && col.requestedDate < row.length ? String(row[col.requestedDate] || "") : "N/A",
+          sentDate: col.sentDate !== -1 && col.sentDate < row.length ? String(row[col.sentDate] || "") : "N/A",
+          eta: col.eta !== -1 && col.eta < row.length ? String(row[col.eta] || "") : "N/A",
           foundViaAlternative,
-          alternativeOrderNumber: foundViaAlternative ? (col.order !== -1 ? String(row[col.order] || "") : "") : ""
+          alternativeOrderNumber: foundViaAlternative ? (col.order !== -1 && col.order < row.length ? String(row[col.order] || "") : "") : ""
         });
       }
     }

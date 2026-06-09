@@ -152,6 +152,7 @@ export default function StatusChecker({ token, onAlert }: StatusCheckerProps) {
                       <th className="p-3">Amount Refunded</th>
                       <th className="p-3">Stage Status</th>
                       <th className="p-3">Request Date</th>
+                      <th className="p-3">Sent Date</th>
                       <th className="p-3">ETA Date</th>
                     </tr>
                   </thead>
@@ -171,6 +172,7 @@ export default function StatusChecker({ token, onAlert }: StatusCheckerProps) {
                         <td className="p-3 font-bold text-red-650 dark:text-red-400">{r.amount || "N/A"}</td>
                         <td className="p-3">{getStatusBadge(r.status)}</td>
                         <td className="p-3 text-slate-500">{r.requestedDate || "—"}</td>
+                        <td className="p-3 text-slate-500">{r.sentDate || "—"}</td>
                         <td className="p-3 text-slate-500">{r.eta || "—"}</td>
                       </tr>
                     ))}
