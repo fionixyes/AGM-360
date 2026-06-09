@@ -11,6 +11,7 @@ export default function StatusChecker({ token, onAlert }: StatusCheckerProps) {
   const [custName, setCustName] = useState("");
   const [loading, setLoading] = useState(false);
   const [results, setResults] = useState<any[] | null>(null);
+  const [fallbackMsg, setFallbackMsg] = useState("");
   const [diagnostics, setDiagnostics] = useState<any | null>(null);
   const [showDiagnostics, setShowDiagnostics] = useState(false);
   const [diagnosticsOpenRequest, setDiagnosticsOpenRequest] = useState(false);
@@ -24,6 +25,7 @@ export default function StatusChecker({ token, onAlert }: StatusCheckerProps) {
     setLoading(true);
     setResults(null);
     setDiagnostics(null);
+    setFallbackMsg("");
 
     try {
       const res = await searchRefundStatus(orderNum.trim(), custName.trim(), token);
@@ -32,9 +34,15 @@ export default function StatusChecker({ token, onAlert }: StatusCheckerProps) {
       }
       if (res.ok && res.results) {
         setResults(res.results);
-        onAlert(`Located ${res.results.length} record(s) matches successfully.`, "success");
+        setFallbackMsg(res.fallbackMessage || "");
+        if (res.fallbackMessage) {
+          onAlert(res.fallbackMessage, "info");
+        } else {
+          onAlert(`Located ${res.results.length} record(s) matches successfully.`, "success");
+        }
       } else {
         setResults([]);
+        setFallbackMsg("");
         onAlert(res.message || "No results found matching that criteria.", "info");
       }
     } catch (err: any) {
@@ -120,6 +128,7 @@ export default function StatusChecker({ token, onAlert }: StatusCheckerProps) {
               setOrderNum("");
               setCustName("");
               setResults(null);
+              setFallbackMsg("");
               setDiagnostics(null);
               setShowDiagnostics(false);
             }}
@@ -147,6 +156,15 @@ export default function StatusChecker({ token, onAlert }: StatusCheckerProps) {
             </div>
           ) : (
             <div className="space-y-3">
+              {fallbackMsg && (
+                <div className="bg-amber-50 dark:bg-amber-950/40 border-2 border-amber-300 dark:border-amber-900 text-amber-900 dark:text-amber-200 p-4 rounded-xl flex items-start gap-3 text-xs font-semibold animate-fadeIn">
+                  <i className="fas fa-exclamation-triangle text-base text-amber-500 shrink-0 mt-0.5" />
+                  <div>
+                    <p className="font-bold uppercase tracking-wider mb-0.5">Semi-Match Notification</p>
+                    <p>{fallbackMsg}</p>
+                  </div>
+                </div>
+              )}
               <div className="flex justify-between items-center text-xs font-bold text-slate-450 uppercase pb-1">
                 <span>Matching Records Overview</span>
                 <span>{results.length} item(s) found</span>

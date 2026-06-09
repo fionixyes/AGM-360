@@ -614,24 +614,32 @@ export async function searchRefundStatus(orderNumber: string, name: string, toke
     const rowWClean = rowW.toLowerCase().replace(/\s+/g, " ");
     const rowQClean = rowQ.toLowerCase();
 
-    let isMatched = false;
+    let orderMatched = false;
     let foundViaAlternative = false;
     let commentTextMatched = "";
 
     // 1. If searching by OrderNumber
     if (searchOrderVal) {
-      // Direct Y match
-      if (rowYClean === searchOrderVal || rowYClean.includes(searchOrderVal) || searchOrderVal.includes(rowYClean)) {
-        isMatched = true;
+      const cleanSearchOrder = searchOrderVal.replace(/[^a-z0-9]/g, "");
+      const cleanRowY = rowYClean.replace(/[^a-z0-9]/g, "");
+      
+      // Direct Y match with alphanumeric fallback
+      if (
+        rowYClean === searchOrderVal || 
+        rowYClean.includes(searchOrderVal) || 
+        searchOrderVal.includes(rowYClean) ||
+        (cleanSearchOrder && cleanRowY && (cleanRowY.includes(cleanSearchOrder) || cleanSearchOrder.includes(cleanRowY)))
+      ) {
+        orderMatched = true;
       } 
       // Comment Q match (Alternative)
       else if (rowQClean) {
-        // Clean characters for comments lookup
-        const cleanSearchOrder = searchOrderVal.replace(/[^a-z0-9]/g, "");
         const cleanComment = rowQClean.replace(/[^a-z0-9]/g, "");
-        
-        if (rowQClean.includes(searchOrderVal) || (cleanSearchOrder && cleanComment.includes(cleanSearchOrder))) {
-          isMatched = true;
+        if (
+          rowQClean.includes(searchOrderVal) || 
+          (cleanSearchOrder && cleanComment.includes(cleanSearchOrder))
+        ) {
+          orderMatched = true;
           foundViaAlternative = true;
           commentTextMatched = rowQ;
         }
@@ -639,33 +647,45 @@ export async function searchRefundStatus(orderNumber: string, name: string, toke
     }
 
     // 2. If searching by Name
-    let nameMatch = false;
+    let nameMatched = false;
     if (searchNameVal) {
-      if (rowWClean.includes(searchNameVal) || searchNameVal.includes(rowWClean)) {
-        nameMatch = true;
-      } else {
-        const cleanRowW = rowWClean.replace(/[^a-z0-9]/g, "");
-        const cleanSearchName = searchNameVal.replace(/[^a-z0-9]/g, "");
-        if (cleanRowW && cleanSearchName && (cleanRowW.includes(cleanSearchName) || cleanSearchName.includes(cleanRowW))) {
-          nameMatch = true;
-        }
+      const cleanRowW = rowWClean.replace(/[^a-z0-9]/g, "");
+      const cleanSearchName = searchNameVal.replace(/[^a-z0-9]/g, "");
+      const searchWords = searchNameVal.split(/\s+/).filter(w => w.length > 1);
+
+      if (
+        rowWClean.includes(searchNameVal) || 
+        searchNameVal.includes(rowWClean) ||
+        (cleanRowW && cleanSearchName && (cleanRowW.includes(cleanSearchName) || cleanSearchName.includes(cleanRowW)))
+      ) {
+        nameMatched = true;
+      } else if (searchWords.length > 0 && searchWords.every(word => rowWClean.includes(word))) {
+        nameMatched = true;
       }
     }
 
-    // Determine overall row eligibility:
-    // - If both inputs are entered, satisfy both criteria
-    // - If only Order is entered, satisfy order match
-    // - If only Name is entered, satisfy name match
-    let finalRowMatch = false;
+    // Determine overall row eligibility and tier:
+    let matchType: "perfect" | "order_only" | "name_only" | "none" = "none";
+
     if (searchOrderVal && searchNameVal) {
-      finalRowMatch = isMatched && nameMatch;
+      if (orderMatched && nameMatched) {
+        matchType = "perfect";
+      } else if (orderMatched) {
+        matchType = "order_only";
+      } else if (nameMatched) {
+        matchType = "name_only";
+      }
     } else if (searchOrderVal) {
-      finalRowMatch = isMatched;
+      if (orderMatched) {
+        matchType = "perfect";
+      }
     } else if (searchNameVal) {
-      finalRowMatch = nameMatch;
+      if (nameMatched) {
+        matchType = "perfect";
+      }
     }
 
-    if (finalRowMatch) {
+    if (matchType !== "none") {
       // Cell formatings
       let amount = col.amount < row.length ? String(row[col.amount] || "").replace(/^-/, "").trim() : "";
       if (amount && !amount.startsWith("$")) {
@@ -687,12 +707,33 @@ export async function searchRefundStatus(orderNumber: string, name: string, toke
         sentDate: col.sentDate < row.length ? String(row[col.sentDate] || "").trim() : "N/A",
         eta: col.eta < row.length ? String(row[col.eta] || "").trim() : "N/A",
         foundViaAlternative,
-        alternativeOrderNumber: foundViaAlternative ? commentTextMatched : ""
+        alternativeOrderNumber: foundViaAlternative ? commentTextMatched : "",
+        matchType
       });
     }
   }
 
-  if (matches.length === 0) {
+  // Post-process matches to prioritize perfect (combined) hits:
+  let finalMatches = matches;
+  let fallbackMessage = "";
+
+  if (searchOrderVal && searchNameVal) {
+    const perfects = matches.filter(m => m.matchType === "perfect");
+    const orderOnlies = matches.filter(m => m.matchType === "order_only");
+    const nameOnlies = matches.filter(m => m.matchType === "name_only");
+
+    if (perfects.length > 0) {
+      finalMatches = perfects;
+    } else if (orderOnlies.length > 0) {
+      finalMatches = orderOnlies;
+      fallbackMessage = "No exact record matched BOTH your Order Number and Customer Name. However, we found these matching Order Number entries.";
+    } else if (nameOnlies.length > 0) {
+      finalMatches = nameOnlies;
+      fallbackMessage = "No exact record matched BOTH your Order Number and Customer Name. However, we found these close Customer Name entries.";
+    }
+  }
+
+  if (finalMatches.length === 0) {
     return { 
       ok: false, 
       message: "No matching refund status records found in target sheet.",
@@ -702,8 +743,9 @@ export async function searchRefundStatus(orderNumber: string, name: string, toke
 
   return { 
     ok: true, 
-    results: matches, 
-    count: matches.length,
+    results: finalMatches, 
+    count: finalMatches.length,
+    fallbackMessage,
     diagnostics: rawDiagnostics
   };
 }
