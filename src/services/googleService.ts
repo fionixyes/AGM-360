@@ -498,9 +498,25 @@ export async function verifySupervisorLogin(name: string, pass: string, token: s
   throw new Error("Invalid supervisor credentials provided.");
 }
 
+export async function getSpreadsheetTabs(spreadsheetId: string, token: string): Promise<string[]> {
+  try {
+    const spreadsheetInfo = await callGoogleAPI(
+      `https://sheets.googleapis.com/v4/spreadsheets/${spreadsheetId}`,
+      { method: "GET" },
+      token
+    );
+    if (spreadsheetInfo && spreadsheetInfo.sheets) {
+      return spreadsheetInfo.sheets.map((s: any) => s.properties.title);
+    }
+  } catch (err) {
+    console.error("Failed to get spreadsheet tabs:", err);
+  }
+  return [];
+}
+
 // === UNIFIED REFUND STATUS FINDER ===
 
-export async function searchRefundStatus(orderNumber: string, name: string, token: string) {
+export async function searchRefundStatus(orderNumber: string, name: string, token: string, targetSheetName?: string) {
   let sheetName = "Sent Refund";
   let titles: string[] = [];
   
@@ -515,20 +531,24 @@ export async function searchRefundStatus(orderNumber: string, name: string, toke
       titles = spreadsheetInfo.sheets.map((s: any) => s.properties.title);
       console.log("Dynamically discovered Sheet Tabs in refund status spreadsheet:", titles);
       
-      // Try to find a sheet containing 'refund' or 'sent'
-      const matchedTitle = titles.find(t => 
-        t.toLowerCase().includes("refund") || 
-        t.toLowerCase().includes("sent")
-      );
-      if (matchedTitle) {
-        sheetName = matchedTitle;
+      if (targetSheetName && titles.includes(targetSheetName)) {
+        sheetName = targetSheetName;
       } else {
-        sheetName = titles[0]; // fallback to first tab
+        // Try to find a sheet containing 'refund' or 'sent'
+        const matchedTitle = titles.find(t => 
+          t.toLowerCase().includes("refund") || 
+          t.toLowerCase().includes("sent")
+        );
+        if (matchedTitle) {
+          sheetName = matchedTitle;
+        } else {
+          sheetName = titles[0]; // fallback to first tab
+        }
       }
     }
   } catch (err) {
     console.warn("Failed to dynamically read sheets metadata, using fallback tab 'Sent Refund'", err);
-    sheetName = "Sent Refund";
+    sheetName = targetSheetName || "Sent Refund";
   }
 
   console.log(`Querying Sheet Tab '${sheetName}' in spreadsheet: ${NEW_REFUND_SHEET_ID}`);
@@ -550,27 +570,42 @@ export async function searchRefundStatus(orderNumber: string, name: string, toke
   const header = (values[headerRowIndex] || []).map(h => String(h).trim().toLowerCase());
   console.log("Calculated header columns mapped as:", header);
 
-  // Hardcode columns based on User Request:
-  // Column W = index 22 -> Name
-  // Column Y = index 24 -> Order#
-  // Column Z = index 25 -> Refund Type
-  // Column AB = index 27 -> Amount
-  // Column AC = index 28 -> Status
-  // Column AD = index 29 -> Requested Date
-  // Column AE = index 30 -> Sent Date
-  // Column AH = index 33 -> ETA
-  // Column Q = index 16 -> Comment (Alternative Order Numbers checking)
+  // Hardcode columns based on User Request (with dynamic Scanning enhancements)
   const col = {
-    name: 22,
-    order: 24,
-    refundType: 25,
-    amount: 27,
-    status: 28,
-    requestedDate: 29,
-    sentDate: 30,
-    eta: 33,
-    comment: 16
+    name: 22, // Col W
+    order: 24, // Col Y
+    refundType: 25, // Col Z
+    amount: 27, // Col AB
+    status: 28, // Col AC
+    requestedDate: 29, // Col AD
+    sentDate: 30, // Col AE
+    eta: 33, // Col AH
+    comment: 16 // Col Q
   };
+
+  // Dynamically scan sheet headers for robust matching:
+  header.forEach((val, idx) => {
+    const s = val.trim().toLowerCase();
+    if (s === "order#" || s === "order number" || s === "order id" || s === "order_id" || s === "order") {
+      col.order = idx;
+    } else if (s === "name" || s === "client" || s === "client profile" || s === "customer" || s === "customer name" || s === "customer_name") {
+      col.name = idx;
+    } else if (s === "comments" || s === "comment" || s === "notes" || s === "remarks") {
+      col.comment = idx;
+    } else if (s === "refund class" || s === "refund type" || s === "class" || s === "type" || s === "refund_class" || s === "refund_type") {
+      col.refundType = idx;
+    } else if (s === "amount refunded" || s === "amount" || s === "refund amount" || s === "refund_amount" || s === "amount_refunded") {
+      col.amount = idx;
+    } else if (s === "stage status" || s === "status" || s === "state" || s === "stage_status") {
+      col.status = idx;
+    } else if (s === "request date" || s === "requested date" || s === "request_date" || s === "requested_date") {
+      col.requestedDate = idx;
+    } else if (s === "sent date" || s === "sent_date") {
+      col.sentDate = idx;
+    } else if (s === "eta" || s === "eta date" || s === "eta_date") {
+      col.eta = idx;
+    }
+  });
 
   const matches: any[] = [];
   const searchOrderVal = orderNumber ? orderNumber.replace(/\s+/g, "").toLowerCase() : "";

@@ -1,5 +1,5 @@
-import React, { useState } from "react";
-import { searchRefundStatus } from "../services/googleService";
+import React, { useState, useEffect } from "react";
+import { searchRefundStatus, getSpreadsheetTabs, NEW_REFUND_SHEET_ID } from "../services/googleService";
 
 interface StatusCheckerProps {
   token: string;
@@ -15,6 +15,33 @@ export default function StatusChecker({ token, onAlert }: StatusCheckerProps) {
   const [diagnostics, setDiagnostics] = useState<any | null>(null);
   const [showDiagnostics, setShowDiagnostics] = useState(false);
   const [diagnosticsOpenRequest, setDiagnosticsOpenRequest] = useState(false);
+  
+  const [sheetTabs, setSheetTabs] = useState<string[]>([]);
+  const [selectedTab, setSelectedTab] = useState<string>("");
+  const [loadingTabs, setLoadingTabs] = useState(false);
+
+  useEffect(() => {
+    if (token) {
+      setLoadingTabs(true);
+      getSpreadsheetTabs(NEW_REFUND_SHEET_ID, token)
+        .then(discovered => {
+          setSheetTabs(discovered);
+          if (discovered.length > 0) {
+            const matchedTab = discovered.find(t => 
+              t.toLowerCase().includes("refund") || 
+              t.toLowerCase().includes("sent")
+            );
+            setSelectedTab(matchedTab || discovered[0]);
+          }
+        })
+        .catch(err => {
+          console.error("Error loading spreadsheet tabs:", err);
+        })
+        .finally(() => {
+          setLoadingTabs(false);
+        });
+    }
+  }, [token]);
 
   const handleSearch = async () => {
     if (!orderNum.trim() && !custName.trim()) {
@@ -28,7 +55,7 @@ export default function StatusChecker({ token, onAlert }: StatusCheckerProps) {
     setFallbackMsg("");
 
     try {
-      const res = await searchRefundStatus(orderNum.trim(), custName.trim(), token);
+      const res = await searchRefundStatus(orderNum.trim(), custName.trim(), token, selectedTab);
       if (res.diagnostics) {
         setDiagnostics(res.diagnostics);
       }
@@ -86,9 +113,36 @@ export default function StatusChecker({ token, onAlert }: StatusCheckerProps) {
       </div>
 
       <div className="bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-2xl p-6 mb-6">
-        <h3 className="font-bold text-gray-700 dark:text-gray-300 mb-4 flex items-center gap-2 text-sm uppercase tracking-wide">
-          <i className="fas fa-funnel-dollar text-yellow-500" /> Query Criteria Search Parameters
-        </h3>
+        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 border-b border-slate-100 dark:border-slate-900 pb-3 mb-4">
+          <h3 className="font-bold text-gray-700 dark:text-gray-300 flex items-center gap-2 text-sm uppercase tracking-wide">
+            <i className="fas fa-funnel-dollar text-yellow-500" /> Query Criteria Search Parameters
+          </h3>
+          {loadingTabs ? (
+            <div className="flex items-center gap-1 text-[11px] text-slate-400 font-bold uppercase tracking-wider">
+              <div className="animate-spin w-3 h-3 border-2 border-slate-350 border-t-blue-500 rounded-full" />
+              Loading Tab List...
+            </div>
+          ) : (
+            sheetTabs.length > 0 && (
+              <div className="flex items-center gap-1.5 text-xs text-slate-500 font-sans tracking-normal font-semibold">
+                <span className="font-extrabold text-slate-400 uppercase text-[10px]">Select Sheet Tab:</span>
+                <select
+                  value={selectedTab}
+                  onChange={e => {
+                    setSelectedTab(e.target.value);
+                    setResults(null);
+                    setFallbackMsg("");
+                  }}
+                  className="bg-white dark:bg-slate-905 border border-slate-250 dark:border-slate-800 px-2.5 py-1.5 rounded-xl font-bold text-blue-600 focus:outline-none focus:border-blue-500 cursor-pointer text-xs"
+                >
+                  {sheetTabs.map((t, idx) => (
+                    <option key={idx} value={t}>{t}</option>
+                  ))}
+                </select>
+              </div>
+            )
+          )}
+        </div>
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4 mb-4">
           <div className="flex flex-col gap-1">
             <label className="text-xs font-bold uppercase text-slate-400">Order Number:</label>
