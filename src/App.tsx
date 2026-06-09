@@ -2,7 +2,7 @@ import React, { useState, useEffect } from "react";
 import { User } from "firebase/auth";
 import { initAuth, googleSignIn, logout } from "./services/firebaseAuth";
 import { getRepsList, getSupervisors } from "./services/googleService";
-import { Supervisor } from "./types";
+import { Supervisor, StoredCalculation } from "./types";
 
 // Modular Tools Elements Components Imports
 import RefundCalculator from "./components/RefundCalculator";
@@ -10,12 +10,17 @@ import ExtAndDiscountCalculator from "./components/ExtAndDiscountCalculator";
 import StatusChecker from "./components/StatusChecker";
 import PhoneFormatter from "./components/PhoneFormatter";
 import AdminDashboard from "./components/AdminDashboard";
+import RecentCalculationsDrawer from "./components/RecentCalculationsDrawer";
 
 export default function App() {
   const [loadingApp, setLoadingApp] = useState(true);
   const [user, setUser] = useState<User | null>(null);
   const [token, setToken] = useState<string | null>(null);
   const [roleMode, setRoleMode] = useState<"rep" | "admin">("rep");
+
+  // Loadable calculations state from matching storage inputs
+  const [loadedRefund, setLoadedRefund] = useState<StoredCalculation | null>(null);
+  const [loadedExtension, setLoadedExtension] = useState<StoredCalculation | null>(null);
 
   // System Configurations
   const [reps, setReps] = useState<{ name: string; email: string }[]>([]);
@@ -35,6 +40,20 @@ export default function App() {
   const triggerAlert = (msg: string, type: "success" | "error" | "info") => {
     setAlert({ msg, type });
     setTimeout(() => setAlert(null), 5000);
+  };
+
+  const handleLoadCalculation = (calc: StoredCalculation) => {
+    if (calc.type === "refund") {
+      setRoleMode("rep");
+      setCurrentSection("calculator");
+      setLoadedRefund(calc);
+      triggerAlert(`Loaded refund calculation: ${calc.label}`, "success");
+    } else if (calc.type === "extension" || calc.type === "discount") {
+      setRoleMode("rep");
+      setCurrentSection("extensions");
+      setLoadedExtension(calc);
+      triggerAlert(`Loaded ${calc.type} calculation values!`, "success");
+    }
   };
 
   // Run initial state and dark-mode setup
@@ -357,12 +376,18 @@ export default function App() {
                 reps={reps}
                 currentRepName={currentUserRepName}
                 onAlert={triggerAlert}
+                loadedRefund={loadedRefund}
+                onClearLoadedRefund={() => setLoadedRefund(null)}
               />
             )}
 
             {/* BILLING EXTENSION PANEL SCREEN */}
             {currentSection === "extensions" && (
-              <ExtAndDiscountCalculator onAlert={triggerAlert} />
+              <ExtAndDiscountCalculator
+                onAlert={triggerAlert}
+                loadedExtension={loadedExtension}
+                onClearLoadedExtension={() => setLoadedExtension(null)}
+              />
             )}
 
             {/* REFUND STATUS DB TRACKER PANEL SCREEN */}
@@ -400,6 +425,12 @@ export default function App() {
           </div>
         )}
       </main>
+
+      {/* Recent Calculations Drawer Component */}
+      <RecentCalculationsDrawer
+        onLoadCalculation={handleLoadCalculation}
+        onAlert={triggerAlert}
+      />
 
       {/* FOOTER COGNITIVE ANCHORS PANEL BRANDING */}
       <footer className="bg-white dark:bg-slate-950 border-t border-slate-200 dark:border-slate-900 py-6 text-center text-[11px] text-slate-400 font-bold uppercase tracking-wider">

@@ -54,3 +54,23 @@ export interface Attachment {
   data: string; // Base64 encoding
   size: number;
 }
+
+export interface StoredCalculation {
+  id: string;
+  type: "refund" | "extension" | "discount";
+  timestamp: string;
+  label: string;
+  data: {
+    accountType?: "CC" | "PAC";
+    rows?: CalcRow[];
+    accountStatus?: "existing" | "waitingIP";
+    existingDate?: string;
+    existingDays?: string;
+    waitingIPDate?: string;
+    waitingNBDDate?: string;
+    waitingDays?: string;
+    discountAmount?: string;
+    discountPercent?: string;
+  };
+}
+

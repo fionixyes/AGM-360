@@ -70,16 +70,16 @@ export default function StatusChecker({ token, onAlert }: StatusCheckerProps) {
   };
 
   return (
-    <div className="bg-white dark:bg-slate-900 border-2 border-emerald-500 rounded-3xl p-6 shadow-xl font-sans text-slate-800 dark:text-slate-100">
-      <div className="flex justify-between items-center border-b-3 border-emerald-500 pb-4 mb-6">
-        <h2 className="text-2xl font-black font-display text-emerald-600 flex items-center gap-2">
-          <i className="fas fa-search" /> AGM Refund Status Checker
+    <div className="bg-white dark:bg-slate-900 border-2 border-blue-600 rounded-3xl p-6 shadow-xl font-sans text-slate-800 dark:text-slate-100">
+      <div className="flex justify-between items-center border-b-3 border-blue-600 pb-4 mb-6">
+        <h2 className="text-2xl font-black font-display text-blue-600 flex items-center gap-2">
+          <i className="fas fa-search text-yellow-500" /> AGM Refund Status Checker
         </h2>
       </div>
 
       <div className="bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-2xl p-6 mb-6">
         <h3 className="font-bold text-gray-700 dark:text-gray-300 mb-4 flex items-center gap-2 text-sm uppercase tracking-wide">
-          <i className="fas fa-funnel-dollar text-emerald-500" /> Query Criteria Search Parameters
+          <i className="fas fa-funnel-dollar text-yellow-500" /> Query Criteria Search Parameters
         </h3>
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4 mb-4">
           <div className="flex flex-col gap-1">
@@ -89,7 +89,7 @@ export default function StatusChecker({ token, onAlert }: StatusCheckerProps) {
               value={orderNum}
               onChange={e => setOrderNum(e.target.value)}
               placeholder="e.g. 98765"
-              className="p-3 border-2 border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 rounded-xl"
+              className="p-3 border-2 border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 rounded-xl focus:border-blue-500 focus:outline-none"
               onKeyPress={e => e.key === "Enter" && handleSearch()}
             />
           </div>
@@ -100,7 +100,7 @@ export default function StatusChecker({ token, onAlert }: StatusCheckerProps) {
               value={custName}
               onChange={e => setCustName(e.target.value)}
               placeholder="e.g. John Doe"
-              className="p-3 border-2 border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 rounded-xl"
+              className="p-3 border-2 border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 rounded-xl focus:border-blue-500 focus:outline-none"
               onKeyPress={e => e.key === "Enter" && handleSearch()}
             />
           </div>
@@ -111,9 +111,9 @@ export default function StatusChecker({ token, onAlert }: StatusCheckerProps) {
         <div className="flex gap-2">
           <button
             onClick={handleSearch}
-            className="flex-1 bg-emerald-600 hover:bg-emerald-700 text-white font-bold py-3 rounded-xl transition-all shadow-md flex items-center justify-center gap-2"
+            className="flex-1 bg-gradient-to-r from-blue-600 to-blue-700 hover:from-blue-700 hover:to-blue-800 text-white font-bold py-3 rounded-xl transition-all shadow-md flex items-center justify-center gap-2 cursor-pointer"
           >
-            <i className="fas fa-search" /> Search Database Record
+            <i className="fas fa-search text-yellow-300" /> Search Database Record
           </button>
           <button
             onClick={() => {
@@ -123,7 +123,7 @@ export default function StatusChecker({ token, onAlert }: StatusCheckerProps) {
               setDiagnostics(null);
               setShowDiagnostics(false);
             }}
-            className="bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 border border-slate-350 dark:border-slate-700 text-slate-600 dark:text-slate-300 font-bold px-5 py-3 rounded-xl"
+            className="bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 border border-slate-350 dark:border-slate-700 text-slate-600 dark:text-slate-300 font-bold px-5 py-3 rounded-xl cursor-pointer"
           >
             Clear Fields
           </button>
@@ -132,7 +132,7 @@ export default function StatusChecker({ token, onAlert }: StatusCheckerProps) {
 
       {loading && (
         <div className="text-center py-12">
-          <div className="animate-spin inline-block w-10 h-10 border-4 border-slate-200 border-t-emerald-500 rounded-full" />
+          <div className="animate-spin inline-block w-10 h-10 border-4 border-slate-200 border-t-blue-600 rounded-full" />
           <p className="text-xs text-slate-400 mt-2 font-bold uppercase">Polling Sheet coordinates...</p>
         </div>
       )}

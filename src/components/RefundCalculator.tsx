@@ -1,17 +1,27 @@
 import React, { useState, useEffect } from "react";
 import { CalcRow } from "../types";
 import { appendSheetRow, logAdminAction } from "../services/googleService";
+import { saveRecentCalculation } from "./RecentCalculationsDrawer";
 
 interface RefundCalculatorProps {
   token: string;
   reps: { name: string; email: string }[];
   currentRepName: string;
   onAlert: (msg: string, type: "success" | "error" | "info") => void;
+  loadedRefund?: any;
+  onClearLoadedRefund?: () => void;
 }
 
 const PAC_VALID_TRIAL_FEES = [3.49, 3.99, 7.95];
 
-export default function RefundCalculator({ token, reps, currentRepName, onAlert }: RefundCalculatorProps) {
+export default function RefundCalculator({
+  token,
+  reps,
+  currentRepName,
+  onAlert,
+  loadedRefund,
+  onClearLoadedRefund
+}: RefundCalculatorProps) {
   const [accountType, setAccountType] = useState<"CC" | "PAC">("CC");
   const [repName, setRepName] = useState(currentRepName || "");
   const [rows, setRows] = useState<CalcRow[]>([
@@ -26,6 +36,26 @@ export default function RefundCalculator({ token, reps, currentRepName, onAlert 
       setRepName(currentRepName);
     }
   }, [currentRepName]);
+
+  // Effect to load calculation details from history drawer
+  useEffect(() => {
+    if (loadedRefund && loadedRefund.data) {
+      if (loadedRefund.data.accountType) {
+        setAccountType(loadedRefund.data.accountType);
+      }
+      if (loadedRefund.data.rows) {
+        // Deep copy rows to ensure each row gets a fresh React key
+        const copied = loadedRefund.data.rows.map((r: any) => ({
+          ...r,
+          id: r.id || Date.now().toString() + Math.random().toString()
+        }));
+        setRows(copied);
+      }
+      if (onClearLoadedRefund) {
+        onClearLoadedRefund();
+      }
+    }
+  }, [loadedRefund, onClearLoadedRefund]);
 
   const addRow = () => {
     setRows([
@@ -121,7 +151,12 @@ export default function RefundCalculator({ token, reps, currentRepName, onAlert 
       })
       .join("\n");
     navigator.clipboard.writeText(text).then(
-      () => onAlert("Calculations copied to clipboard!", "success"),
+      () => {
+        onAlert("Calculations copied to clipboard!", "success");
+        // Save to recent calculations
+        const label = `Refund (${accountType}): ${rows.length} order${rows.length > 1 ? "s" : ""} - Total ${formatMoney(grandTotal)}`;
+        saveRecentCalculation("refund", label, { accountType, rows });
+      },
       () => onAlert("Fallback: copying failed", "error")
     );
   };
@@ -200,6 +235,10 @@ export default function RefundCalculator({ token, reps, currentRepName, onAlert 
       setLastSentMsg(compiledMsg);
       onAlert(`Successfully sent to Google Chat!${grandTotal > 500 ? " 🚨 High value alert dispatched." : ""}`, "success");
       setShowVerifyModal(false);
+
+      // Save to recent calculations list
+      const label = `Refund (${accountType}): ${rows.length} order${rows.length > 1 ? "s" : ""} - Total ${formatMoney(grandTotal)}`;
+      saveRecentCalculation("refund", label, { accountType, rows });
     } catch (err: any) {
       onAlert("Communication error sending hook: " + err.message, "error");
     } finally {

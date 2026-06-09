@@ -1,10 +1,17 @@
 import React, { useState, useEffect } from "react";
+import { saveRecentCalculation } from "./RecentCalculationsDrawer";
 
 interface ExtAndDiscountCalculatorProps {
   onAlert: (msg: string, type: "success" | "error" | "info") => void;
+  loadedExtension?: any;
+  onClearLoadedExtension?: () => void;
 }
 
-export default function ExtAndDiscountCalculator({ onAlert }: ExtAndDiscountCalculatorProps) {
+export default function ExtAndDiscountCalculator({
+  onAlert,
+  loadedExtension,
+  onClearLoadedExtension
+}: ExtAndDiscountCalculatorProps) {
   // Discount Calculator States
   const [discountAmount, setDiscountAmount] = useState("");
   const [discountPercent, setDiscountPercent] = useState("");
@@ -27,6 +34,27 @@ export default function ExtAndDiscountCalculator({ onAlert }: ExtAndDiscountCalc
     setWaitingIPDate(todayStr);
     setWaitingNBDDate(todayStr);
   }, []);
+
+  // Effect to load calculation details from history drawer
+  useEffect(() => {
+    if (loadedExtension && loadedExtension.data) {
+      const data = loadedExtension.data;
+      if (loadedExtension.type === "discount") {
+        if (data.discountAmount !== undefined) setDiscountAmount(data.discountAmount);
+        if (data.discountPercent !== undefined) setDiscountPercent(data.discountPercent);
+      } else if (loadedExtension.type === "extension") {
+        if (data.accountStatus !== undefined) setAccountStatus(data.accountStatus);
+        if (data.existingDate !== undefined) setExistingDate(data.existingDate);
+        if (data.existingDays !== undefined) setExistingDays(data.existingDays);
+        if (data.waitingIPDate !== undefined) setWaitingIPDate(data.waitingIPDate);
+        if (data.waitingNBDDate !== undefined) setWaitingNBDDate(data.waitingNBDDate);
+        if (data.waitingDays !== undefined) setWaitingIPDays(data.waitingDays);
+      }
+      if (onClearLoadedExtension) {
+        onClearLoadedExtension();
+      }
+    }
+  }, [loadedExtension, onClearLoadedExtension]);
 
   const formatMoney = (n: number) => `$${n.toFixed(2)}`;
 
@@ -51,7 +79,12 @@ export default function ExtAndDiscountCalculator({ onAlert }: ExtAndDiscountCalc
   const copyDiscountResult = () => {
     if (!discountedResult) return;
     navigator.clipboard.writeText(formatMoney(discountedResult)).then(
-      () => onAlert(`New amount copied: ${formatMoney(discountedResult)}`, "success")
+      () => {
+        onAlert(`New amount copied: ${formatMoney(discountedResult)}`, "success");
+        // Save to history
+        const label = `Discount: -${discountPercent}% off ${formatMoney(parseFloat(discountAmount))} -> New total: ${formatMoney(discountedResult)}`;
+        saveRecentCalculation("discount", label, { discountAmount, discountPercent });
+      }
     );
   };
 
@@ -62,7 +95,12 @@ export default function ExtAndDiscountCalculator({ onAlert }: ExtAndDiscountCalc
     const savedAmt = rawAmt - discountedResult;
     const text = `Original Program Value: ${formatMoney(rawAmt)}\nDiscount: ${rawPct}% (${formatMoney(savedAmt)})\nFinal Due Value: ${formatMoney(discountedResult)}`;
     navigator.clipboard.writeText(text).then(
-      () => onAlert("Full discount summary copied!", "success")
+      () => {
+        onAlert("Full discount summary copied!", "success");
+        // Save to history
+        const label = `Discount: -${discountPercent}% off ${formatMoney(rawAmt)} -> New total: ${formatMoney(discountedResult)}`;
+        saveRecentCalculation("discount", label, { discountAmount, discountPercent });
+      }
     );
   };
 
@@ -94,7 +132,16 @@ export default function ExtAndDiscountCalculator({ onAlert }: ExtAndDiscountCalc
   const copyExistingExtensionDate = () => {
     if (existingResultDate === "--") return;
     navigator.clipboard.writeText(existingResultDate).then(
-      () => onAlert(`Extension charge date copied: ${existingResultDate}`, "success")
+      () => {
+        onAlert(`Extension charge date copied: ${existingResultDate}`, "success");
+        // Save to history
+        const label = `Extension (Active): Extend ${existingDays} days from ${existingDate} -> New date: ${existingResultDate}`;
+        saveRecentCalculation("extension", label, {
+          accountStatus: "existing",
+          existingDate,
+          existingDays
+        });
+      }
     );
   };
 
@@ -102,7 +149,17 @@ export default function ExtAndDiscountCalculator({ onAlert }: ExtAndDiscountCalc
     if (waitingIPResultDate === "--" || waitingNBDResultDate === "--") return;
     const text = `New Initial Payment (IP) Date: ${waitingIPResultDate}\nNew Billing (NBD) Date: ${waitingNBDResultDate}`;
     navigator.clipboard.writeText(text).then(
-      () => onAlert("Both waiting extension dates copied!", "success")
+      () => {
+        onAlert("Both waiting extension dates copied!", "success");
+        // Save to history
+        const label = `Extension (IP/NBD): Extend ${waitingDays} days -> New IP: ${waitingIPResultDate}, NBD: ${waitingNBDResultDate}`;
+        saveRecentCalculation("extension", label, {
+          accountStatus: "waitingIP",
+          waitingIPDate,
+          waitingNBDDate,
+          waitingDays
+        });
+      }
     );
   };
 
