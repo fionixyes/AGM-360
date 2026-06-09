@@ -621,7 +621,10 @@ export async function searchRefundStatus(orderNumber: string, name: string, toke
     const rowQ = String(row[col.comment] || "").trim();
 
     // Skip the actual header row or empty data row safely
-    const isHeaderOrTitle = rowY.toLowerCase().includes("order") || rowW.toLowerCase() === "client profile" || rowW.toLowerCase() === "name" || rowW.toLowerCase() === "client" || (!rowW && !rowY && !rowQ);
+    const isHeaderOrTitle = 
+      ["order#", "order #", "order number", "order number #", "order id", "order_id", "orderid", "order"].includes(rowY.toLowerCase()) || 
+      ["name", "customer name", "client profile", "customer", "client"].includes(rowW.toLowerCase()) || 
+      (!rowW && !rowY && !rowQ);
     if (isHeaderOrTitle) continue;
 
     // Cleaned versions for matching
