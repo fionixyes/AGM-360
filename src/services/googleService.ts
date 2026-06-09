@@ -552,7 +552,7 @@ export async function searchRefundStatus(orderNumber: string, name: string, toke
   }
 
   // Purely Hardcoded Column Indexes based on exact sheet offsets to eliminate mapping drift:
-  const col = {
+  const defaultCol = {
     name: 22,        // Column W (0-based Index 22) - Client Profile
     order: 24,       // Column Y (0-based Index 24) - Order#
     refundType: 25,  // Column Z (0-based Index 25) - Refund Class
@@ -575,22 +575,186 @@ export async function searchRefundStatus(orderNumber: string, name: string, toke
       values = await getSheetValues(NEW_REFUND_SHEET_ID, `${tab}!A1:AZ3000`, token);
     } catch (e) {
       console.warn(`Failed to retrieve values for fallback tab '${tab}'`, e);
-      return { matches: [], headerRowIndex: 0, header: [], valuesCount: 0, valuesRaw: [] };
+      return { matches: [], headerRowIndex: 0, header: [], valuesCount: 0, valuesRaw: [], col: defaultCol };
     }
 
     if (!values || values.length < 1) {
-      return { matches: [], headerRowIndex: 0, header: [], valuesCount: 0, valuesRaw: [] };
+      return { matches: [], headerRowIndex: 0, header: [], valuesCount: 0, valuesRaw: [], col: defaultCol };
     }
 
+    // Use an advanced scoring metric to perfectly detect which row constitutes the actual table header.
+    // Unlike basic substring checks which can mistakenly select data rows containing comments or names,
+    // this weights matching for standard refund headers to locate the single row of optimal schema alignment.
     let headerRowIndex = 0;
-    for (let i = 0; i < Math.min(values.length, 5); i++) {
-      if (values[i] && values[i].some(v => String(v).trim().length > 0)) {
+    let maxHeaderScore = -1;
+
+    for (let i = 0; i < Math.min(values.length, 15); i++) {
+      const row = values[i];
+      if (!row || row.length === 0) continue;
+
+      let score = 0;
+      for (const cell of row) {
+        if (!cell) continue;
+        const cellVal = String(cell).trim().toLowerCase();
+
+        // 1. Order Number Key Matching
+        if (
+          ["order#", "order #", "order number", "order number #", "order id", "order_id", "orderid"].includes(cellVal) ||
+          (cellVal.includes("order") && !cellVal.includes("type") && !cellVal.includes("class") && !cellVal.includes("amount") && !cellVal.includes("status") && !cellVal.includes("date"))
+        ) {
+          score += 15;
+        }
+        // 2. Client Profile Name Key Matching
+        else if (
+          ["client profile", "customer name", "client", "customer", "customer_name"].includes(cellVal) ||
+          (cellVal.includes("name") && !cellVal.includes("class") && !cellVal.includes("type") && !cellVal.includes("status") && !cellVal.includes("date") && !cellVal.includes("amount") && !cellVal.includes("order"))
+        ) {
+          score += 15;
+        }
+        // 3. Refund Class/Type Key Matching
+        else if (
+          ["refund class", "refund type", "refund class (col z)", "class", "type", "refund category", "refund_class"].includes(cellVal) ||
+          (cellVal.includes("refund") && (cellVal.includes("class") || cellVal.includes("type") || cellVal.includes("category")))
+        ) {
+          score += 10;
+        }
+        // 4. Amount Refunded Key Matching
+        else if (
+          ["amount refunded", "amount refunded (col ab)", "refunded amount", "amount", "refund amount"].includes(cellVal) ||
+          (cellVal.includes("amount") && !cellVal.includes("date") && !cellVal.includes("status"))
+        ) {
+          score += 10;
+        }
+        // 5. Stage Status Key Matching
+        else if (
+          ["stage status", "stage", "status", "refund status", "stage status (col ac)"].includes(cellVal) ||
+          (cellVal.includes("status") && !cellVal.includes("date") && !cellVal.includes("amount"))
+        ) {
+          score += 10;
+        }
+        // 6. Request Date Key Matching
+        else if (
+          ["requested date", "request date", "date requested", "requested", "request date (col ad)"].includes(cellVal) ||
+          ((cellVal.includes("request") || cellVal.includes("requested")) && cellVal.includes("date"))
+        ) {
+          score += 10;
+        }
+        // 7. Sent Date Key Matching
+        else if (
+          ["sent date", "date sent", "sent", "date processed", "sent date (col ae)"].includes(cellVal) ||
+          ((cellVal.includes("sent") || cellVal.includes("process")) && cellVal.includes("date"))
+        ) {
+          score += 10;
+        }
+        // 8. ETA Key Matching
+        else if (
+          ["eta", "eta date", "estimated", "estimated arrival", "eta date (col ah)"].includes(cellVal) ||
+          cellVal.includes("eta") || cellVal.includes("estimated")
+        ) {
+          score += 5;
+        }
+        // 9. Comment/Notes Key Matching
+        else if (
+          ["comments", "comment", "notes", "description", "comments (col q)", "comments/alternative numbers"].includes(cellVal) ||
+          cellVal.includes("comment") || cellVal.includes("note")
+        ) {
+          score += 5;
+        }
+      }
+
+      // Check if this row is the best match (minimum criteria is matching at least 2 distinct headers, scoring >= 20)
+      if (score > maxHeaderScore && score >= 20) {
+        maxHeaderScore = score;
         headerRowIndex = i;
-        break;
+      }
+    }
+
+    // Default to first non-empty block if no row meets the multi-column schema scoring criteria
+    if (maxHeaderScore === -1) {
+      for (let i = 0; i < Math.min(values.length, 5); i++) {
+        if (values[i] && values[i].some(v => String(v).trim().length > 0)) {
+          headerRowIndex = i;
+          break;
+        }
       }
     }
 
     const header = (values[headerRowIndex] || []).map(h => String(h).trim().toLowerCase());
+    
+    // Perform dynamic mapping calculations with mutual-exclusion checks to prevent cross-column mapping pollution
+    const col = { ...defaultCol };
+    
+    for (let j = 0; j < header.length; j++) {
+      const cellVal = header[j];
+      if (!cellVal) continue;
+      
+      // Order Number (Slot Y = 24)
+      if (
+        ["order#", "order #", "order number", "order number #", "order id", "order_id", "orderid"].includes(cellVal) ||
+        (cellVal.includes("order") && !cellVal.includes("type") && !cellVal.includes("class") && !cellVal.includes("amount") && !cellVal.includes("status") && !cellVal.includes("date") && !cellVal.includes("alternative"))
+      ) {
+        col.order = j;
+      }
+      // Client Profile Name (Slot W = 22)
+      else if (
+        ["client profile", "customer name", "client", "customer"].includes(cellVal) ||
+        (cellVal.includes("name") && !cellVal.includes("class") && !cellVal.includes("type") && !cellVal.includes("status") && !cellVal.includes("date") && !cellVal.includes("amount"))
+      ) {
+        col.name = j;
+      }
+      // Refund Class (Slot Z = 25)
+      else if (
+        ["refund class", "refund type", "refund class (col z)", "class", "type", "refund category", "refund_class"].includes(cellVal) ||
+        (cellVal.includes("refund") && (cellVal.includes("class") || cellVal.includes("type") || cellVal.includes("category")))
+      ) {
+        col.refundType = j;
+      }
+      // Amount Refunded (Slot AB = 27)
+      else if (
+        ["amount refunded", "amount refunded (col ab)", "refunded amount", "amount", "refund amount"].includes(cellVal) ||
+        (cellVal.includes("amount") && !cellVal.includes("date") && !cellVal.includes("status") && !cellVal.includes("order") && !cellVal.includes("name") && !cellVal.includes("type") && !cellVal.includes("class"))
+      ) {
+        col.amount = j;
+      }
+      // Stage Status (Slot AC = 28)
+      else if (
+        ["stage status", "stage", "status", "refund status", "stage status (col ac)"].includes(cellVal) ||
+        (cellVal.includes("status") && !cellVal.includes("date"))
+      ) {
+        col.status = j;
+      }
+      // Request Date (Slot AD = 29)
+      else if (
+        ["requested date", "request date", "date requested", "requested", "request date (col ad)"].includes(cellVal) ||
+        (((cellVal.includes("request") || cellVal.includes("requested")) && cellVal.includes("date")) && !cellVal.includes("sent"))
+      ) {
+        col.requestedDate = j;
+      }
+      // Sent Date (Slot AE = 30)
+      else if (
+        ["sent date", "date sent", "sent", "date processed", "sent date (col ae)"].includes(cellVal) ||
+        (((cellVal.includes("sent") || cellVal.includes("process")) && cellVal.includes("date")) && !cellVal.includes("request"))
+      ) {
+        col.sentDate = j;
+      }
+      // ETA (Slot AH = 33)
+      else if (
+        ["eta", "eta date", "estimated", "estimated arrival", "eta date (col ah)"].includes(cellVal) ||
+        cellVal.includes("eta") || cellVal.includes("estimated")
+      ) {
+        col.eta = j;
+      }
+      // Comments (Slot Q = 16)
+      else if (
+        ["comments", "comment", "notes", "description", "comments (col q)", "comments/alternative numbers"].includes(cellVal) ||
+        cellVal.includes("comment") || cellVal.includes("note")
+      ) {
+        col.comment = j;
+      }
+    }
+    
+    console.log(`Resolved Column Mapping for Tab '${tab}':`, col);
+
     const tabMatches: any[] = [];
 
     for (let i = headerRowIndex + 1; i < values.length; i++) {
@@ -624,40 +788,69 @@ export async function searchRefundStatus(orderNumber: string, name: string, toke
         const cleanSearchOrder = searchOrderVal.replace(/[^a-z0-9]/g, "");
         const cleanRowY = rowYClean.replace(/[^a-z0-9]/g, "");
         
-        // Direct Y match with alphanumeric fallback
-        if (
-          rowYClean === searchOrderVal || 
-          rowYClean.includes(searchOrderVal) || 
-          searchOrderVal.includes(rowYClean) ||
-          (cleanSearchOrder && cleanRowY && (cleanRowY.includes(cleanSearchOrder) || cleanSearchOrder.includes(cleanRowY)))
-        ) {
-          orderMatched = true;
-        } 
+        if (cleanRowY && cleanSearchOrder) {
+          // Check for exact match
+          if (rowYClean === searchOrderVal || cleanRowY === cleanSearchOrder) {
+            orderMatched = true;
+          }
+          // Check if spreadsheet order number contains the search query as a subsequence (e.g. Row has "AGM-98765" and search query is "98765")
+          else if (cleanRowY.includes(cleanSearchOrder)) {
+            // Require search query to be substantial (at least 3 characters) to avoid false positives!
+            if (cleanSearchOrder.length >= 3) {
+              orderMatched = true;
+            }
+          }
+          // Check if search query contains the spreadsheet order number (e.g. search query is "AGM-98765" and Row has "98765")
+          else if (cleanSearchOrder.includes(cleanRowY)) {
+            // Safeguard: ONLY match if the spreadsheet order number is substantial (at least 4 characters) to avoid false positives!
+            if (cleanRowY.length >= 4) {
+              orderMatched = true;
+            }
+          }
+        }
+        
         // Comment Q match (Alternative Order Fallback Engine)
-        else if (rowQClean) {
+        if (!orderMatched && rowQClean) {
           // Find alternative order numbers cleanly: split by commas, spaces, semicolon, brackets, periods
           const tokens = rowQ.split(/[^a-zA-Z0-9]+/).filter(Boolean);
           for (const token of tokens) {
             const cleanToken = token.replace(/[^a-zA-Z0-9]/g, "").toLowerCase();
             const cleanSearch = searchOrderVal.replace(/[^a-zA-Z0-9]/g, "").toLowerCase();
             
-            if (cleanToken && cleanSearch && (cleanToken === cleanSearch || cleanToken.includes(cleanSearch) || cleanSearch.includes(cleanToken))) {
-              orderMatched = true;
-              foundViaAlternative = true;
-              commentTextMatched = token;
-              displayOrderNumber = token; // Return record under that alternative identifier 
-              break;
+            if (cleanToken && cleanSearch) {
+              if (cleanToken === cleanSearch) {
+                orderMatched = true;
+                foundViaAlternative = true;
+                commentTextMatched = token;
+                displayOrderNumber = token; // Return record under that alternative identifier 
+                break;
+              }
+              // If the token in comments contains the searched sequence
+              else if (cleanToken.includes(cleanSearch) && cleanSearch.length >= 4) {
+                orderMatched = true;
+                foundViaAlternative = true;
+                commentTextMatched = token;
+                displayOrderNumber = token;
+                break;
+              }
+              // If the searched sequence contains the comment token (only match if the token is substantial)
+              else if (cleanSearch.includes(cleanToken) && cleanToken.length >= 4) {
+                orderMatched = true;
+                foundViaAlternative = true;
+                commentTextMatched = token;
+                displayOrderNumber = token;
+                break;
+              }
             }
           }
 
           // Broad substring match fallback if tokenization didn't hit but the clean sequence exists
-          if (!orderMatched) {
+          if (!orderMatched && cleanSearchOrder.length >= 4) {
             const cleanRowQ = rowQClean.replace(/[^a-z0-9]/g, "");
-            const cleanSearch = searchOrderVal.replace(/[^a-z0-9]/g, "");
-            if (cleanRowQ && cleanSearch && cleanRowQ.includes(cleanSearch)) {
+            if (cleanRowQ && cleanRowQ.includes(cleanSearchOrder)) {
               orderMatched = true;
               foundViaAlternative = true;
-              commentTextMatched = rowQ;
+              commentTextMatched = rowQ.length > 50 ? rowQ.substring(0, 50) + "..." : rowQ;
               displayOrderNumber = searchOrderVal; // Return record under that alternative identifier
             }
           }
@@ -671,14 +864,14 @@ export async function searchRefundStatus(orderNumber: string, name: string, toke
         const cleanSearchName = searchNameVal.replace(/[^a-z0-9]/g, "");
         const searchWords = searchNameVal.split(/\s+/).filter(w => w.length > 1);
 
-        if (
-          rowWClean.includes(searchNameVal) || 
-          searchNameVal.includes(rowWClean) ||
-          (cleanRowW && cleanSearchName && (cleanRowW.includes(cleanSearchName) || cleanSearchName.includes(cleanRowW)))
-        ) {
-          nameMatched = true;
-        } else if (searchWords.length > 0 && searchWords.every(word => rowWClean.includes(word))) {
-          nameMatched = true;
+        if (cleanRowW && cleanSearchName) {
+          if (rowWClean.includes(searchNameVal) || cleanRowW.includes(cleanSearchName)) {
+            nameMatched = true;
+          } else if (cleanSearchName.includes(cleanRowW) && cleanRowW.length >= 4) {
+            nameMatched = true;
+          } else if (searchWords.length > 0 && searchWords.every(word => rowWClean.includes(word))) {
+            nameMatched = true;
+          }
         }
       }
 
@@ -738,7 +931,8 @@ export async function searchRefundStatus(orderNumber: string, name: string, toke
       headerRowIndex,
       header,
       valuesCount: values.length,
-      valuesRaw: values
+      valuesRaw: values,
+      col
     };
   }
 
@@ -768,6 +962,7 @@ export async function searchRefundStatus(orderNumber: string, name: string, toke
 
   const header = primaryResult.header;
   const headerRowIndex = primaryResult.headerRowIndex;
+  const col = primaryResult.col || defaultCol;
 
   // Set up diagnostics object based on the primary tab
   const rawDiagnostics = {
@@ -1263,3 +1458,819 @@ function buildMimeMultipart(
 
   return mimeLines.join("\r\n");
 }
+
+function getColumnLetter(colIndex: number): string {
+  return String.fromCharCode(65 + colIndex);
+}
+
+async function getSheetIdByName(spreadsheetId: string, sheetName: string, token: string): Promise<number> {
+  const meta = await callGoogleAPI(
+    `https://sheets.googleapis.com/v4/spreadsheets/${spreadsheetId}?fields=sheets(properties(sheetId,title))`,
+    { method: "GET" },
+    token
+  );
+  if (meta && meta.sheets) {
+    const s = meta.sheets.find((sh: any) => sh.properties.title.toLowerCase().trim() === sheetName.toLowerCase().trim());
+    if (s) return s.properties.sheetId;
+  }
+  return 0; // Default fallback to first sheet
+}
+
+export async function saveSupervisorSignature(
+  supervisorName: string,
+  signatureBase64: string,
+  token: string
+): Promise<{ success: boolean; message?: string; error?: string }> {
+  try {
+    const data = await getSheetValues(REFUND_ESCALATION_SHEET_ID, "SUPERVISORS!A1:D100", token);
+    if (!data || data.length < 2) {
+      return { success: false, error: "Supervisors sheet is empty." };
+    }
+    const headers = data[0].map(h => String(h || "").trim().toLowerCase());
+    const nameIdx = headers.indexOf("name");
+    if (nameIdx === -1) {
+      return { success: false, error: "Name column not found." };
+    }
+    let targetRow = -1;
+    for (let i = 1; i < data.length; i++) {
+      if (String(data[i][nameIdx] || "").trim().toLowerCase() === supervisorName.toLowerCase()) {
+        targetRow = i + 1;
+        break;
+      }
+    }
+    if (targetRow === -1) {
+      return { success: false, error: "Supervisor not found." };
+    }
+    // Column D is Signature
+    await updateSheetRange(REFUND_ESCALATION_SHEET_ID, `SUPERVISORS!D${targetRow}`, [[signatureBase64]], token);
+    return { success: true, message: "Signature saved successfully" };
+  } catch (err: any) {
+    return { success: false, error: err.message || String(err) };
+  }
+}
+
+export interface Rep {
+  name: string;
+  email: string;
+  personalEmail: string;
+  corporateEmail: string;
+  username: string;
+  firstName: string;
+  fullName: string;
+  rowIndex: number;
+  month?: string;
+  payslipData?: {
+    basicSalary: string;
+    allowances: string;
+    deductions: string;
+    netPay: string;
+  };
+}
+
+export async function getRepsForSupervisor(supervisorName: string, token: string): Promise<{ success: boolean; reps?: Rep[]; error?: string }> {
+  try {
+    await ensureSheetAndHeaders(
+      REFUND_ESCALATION_SHEET_ID,
+      "Rep List",
+      ["Rep Name", "Supervisor", "Email", "Corporate Email", "Username", "Date Added"],
+      token
+    );
+
+    const data = await getSheetValues(REFUND_ESCALATION_SHEET_ID, "Rep List!A1:L500", token);
+    if (!data || data.length < 2) {
+      return { success: true, reps: [] };
+    }
+
+    const headers = data[0].map(h => String(h || "").trim().toLowerCase());
+    const nameIdx = headers.indexOf("rep name");
+    const supIdx = headers.indexOf("supervisor");
+    const emailIdx = headers.findIndex(h => h === "email" || h === "personal email");
+    const corporateEmailIdx = headers.indexOf("corporate email");
+    const usernameIdx = headers.indexOf("username");
+    const firstNameIdx = headers.indexOf("first name");
+    const monthIdx = headers.indexOf("month");
+    const basicSalaryIdx = headers.indexOf("basic salary");
+    const allowancesIdx = headers.indexOf("allowances");
+    const deductionsIdx = headers.indexOf("deductions");
+    const netPayIdx = headers.indexOf("net pay");
+
+    if (nameIdx === -1) {
+      return { success: false, error: "Rep Name column not found in Rep List sheet" };
+    }
+
+    const reps: Rep[] = [];
+    const targetSup = supervisorName.trim().toLowerCase();
+
+    for (let i = 1; i < data.length; i++) {
+      const row = data[i];
+      if (!row || row.length === 0) continue;
+      const rowSup = (supIdx !== -1 && row[supIdx]) ? String(row[supIdx]).trim().toLowerCase() : "";
+      const repName = row[nameIdx] ? String(row[nameIdx]).trim() : "";
+
+      if (rowSup === targetSup && repName) {
+        let personalEmail = (emailIdx !== -1 && row[emailIdx]) ? String(row[emailIdx]).trim() : "";
+        let corporateEmail = (corporateEmailIdx !== -1 && row[corporateEmailIdx]) ? String(row[corporateEmailIdx]).trim() : "";
+        let username = (usernameIdx !== -1 && row[usernameIdx]) ? String(row[usernameIdx]).trim() : "";
+        let firstName = (firstNameIdx !== -1 && row[firstNameIdx]) ? String(row[firstNameIdx]).trim() : "";
+        
+        const rep: Rep = {
+          name: repName,
+          email: personalEmail,
+          personalEmail: personalEmail,
+          corporateEmail,
+          username,
+          firstName,
+          fullName: repName,
+          rowIndex: i + 1
+        };
+
+        if (monthIdx !== -1 && row[monthIdx]) {
+          rep.month = String(row[monthIdx]).trim();
+          rep.payslipData = {
+            basicSalary: (basicSalaryIdx !== -1 && row[basicSalaryIdx]) ? formatCurrency(row[basicSalaryIdx]) : "$0.00",
+            allowances: (allowancesIdx !== -1 && row[allowancesIdx]) ? formatCurrency(row[allowancesIdx]) : "$0.00",
+            deductions: (deductionsIdx !== -1 && row[deductionsIdx]) ? formatCurrency(row[deductionsIdx]) : "$0.00",
+            netPay: (netPayIdx !== -1 && row[netPayIdx]) ? formatCurrency(row[netPayIdx]) : "$0.00"
+          };
+        }
+
+        if (!rep.firstName && rep.fullName) {
+          rep.firstName = rep.fullName.split(" ")[0];
+        }
+
+        reps.push(rep);
+      }
+    }
+
+    return { success: true, reps };
+  } catch (err: any) {
+    return { success: false, error: err.message || String(err) };
+  }
+}
+
+function formatCurrency(value: any): string {
+  if (value === undefined || value === null) return "$0.00";
+  const num = parseFloat(String(value).replace(/[^0-9.-]/g, ""));
+  if (isNaN(num)) return "$0.00";
+  return new Intl.NumberFormat("en-US", {
+    style: "currency",
+    currency: "USD"
+  }).format(num);
+}
+
+export async function addNewRep(
+  repName: string,
+  repEmail: string,
+  supervisorName: string,
+  repCorporateEmail: string,
+  repUsername: string,
+  token: string
+): Promise<{ success: boolean; message?: string; error?: string }> {
+  try {
+    await ensureSheetAndHeaders(
+      REFUND_ESCALATION_SHEET_ID,
+      "Rep List",
+      ["Rep Name", "Supervisor", "Email", "Corporate Email", "Username", "Date Added"],
+      token
+    );
+
+    // Read headers to align and add missing ones
+    let data = await getSheetValues(REFUND_ESCALATION_SHEET_ID, "Rep List!A1:L500", token);
+    if (!data) data = [];
+
+    const headers = data[0].map(h => String(h || "").trim().toLowerCase());
+    
+    // Check if rep already exists
+    const nameIdx = headers.indexOf("rep name");
+    if (nameIdx !== -1) {
+      for (let i = 1; i < data.length; i++) {
+        if (data[i][nameIdx] && String(data[i][nameIdx]).trim().toLowerCase() === repName.trim().toLowerCase()) {
+          return { success: false, error: "Rep already exists" };
+        }
+      }
+    }
+
+    const newRow: any[] = [];
+    headers.forEach((h) => {
+      if (h === "rep name") newRow.push(repName.trim());
+      else if (h === "supervisor") newRow.push(supervisorName.trim());
+      else if (h === "email") newRow.push(repEmail ? repEmail.trim() : "");
+      else if (h === "corporate email") newRow.push(repCorporateEmail ? repCorporateEmail.trim() : "");
+      else if (h === "username") newRow.push(repUsername ? repUsername.trim() : "");
+      else if (h === "date added") newRow.push(new Date().toDateString());
+      else newRow.push("");
+    });
+
+    await appendSheetRow(REFUND_ESCALATION_SHEET_ID, "Rep List", newRow, token);
+    return { success: true, message: "Rep added successfully" };
+  } catch (err: any) {
+    return { success: false, error: err.message || String(err) };
+  }
+}
+
+export async function editRep(
+  oldName: string,
+  newName: string,
+  newEmail: string,
+  supervisorName: string,
+  newCorporateEmail: string,
+  newUsername: string,
+  token: string
+): Promise<{ success: boolean; message?: string; error?: string }> {
+  try {
+    const data = await getSheetValues(REFUND_ESCALATION_SHEET_ID, "Rep List!A1:L500", token);
+    if (!data || data.length < 2) {
+      return { success: false, error: "Rep List is empty." };
+    }
+
+    const headers = data[0].map(h => String(h || "").trim().toLowerCase());
+    const nameIdx = headers.indexOf("rep name");
+    const emailIdx = headers.indexOf("email");
+    const supIdx = headers.indexOf("supervisor");
+    const corporateEmailIdx = headers.indexOf("corporate email");
+    const usernameIdx = headers.indexOf("username");
+
+    if (nameIdx === -1) {
+      return { success: false, error: "Rep Name column not found" };
+    }
+
+    let targetRow = -1;
+    for (let i = 1; i < data.length; i++) {
+      const rowName = String(data[i][nameIdx] || "").trim().toLowerCase();
+      const rowSup = (supIdx !== -1) ? String(data[i][supIdx] || "").trim().toLowerCase() : "";
+      if (rowName === oldName.trim().toLowerCase() && rowSup === supervisorName.trim().toLowerCase()) {
+        targetRow = i + 1;
+        break;
+      }
+    }
+
+    if (targetRow === -1) {
+      return { success: false, error: "Rep not found or does not belong to this supervisor" };
+    }
+
+    // If name changed, make sure new name doesn't collide
+    if (newName.trim().toLowerCase() !== oldName.trim().toLowerCase()) {
+      for (let i = 1; i < data.length; i++) {
+        const existingName = String(data[i][nameIdx] || "").trim().toLowerCase();
+        if (existingName === newName.trim().toLowerCase()) {
+          return { success: false, error: "A rep with this name already exists" };
+        }
+      }
+    }
+
+    // Now write the new values
+    if (nameIdx !== -1) {
+      await updateSheetRange(REFUND_ESCALATION_SHEET_ID, `Rep List!${getColumnLetter(nameIdx)}${targetRow}`, [[newName.trim()]], token);
+    }
+    if (emailIdx !== -1 && newEmail !== undefined) {
+      await updateSheetRange(REFUND_ESCALATION_SHEET_ID, `Rep List!${getColumnLetter(emailIdx)}${targetRow}`, [[newEmail.trim()]], token);
+    }
+    if (corporateEmailIdx !== -1) {
+      await updateSheetRange(REFUND_ESCALATION_SHEET_ID, `Rep List!${getColumnLetter(corporateEmailIdx)}${targetRow}`, [[newCorporateEmail.trim()]], token);
+    }
+    if (usernameIdx !== -1) {
+      await updateSheetRange(REFUND_ESCALATION_SHEET_ID, `Rep List!${getColumnLetter(usernameIdx)}${targetRow}`, [[newUsername.trim()]], token);
+    }
+
+    return { success: true, message: "Rep updated successfully" };
+  } catch (err: any) {
+    return { success: false, error: err.message || String(err) };
+  }
+}
+
+export async function deleteRep(
+  repName: string,
+  supervisorName: string,
+  token: string
+): Promise<{ success: boolean; message?: string; error?: string }> {
+  try {
+    const data = await getSheetValues(REFUND_ESCALATION_SHEET_ID, "Rep List!A1:L500", token);
+    if (!data || data.length < 2) {
+      return { success: false, error: "Rep List is empty." };
+    }
+
+    const headers = data[0].map(h => String(h || "").trim().toLowerCase());
+    const nameIdx = headers.indexOf("rep name");
+    const supIdx = headers.indexOf("supervisor");
+
+    if (nameIdx === -1) return { success: false, error: "Rep Name column not found" };
+
+    let targetRowIndexIndex = -1;
+    for (let i = 1; i < data.length; i++) {
+      const rowName = String(data[i][nameIdx] || "").trim().toLowerCase();
+      const rowSup = (supIdx !== -1) ? String(data[i][supIdx] || "").trim().toLowerCase() : "";
+      if (rowName === repName.trim().toLowerCase() && rowSup === supervisorName.trim().toLowerCase()) {
+        targetRowIndexIndex = i; // 0-based row index in values array
+        break;
+      }
+    }
+
+    if (targetRowIndexIndex === -1) {
+      return { success: false, error: "Rep not found" };
+    }
+
+    await callGoogleAPI(
+      `https://sheets.googleapis.com/v4/spreadsheets/${REFUND_ESCALATION_SHEET_ID}:batchUpdate`,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          requests: [{
+            deleteDimension: {
+              range: {
+                sheetId: await getSheetIdByName(REFUND_ESCALATION_SHEET_ID, "Rep List", token),
+                dimension: "ROWS",
+                startIndex: targetRowIndexIndex,
+                endIndex: targetRowIndexIndex + 1
+              }
+            }
+          }]
+        })
+      },
+      token
+    );
+
+    return { success: true, message: "Rep deleted successfully" };
+  } catch (err: any) {
+    return { success: false, error: err.message || String(err) };
+  }
+}
+
+export interface TerminationReason {
+  reason: string;
+  template: string;
+  order: number;
+}
+
+export async function getTerminationReasons(token: string): Promise<{ success: boolean; reasons?: TerminationReason[]; error?: string }> {
+  try {
+    await ensureSheetAndHeaders(
+      REFUND_ESCALATION_SHEET_ID,
+      "Termination Reasons",
+      ["Reason", "Template Text", "Order"],
+      token
+    );
+
+    const data = await getSheetValues(REFUND_ESCALATION_SHEET_ID, "Termination Reasons!A1:C100", token);
+    if (!data || data.length < 2) {
+      const defaultReasons = [
+        ["Company violations", "This decision was made following company violations.", 1],
+        ["Unprofessionalism", "This decision was made following unprofessional conduct.", 2],
+        ["Job Abandonment", "This decision was made following job abandonment.", 3],
+        ["Performance", "This decision was made following performance issues.", 4],
+        ["Resignation", "This decision was due to your resignation letter.", 5],
+        ["Fraud", "This decision was made following fraud investigation.", 6]
+      ];
+      await updateSheetRange(REFUND_ESCALATION_SHEET_ID, "Termination Reasons!A2:C7", defaultReasons, token);
+      
+      return {
+        success: true,
+        reasons: defaultReasons.map(r => ({
+          reason: String(r[0]),
+          template: String(r[1]),
+          order: Number(r[2])
+        }))
+      };
+    }
+
+    const reasons: TerminationReason[] = [];
+    for (let i = 1; i < data.length; i++) {
+      if (data[i][0]) {
+        reasons.push({
+          reason: String(data[i][0]).trim(),
+          template: data[i][1] ? String(data[i][1]).trim() : `This decision was made following ${String(data[i][0]).toLowerCase()}.`,
+          order: data[i][2] ? parseInt(String(data[i][2])) : i
+        });
+      }
+    }
+
+    reasons.sort((a, b) => a.order - b.order);
+    return { success: true, reasons };
+  } catch (err: any) {
+    return { success: false, error: err.message || String(err) };
+  }
+}
+
+export async function addTerminationReason(reason: string, template: string, order: number, token: string): Promise<{ success: boolean; message?: string; error?: string }> {
+  try {
+    await ensureSheetAndHeaders(
+      REFUND_ESCALATION_SHEET_ID,
+      "Termination Reasons",
+      ["Reason", "Template Text", "Order"],
+      token
+    );
+
+    const data = await getSheetValues(REFUND_ESCALATION_SHEET_ID, "Termination Reasons!A1:C100", token);
+    if (data) {
+      for (let i = 1; i < data.length; i++) {
+        if (data[i][0] && String(data[i][0]).trim().toLowerCase() === reason.trim().toLowerCase()) {
+          return { success: false, error: "Reason already exists" };
+        }
+      }
+    }
+
+    const finalTemplate = template.trim() || `This decision was made following ${reason.toLowerCase()}.`;
+    await appendSheetRow(REFUND_ESCALATION_SHEET_ID, "Termination Reasons", [reason.trim(), finalTemplate, order], token);
+    return { success: true, message: "Reason added successfully" };
+  } catch (err: any) {
+    return { success: false, error: err.message || String(err) };
+  }
+}
+
+export async function deleteTerminationReason(reason: string, token: string): Promise<{ success: boolean; message?: string; error?: string }> {
+  try {
+    const data = await getSheetValues(REFUND_ESCALATION_SHEET_ID, "Termination Reasons!A1:C100", token);
+    if (!data || data.length < 2) {
+      return { success: false, error: "Termination Reasons sheet is empty." };
+    }
+
+    let targetIdx = -1;
+    for (let i = 1; i < data.length; i++) {
+      if (data[i][0] && String(data[i][0]).trim().toLowerCase() === reason.trim().toLowerCase()) {
+        targetIdx = i;
+        break;
+      }
+    }
+
+    if (targetIdx === -1) {
+      return { success: false, error: "Reason not found" };
+    }
+
+    await callGoogleAPI(
+      `https://sheets.googleapis.com/v4/spreadsheets/${REFUND_ESCALATION_SHEET_ID}:batchUpdate`,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          requests: [{
+            deleteDimension: {
+              range: {
+                sheetId: await getSheetIdByName(REFUND_ESCALATION_SHEET_ID, "Termination Reasons", token),
+                dimension: "ROWS",
+                startIndex: targetIdx,
+                endIndex: targetIdx + 1
+              }
+            }
+          }]
+        })
+      },
+      token
+    );
+
+    return { success: true, message: "Reason deleted successfully" };
+  } catch (err: any) {
+    return { success: false, error: err.message || String(err) };
+  }
+}
+
+export interface CcEmail {
+  email: string;
+  name: string;
+  isDefault: boolean;
+}
+
+export async function getCcEmails(emailType: "deactivation" | "disciplinary" | "termination", token: string): Promise<{ success: boolean; emails?: CcEmail[]; error?: string }> {
+  try {
+    const sheetName = emailType === "deactivation" ? "Deactivation CC Emails" :
+                      emailType === "disciplinary" ? "Disciplinary CC Emails" : "Termination CC Emails";
+
+    await ensureSheetAndHeaders(
+      REFUND_ESCALATION_SHEET_ID,
+      sheetName,
+      ["Email", "Name", "Is Default"],
+      token
+    );
+
+    const data = await getSheetValues(REFUND_ESCALATION_SHEET_ID, `${sheetName}!A1:C100`, token);
+    if (!data || data.length < 2) {
+      const defaultRows: any[][] = [];
+      if (emailType === "deactivation") {
+        defaultRows.push(["ops@agmarketingflorida.com", "Ops Distro", "Yes"]);
+        defaultRows.push(["it@agmarketingflorida.com", "IT Department", "Yes"]);
+      } else {
+        defaultRows.push(["hr@agmarketingflorida.com", "HR Department", "Yes"]);
+      }
+
+      await updateSheetRange(REFUND_ESCALATION_SHEET_ID, `${sheetName}!A2:C${defaultRows.length + 1}`, defaultRows, token);
+
+      return {
+        success: true,
+        emails: defaultRows.map(r => ({
+          email: String(r[0]),
+          name: String(r[1]),
+          isDefault: String(r[2]) === "Yes"
+        }))
+      };
+    }
+
+    const emails: CcEmail[] = [];
+    for (let i = 1; i < data.length; i++) {
+      if (data[i][0]) {
+        emails.push({
+          email: String(data[i][0]).trim(),
+          name: data[i][1] ? String(data[i][1]).trim() : "",
+          isDefault: String(data[i][2]).toLowerCase() === "yes" || data[i][2] === true
+        });
+      }
+    }
+
+    return { success: true, emails };
+  } catch (err: any) {
+    return { success: false, error: err.message || String(err) };
+  }
+}
+
+export async function addCcEmail(emailType: "deactivation" | "disciplinary" | "termination", email: string, name: string, isDefault: boolean, token: string): Promise<{ success: boolean; message?: string; error?: string }> {
+  try {
+    const sheetName = emailType === "deactivation" ? "Deactivation CC Emails" :
+                      emailType === "disciplinary" ? "Disciplinary CC Emails" : "Termination CC Emails";
+
+    await ensureSheetAndHeaders(
+      REFUND_ESCALATION_SHEET_ID,
+      sheetName,
+      ["Email", "Name", "Is Default"],
+      token
+    );
+
+    const data = await getSheetValues(REFUND_ESCALATION_SHEET_ID, `${sheetName}!A1:C100`, token);
+    if (data) {
+      for (let i = 1; i < data.length; i++) {
+        if (data[i][0] && String(data[i][0]).trim().toLowerCase() === email.trim().toLowerCase()) {
+          return { success: false, error: "Email already exists" };
+        }
+      }
+    }
+
+    await appendSheetRow(REFUND_ESCALATION_SHEET_ID, sheetName, [email.trim(), name.trim(), isDefault ? "Yes" : "No"], token);
+    return { success: true, message: "Email added successfully" };
+  } catch (err: any) {
+    return { success: false, error: err.message || String(err) };
+  }
+}
+
+export async function deleteCcEmail(emailType: "deactivation" | "disciplinary" | "termination", email: string, token: string): Promise<{ success: boolean; message?: string; error?: string }> {
+  try {
+    const sheetName = emailType === "deactivation" ? "Deactivation CC Emails" :
+                      emailType === "disciplinary" ? "Disciplinary CC Emails" : "Termination CC Emails";
+
+    const data = await getSheetValues(REFUND_ESCALATION_SHEET_ID, `${sheetName}!A1:C100`, token);
+    if (!data || data.length < 2) {
+      return { success: false, error: "Sheet is empty." };
+    }
+
+    let targetIdx = -1;
+    for (let i = 1; i < data.length; i++) {
+      if (data[i][0] && String(data[i][0]).trim().toLowerCase() === email.trim().toLowerCase()) {
+        targetIdx = i;
+        break;
+      }
+    }
+
+    if (targetIdx === -1) {
+      return { success: false, error: "Email not found" };
+    }
+
+    await callGoogleAPI(
+      `https://sheets.googleapis.com/v4/spreadsheets/${REFUND_ESCALATION_SHEET_ID}:batchUpdate`,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          requests: [{
+            deleteDimension: {
+              range: {
+                sheetId: await getSheetIdByName(REFUND_ESCALATION_SHEET_ID, sheetName, token),
+                dimension: "ROWS",
+                startIndex: targetIdx,
+                endIndex: targetIdx + 1
+              }
+            }
+          }]
+        })
+      },
+      token
+    );
+
+    return { success: true, message: "Email deleted successfully" };
+  } catch (err: any) {
+    return { success: false, error: err.message || String(err) };
+  }
+}
+
+export interface HistoryRecord {
+  timestamp: string;
+  supervisor: string;
+  repName: string;
+  repEmail: string;
+  emailType: string;
+  subject: string;
+  warningType: string;
+  terminationReason: string;
+  cc: string;
+  hasAttachment: string;
+  status: string;
+  details: string;
+}
+
+export async function logEmailHistory(data: Partial<HistoryRecord>, token: string) {
+  try {
+    await ensureSheetAndHeaders(
+      REFUND_ESCALATION_SHEET_ID,
+      "Email History",
+      [
+        "Timestamp",
+        "Supervisor",
+        "Rep Name",
+        "Rep Email",
+        "Email Type",
+        "Subject",
+        "Warning Type",
+        "Termination Reason",
+        "CC",
+        "Has Attachment",
+        "Status",
+        "Details"
+      ],
+      token
+    );
+
+    const row = [
+      data.timestamp || new Date().toISOString(),
+      data.supervisor || "",
+      data.repName || "",
+      data.repEmail || "",
+      data.emailType || "",
+      data.subject || "",
+      data.warningType || "",
+      data.terminationReason || "",
+      data.cc || "",
+      data.hasAttachment || "No",
+      data.status || "Sent",
+      data.details || ""
+    ];
+
+    await appendSheetRow(REFUND_ESCALATION_SHEET_ID, "Email History", row, token);
+  } catch (err) {
+    console.error("Error logging email history to spreadsheet", err);
+  }
+}
+
+export async function getEmailHistory(
+  filters: any,
+  token: string
+): Promise<{ success: boolean; history: HistoryRecord[]; summary?: any; error?: string }> {
+  try {
+    await ensureSheetAndHeaders(
+      REFUND_ESCALATION_SHEET_ID,
+      "Email History",
+      [
+        "Timestamp",
+        "Supervisor",
+        "Rep Name",
+        "Rep Email",
+        "Email Type",
+        "Subject",
+        "Warning Type",
+        "Termination Reason",
+        "CC",
+        "Has Attachment",
+        "Status",
+        "Details"
+      ],
+      token
+    );
+
+    const data = await getSheetValues(REFUND_ESCALATION_SHEET_ID, "Email History!A1:L1000", token);
+    if (!data || data.length < 2) {
+      return { success: true, history: [], summary: { total: 0, byType: {}, bySupervisor: {}, byRep: {} } };
+    }
+
+    const records: HistoryRecord[] = [];
+    const headers = data[0].map(h => String(h || "").trim().toLowerCase());
+
+    const timestampIdx = headers.indexOf("timestamp");
+    const supervisorIdx = headers.indexOf("supervisor");
+    const repNameIdx = headers.indexOf("rep name");
+    const repEmailIdx = headers.indexOf("rep email");
+    const emailTypeIdx = headers.indexOf("email type");
+    const subjectIdx = headers.indexOf("subject");
+    const warningTypeIdx = headers.indexOf("warning type");
+    const terminationReasonIdx = headers.indexOf("termination reason");
+    const ccIdx = headers.indexOf("cc");
+    const hasAttachmentIdx = headers.indexOf("has attachment");
+    const statusIdx = headers.indexOf("status");
+    const detailsIdx = headers.indexOf("details");
+
+    for (let i = 1; i < data.length; i++) {
+      const row = data[i];
+      if (!row || row.length === 0 || !row[0]) continue;
+
+      const record: HistoryRecord = {
+        timestamp: row[timestampIdx] ? new Date(row[timestampIdx]).toISOString() : "",
+        supervisor: supervisorIdx !== -1 && row[supervisorIdx] ? String(row[supervisorIdx]).trim() : "",
+        repName: repNameIdx !== -1 && row[repNameIdx] ? String(row[repNameIdx]).trim() : "",
+        repEmail: repEmailIdx !== -1 && row[repEmailIdx] ? String(row[repEmailIdx]).trim() : "",
+        emailType: emailTypeIdx !== -1 && row[emailTypeIdx] ? String(row[emailTypeIdx]).trim() : "",
+        subject: subjectIdx !== -1 && row[subjectIdx] ? String(row[subjectIdx]).trim() : "",
+        warningType: warningTypeIdx !== -1 && row[warningTypeIdx] ? String(row[warningTypeIdx]).trim() : "",
+        terminationReason: terminationReasonIdx !== -1 && row[terminationReasonIdx] ? String(row[terminationReasonIdx]).trim() : "",
+        cc: ccIdx !== -1 && row[ccIdx] ? String(row[ccIdx]).trim() : "",
+        hasAttachment: hasAttachmentIdx !== -1 && row[hasAttachmentIdx] ? String(row[hasAttachmentIdx]).trim() : "No",
+        status: statusIdx !== -1 && row[statusIdx] ? String(row[statusIdx]).trim() : "Sent",
+        details: detailsIdx !== -1 && row[detailsIdx] ? String(row[detailsIdx]).trim() : ""
+      };
+
+      records.push(record);
+    }
+
+    let filtered = records;
+    if (filters) {
+      if (filters.supervisor && filters.supervisor !== "all") {
+        filtered = filtered.filter(r => r.supervisor.toLowerCase() === filters.supervisor.toLowerCase());
+      }
+      if (filters.repName && filters.repName !== "all") {
+        filtered = filtered.filter(r => r.repName.toLowerCase().includes(filters.repName.toLowerCase()));
+      }
+      if (filters.emailType && filters.emailType !== "all") {
+        filtered = filtered.filter(r => r.emailType.toLowerCase() === filters.emailType.toLowerCase());
+      }
+      if (filters.dateFrom) {
+        const fromDate = new Date(filters.dateFrom);
+        fromDate.setHours(0, 0, 0, 0);
+        filtered = filtered.filter(r => r.timestamp && new Date(r.timestamp) >= fromDate);
+      }
+      if (filters.dateTo) {
+        const toDate = new Date(filters.dateTo);
+        toDate.setHours(23, 59, 59, 999);
+        filtered = filtered.filter(r => r.timestamp && new Date(r.timestamp) <= toDate);
+      }
+      if (filters.search && filters.search.trim() !== "") {
+        const query = filters.search.toLowerCase();
+        filtered = filtered.filter(r => 
+          r.repName.toLowerCase().includes(query) ||
+          r.repEmail.toLowerCase().includes(query) ||
+          r.subject.toLowerCase().includes(query) ||
+          r.details.toLowerCase().includes(query) ||
+          r.supervisor.toLowerCase().includes(query)
+        );
+      }
+    }
+
+    filtered.sort((a, b) => new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime());
+
+    const summary = {
+      total: filtered.length,
+      byType: {} as { [key: string]: number },
+      bySupervisor: {} as { [key: string]: number },
+      byRep: {} as { [key: string]: number }
+    };
+
+    filtered.forEach(r => {
+      summary.byType[r.emailType] = (summary.byType[r.emailType] || 0) + 1;
+      if (r.supervisor) summary.bySupervisor[r.supervisor] = (summary.bySupervisor[r.supervisor] || 0) + 1;
+      if (r.repName) summary.byRep[r.repName] = (summary.byRep[r.repName] || 0) + 1;
+    });
+
+    return { success: true, history: filtered, summary };
+
+  } catch (err: any) {
+    return { success: false, error: err.message || String(err), history: [] };
+  }
+}
+
+export async function getEmailHistoryFilterOptions(token: string): Promise<{ success: boolean; supervisors: string[]; reps: string[]; emailTypes: string[]; error?: string }> {
+  try {
+    const data = await getSheetValues(REFUND_ESCALATION_SHEET_ID, "Email History!A1:L1000", token);
+    if (!data || data.length < 2) {
+      return { success: true, supervisors: [], reps: [], emailTypes: [] };
+    }
+
+    const headers = data[0].map(h => String(h || "").trim().toLowerCase());
+    const supervisorIdx = headers.indexOf("supervisor");
+    const repNameIdx = headers.indexOf("rep name");
+    const emailTypeIdx = headers.indexOf("email type");
+
+    const supervisors = new Set<string>();
+    const reps = new Set<string>();
+    const emailTypes = new Set<string>();
+
+    for (let i = 1; i < data.length; i++) {
+      const row = data[i];
+      if (!row || row.length === 0 || !row[0]) continue;
+
+      if (supervisorIdx !== -1 && row[supervisorIdx]) supervisors.add(String(row[supervisorIdx]).trim());
+      if (repNameIdx !== -1 && row[repNameIdx]) reps.add(String(row[repNameIdx]).trim());
+      if (emailTypeIdx !== -1 && row[emailTypeIdx]) emailTypes.add(String(row[emailTypeIdx]).trim());
+    }
+
+    return {
+      success: true,
+      supervisors: Array.from(supervisors).sort(),
+      reps: Array.from(reps).sort(),
+      emailTypes: Array.from(emailTypes).sort()
+    };
+  } catch (err: any) {
+    return { success: false, error: err.message || String(err), supervisors: [], reps: [], emailTypes: [] };
+  }
+}
+

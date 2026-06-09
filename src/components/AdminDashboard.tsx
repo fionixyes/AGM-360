@@ -5,6 +5,7 @@ import UserManagement from "./UserManagement";
 import InboundSavesPanel from "./InboundSavesPanel";
 import RosterBoard from "./RosterBoard";
 import ApprovalEmailForm from "./ApprovalEmailForm";
+import HRToolsDashboard from "./HRToolsDashboard";
 import { getAnnouncements, saveAnnouncements, AnnouncementMessage } from "./ScrollingAnnouncements";
 
 interface AdminDashboardProps {
@@ -15,7 +16,7 @@ interface AdminDashboardProps {
 }
 
 export default function AdminDashboard({ token, supervisorName, supervisorEmail, onAlert }: AdminDashboardProps) {
-  const [adminTab, setAdminTab] = useState<"monitor" | "emails" | "saves" | "floor" | "users" | "messages">("monitor");
+  const [adminTab, setAdminTab] = useState<"monitor" | "emails" | "saves" | "floor" | "users" | "messages" | "hrTools">("monitor");
   const [loadingAlerts, setLoadingAlerts] = useState(false);
   const [alerts, setAlerts] = useState<HighRefundAlert[]>([]);
   const [processingIdx, setProcessingIdx] = useState<number | null>(null);
@@ -168,28 +169,35 @@ export default function AdminDashboard({ token, supervisorName, supervisorEmail,
             </h2>
             <p className="text-xs text-indigo-200 mt-1">{supervisorEmail}</p>
           </div>
-          <div className="flex gap-2 z-10">
+          <div className="flex flex-wrap gap-2 z-10">
             <button
               onClick={() => setAdminTab("monitor")}
-              className={`p-3.5 px-5 rounded-2xl text-xs font-bold transition-all flex items-center gap-2 ${adminTab === "monitor" ? "bg-white text-indigo-950 shadow" : "bg-white/10 text-white hover:bg-white/20"}`}
+              className={`p-3 px-4 rounded-2xl text-xs font-bold transition-all flex items-center gap-1.5 ${adminTab === "monitor" ? "bg-white text-indigo-950 shadow" : "bg-white/10 text-white hover:bg-white/20"}`}
             >
               <i className="fas fa-shield-alt" /> High Value Escapes
             </button>
             <button
               onClick={() => setAdminTab("emails")}
-              className={`p-3.5 px-5 rounded-2xl text-xs font-bold transition-all flex items-center gap-2 ${adminTab === "emails" ? "bg-white text-indigo-950 shadow" : "bg-white/10 text-white hover:bg-white/20"}`}
+              className={`p-3 px-4 rounded-2xl text-xs font-bold transition-all flex items-center gap-1.5 ${adminTab === "emails" ? "bg-white text-indigo-950 shadow" : "bg-white/10 text-white hover:bg-white/20"}`}
             >
               <i className="fas fa-envelope-open-text" /> Ops Email Composers
+            </button>
+            <button
+              onClick={() => setAdminTab("hrTools")}
+              className={`p-3 px-4 rounded-2xl text-xs font-bold transition-all flex items-center gap-1.5 ${adminTab === "hrTools" ? "bg-white text-indigo-950 shadow" : "bg-white/10 text-white hover:bg-white/20"}`}
+            >
+              <i className="fas fa-file-contract text-red-400" /> HR Tool Audits
             </button>
           </div>
         </div>
 
         {/* Global Nav Menu tabs for general corporate databases */}
         <div className="flex flex-wrap gap-2 border-b border-gray-250 dark:border-slate-800 pb-2">
-          {["monitor", "emails", "saves", "floor", "users", "messages"].map((tab: any) => {
+          {["monitor", "emails", "hrTools", "saves", "floor", "users", "messages"].map((tab: any) => {
             const labels = {
               monitor: "🎯 Escalated refunds log",
               emails: "📧 Ops email composers",
+              hrTools: "💼 HR Tool Audits Terminal",
               saves: "📊 Inbound saves report",
               floor: "🏢 Floor support schedules",
               users: "👥 Representatives register",
@@ -319,6 +327,16 @@ export default function AdminDashboard({ token, supervisorName, supervisorEmail,
         {/* TAB 2: EMAILS COMPOSER */}
         {adminTab === "emails" && (
           <ApprovalEmailForm token={token} senderEmail={supervisorEmail} onAlert={onAlert} />
+        )}
+
+        {/* TAB 2.5: HR TOOLS ACTIONS AND AUDITS */}
+        {adminTab === "hrTools" && (
+          <HRToolsDashboard
+            token={token}
+            supervisorName={supervisorName}
+            supervisorEmail={supervisorEmail}
+            onAlert={onAlert}
+          />
         )}
 
         {/* TAB 3: INBOUND SAVES GRAPH AND METRICS */}

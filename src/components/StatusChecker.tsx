@@ -223,19 +223,17 @@ export default function StatusChecker({ token, onAlert }: StatusCheckerProps) {
                 <span>Matching Records Overview</span>
                 <span>{results.length} item(s) found</span>
               </div>
-               <div className="overflow-x-auto border-2 border-slate-200 dark:border-slate-800 rounded-xl">
+                <div className="overflow-x-auto border-2 border-slate-200 dark:border-slate-800 rounded-xl">
                 <table className="w-full text-xs text-left border-collapse">
                   <thead>
                     <tr className="bg-slate-100 dark:bg-slate-950 font-bold text-slate-700 dark:text-slate-300 border-b border-slate-200 dark:border-slate-850">
-                      <th className="p-3">Client Profile</th>
-                      <th className="p-3">Spreadsheet Tab</th>
-                      <th className="p-3">Order Number</th>
-                      <th className="p-3">Refund Class</th>
-                      <th className="p-3">Amount Refunded</th>
-                      <th className="p-3">Stage Status</th>
-                      <th className="p-3">Request Date</th>
-                      <th className="p-3">Sent Date</th>
-                      <th className="p-3">ETA Date</th>
+                      <th className="p-3">Name</th>
+                      <th className="p-3">Order #</th>
+                      <th className="p-3">Refund Type</th>
+                      <th className="p-3">Amount</th>
+                      <th className="p-3">Status</th>
+                      <th className="p-3">Requested Date</th>
+                      <th className="p-3">ETA</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100 dark:divide-slate-850 bg-white dark:bg-slate-900">
@@ -249,25 +247,24 @@ export default function StatusChecker({ token, onAlert }: StatusCheckerProps) {
                             </span>
                           )}
                         </td>
-                        <td className="p-3">
-                          <span className="bg-blue-50/80 dark:bg-blue-950/40 border border-blue-200 dark:border-blue-900/60 px-2 py-1 rounded-lg text-blue-700 dark:text-blue-300 font-semibold inline-flex items-center gap-1 whitespace-nowrap">
-                            <i className="far fa-folder-open text-[10px]" /> {r.tabName || "N/A"}
-                          </span>
-                        </td>
                         <td className="p-3 font-mono">
-                          {r.orderNumber}
-                          {r.foundViaAlternative && (
-                            <div className="text-[10px] text-orange-600 dark:text-orange-400 font-bold mt-1">
-                              📌 Found via alternative reference check: {r.alternativeOrderNumber}
-                            </div>
-                          )}
+                          <div className="flex flex-col gap-0.5">
+                            <span className="font-bold text-slate-900 dark:text-slate-100">{r.orderNumber}</span>
+                            {r.foundViaAlternative && (
+                              <div className="text-[10px] text-orange-600 dark:text-orange-400 font-bold leading-tight">
+                                📌 ID: {r.alternativeOrderNumber}
+                              </div>
+                            )}
+                            <span className="text-[10px] text-slate-400 font-medium inline-flex items-center gap-1 leading-normal">
+                              <i className="far fa-folder-open text-[9px]" /> Tab: {r.tabName || "N/A"}
+                            </span>
+                          </div>
                         </td>
                         <td className="p-3 font-medium">{r.refundType || "N/A"}</td>
                         <td className="p-3 font-bold text-red-650 dark:text-red-400">{r.amount || "N/A"}</td>
                         <td className="p-3">{getStatusBadge(r.status)}</td>
-                        <td className="p-3 text-slate-500">{r.requestedDate || "—"}</td>
-                        <td className="p-3 text-slate-500">{r.sentDate || "—"}</td>
-                        <td className="p-3 text-slate-500">{r.eta || "—"}</td>
+                        <td className="p-3 text-slate-500 whitespace-nowrap">{r.requestedDate || "—"}</td>
+                        <td className="p-3 text-slate-500 whitespace-nowrap">{r.eta || "—"}</td>
                       </tr>
                     ))}
                   </tbody>
