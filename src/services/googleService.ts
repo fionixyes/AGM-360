@@ -497,6 +497,7 @@ export async function verifySupervisorLogin(name: string, pass: string, token: s
 
 export async function searchRefundStatus(orderNumber: string, name: string, token: string) {
   let sheetName = "Sent Refund";
+  let titles: string[] = [];
   
   try {
     // Dynamically retrieve spreadsheet info to find matching sheets
@@ -506,7 +507,7 @@ export async function searchRefundStatus(orderNumber: string, name: string, toke
       token
     );
     if (spreadsheetInfo && spreadsheetInfo.sheets && spreadsheetInfo.sheets.length > 0) {
-      const titles: string[] = spreadsheetInfo.sheets.map((s: any) => s.properties.title);
+      titles = spreadsheetInfo.sheets.map((s: any) => s.properties.title);
       console.log("Dynamically discovered Sheet Tabs in refund status spreadsheet:", titles);
       
       // Try to find a sheet containing 'refund' or 'sent'
@@ -583,15 +584,42 @@ export async function searchRefundStatus(orderNumber: string, name: string, toke
   const searchOrderVal = orderNumber ? orderNumber.replace(/\s+/g, "").toLowerCase() : "";
   const searchNameVal = name ? name.replace(/\s+/g, " ").toLowerCase() : "";
 
+  // Set up diagnostics object for detailed UI inspection support
+  const rawDiagnostics = {
+    sheetName,
+    discoveredTabs: titles,
+    headerRowIndex,
+    headerMapped: {
+      order: { label: "Order# (Col Y)", colIndex: col.order, headerValue: col.order < header.length ? header[col.order] : "N/A" },
+      name: { label: "Client Profile (Col X)", colIndex: col.name, headerValue: col.name < header.length ? header[col.name] : "N/A" },
+      refundType: { label: "Refund Class (Col Z)", colIndex: col.refundType, headerValue: col.refundType < header.length ? header[col.refundType] : "N/A" },
+      amount: { label: "Amount Refunded (Col AB)", colIndex: col.amount, headerValue: col.amount < header.length ? header[col.amount] : "N/A" },
+      status: { label: "Stage Status (Col AC)", colIndex: col.status, headerValue: col.status < header.length ? header[col.status] : "N/A" },
+      requestedDate: { label: "Request Date (Col AD)", colIndex: col.requestedDate, headerValue: col.requestedDate < header.length ? header[col.requestedDate] : "N/A" },
+      sentDate: { label: "Sent Date (Col AE)", colIndex: col.sentDate, headerValue: col.sentDate < header.length ? header[col.sentDate] : "N/A" },
+      eta: { label: "ETA Date (Col AH)", colIndex: col.eta, headerValue: col.eta < header.length ? header[col.eta] : "N/A" }
+    },
+    rowCount: values.length,
+    firstRows: values.slice(0, 5).map((r, rIdx) => ({
+      rowIndex: rIdx + 1,
+      columnsCount: r.length,
+      slice: r.slice(20, 36) // show columns corresponding to Col U to Col AJ
+    }))
+  };
+
   for (let i = headerRowIndex + 1; i < values.length; i++) {
     const row = values[i];
-    const rowOrder = col.order < row.length ? String(row[col.order] || "").replace(/\s+/g, "").toLowerCase() : "";
+    const rawVal = col.order < row.length ? String(row[col.order] || "") : "";
+    const rowOrder = rawVal.replace(/\s+/g, "").toLowerCase();
     
-    // Exact or alt-lookups matches
+    // Robust exact and partial matches
     let isMatch = false;
     let foundViaAlternative = false;
 
-    if (searchOrderVal && rowOrder && rowOrder === searchOrderVal) {
+    const cleanRowOrder = rowOrder.replace(/[^a-z0-9]/g, "");
+    const cleanSearchOrder = searchOrderVal.replace(/[^a-z0-9]/g, "");
+
+    if (searchOrderVal && rowOrder && (rowOrder === searchOrderVal || cleanRowOrder === cleanSearchOrder || rowOrder.includes(searchOrderVal) || searchOrderVal.includes(rowOrder))) {
       isMatch = true;
     }
 
@@ -610,13 +638,23 @@ export async function searchRefundStatus(orderNumber: string, name: string, toke
       if (searchNameVal) {
         const rowName = col.name !== -1 && col.name < row.length ? String(row[col.name] || "").toLowerCase() : "";
         const rowFullName = col.fullName !== -1 && col.fullName < row.length ? String(row[col.fullName] || "").toLowerCase() : "";
-        nameMatch = rowName.includes(searchNameVal) || rowFullName.includes(searchNameVal);
+        
+        const cleanRowName = rowName.replace(/[^a-z0-9]/g, "");
+        const cleanRowFullName = rowFullName.replace(/[^a-z0-9]/g, "");
+        const cleanSearchName = searchNameVal.replace(/[^a-z0-9]/g, "");
+
+        nameMatch = rowName.includes(searchNameVal) || 
+                    rowFullName.includes(searchNameVal) || 
+                    searchNameVal.includes(rowName) ||
+                    searchNameVal.includes(rowFullName) ||
+                    (cleanRowName && cleanSearchName && (cleanRowName.includes(cleanSearchName) || cleanSearchName.includes(cleanRowName))) ||
+                    (cleanRowFullName && cleanSearchName && (cleanRowFullName.includes(cleanSearchName) || cleanSearchName.includes(cleanRowFullName)));
       }
 
       if (nameMatch && (orderNumber || name)) {
         let amount = col.amount !== -1 && col.amount < row.length ? String(row[col.amount] || "").replace(/^-/, "") : "";
         if (amount && !amount.startsWith("$")) {
-          // If it is regular number, format it
+          // Format regular numbers
           const rawNum = parseFloat(amount.replace(/[$,]/g, ""));
           if (!isNaN(rawNum)) {
             amount = "$" + rawNum.toFixed(2);
@@ -642,10 +680,19 @@ export async function searchRefundStatus(orderNumber: string, name: string, toke
   }
 
   if (matches.length === 0) {
-    return { ok: false, message: "No matching refund status records found in target sheet." };
+    return { 
+      ok: false, 
+      message: "No matching refund status records found in target sheet.",
+      diagnostics: rawDiagnostics
+    };
   }
 
-  return { ok: true, results: matches, count: matches.length };
+  return { 
+    ok: true, 
+    results: matches, 
+    count: matches.length,
+    diagnostics: rawDiagnostics
+  };
 }
 
 // === UNIFIED LOGS AND HIGH REFUNDS REVIEW ===

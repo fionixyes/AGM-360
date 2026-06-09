@@ -11,6 +11,9 @@ export default function StatusChecker({ token, onAlert }: StatusCheckerProps) {
   const [custName, setCustName] = useState("");
   const [loading, setLoading] = useState(false);
   const [results, setResults] = useState<any[] | null>(null);
+  const [diagnostics, setDiagnostics] = useState<any | null>(null);
+  const [showDiagnostics, setShowDiagnostics] = useState(false);
+  const [diagnosticsOpenRequest, setDiagnosticsOpenRequest] = useState(false);
 
   const handleSearch = async () => {
     if (!orderNum.trim() && !custName.trim()) {
@@ -20,9 +23,13 @@ export default function StatusChecker({ token, onAlert }: StatusCheckerProps) {
 
     setLoading(true);
     setResults(null);
+    setDiagnostics(null);
 
     try {
       const res = await searchRefundStatus(orderNum.trim(), custName.trim(), token);
+      if (res.diagnostics) {
+        setDiagnostics(res.diagnostics);
+      }
       if (res.ok && res.results) {
         setResults(res.results);
         onAlert(`Located ${res.results.length} record(s) matches successfully.`, "success");
@@ -113,6 +120,8 @@ export default function StatusChecker({ token, onAlert }: StatusCheckerProps) {
               setOrderNum("");
               setCustName("");
               setResults(null);
+              setDiagnostics(null);
+              setShowDiagnostics(false);
             }}
             className="bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 border border-slate-350 dark:border-slate-700 text-slate-600 dark:text-slate-300 font-bold px-5 py-3 rounded-xl"
           >
@@ -178,6 +187,128 @@ export default function StatusChecker({ token, onAlert }: StatusCheckerProps) {
                     ))}
                   </tbody>
                 </table>
+              </div>
+            </div>
+          )}
+        </div>
+      )}
+
+      {diagnostics && (
+        <div className="mt-8 border border-blue-250 dark:border-blue-900 bg-blue-50/40 dark:bg-blue-950/20 rounded-2xl p-5 shadow-sm">
+          <div className="flex justify-between items-center">
+            <div className="flex items-center gap-2">
+              <span className="flex h-2 w-2 rounded-full bg-blue-500 animate-pulse" />
+              <span className="text-xs font-black text-blue-700 dark:text-blue-400 uppercase tracking-wider">
+                🔧 Database Spreadsheet Mapping Diagnostics
+              </span>
+            </div>
+            <button
+              onClick={() => setShowDiagnostics(!showDiagnostics)}
+              className="text-xs bg-blue-100 hover:bg-blue-200 dark:bg-blue-900/50 text-blue-800 dark:text-blue-300 px-3 py-2 rounded-xl font-bold transition-all shadow-sm"
+            >
+              {showDiagnostics ? "Hide Specifications" : "View Database Mappings"}
+            </button>
+          </div>
+          
+          {showDiagnostics && (
+            <div className="mt-5 space-y-4 text-xs transition-all animate-fadeIn">
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4 bg-white/60 dark:bg-slate-950/40 p-4 border border-blue-100 dark:border-blue-950 rounded-xl">
+                <div className="space-y-1">
+                  <p className="text-slate-450 font-bold uppercase text-[10px]">Active Sheet Tab Name:</p>
+                  <p className="font-semibold text-slate-800 dark:text-slate-100">"{diagnostics.sheetName}"</p>
+                </div>
+                <div className="space-y-1">
+                  <p className="text-slate-450 font-bold uppercase text-[10px]">All Accessible Spreadsheet Tabs:</p>
+                  <p className="text-slate-700 dark:text-slate-300">
+                    {diagnostics.discoveredTabs && diagnostics.discoveredTabs.length > 0
+                      ? diagnostics.discoveredTabs.join(", ")
+                      : "None listed / single fallback"}
+                  </p>
+                </div>
+                <div className="space-y-1">
+                  <p className="text-slate-450 font-bold uppercase text-[10px]">Total Rows Downloaded:</p>
+                  <p className="font-bold text-emerald-600 dark:text-emerald-400">{diagnostics.rowCount} rows</p>
+                </div>
+                <div className="space-y-1">
+                  <p className="text-slate-450 font-bold uppercase text-[10px]">Header Column Mapping Strategy:</p>
+                  <p className="text-slate-700 dark:text-slate-300">Row index {diagnostics.headerRowIndex} mapped (0-indexed)</p>
+                </div>
+              </div>
+
+              <div>
+                <p className="text-slate-450 font-extrabold uppercase text-[10px] mb-2 tracking-wider">Calculated Column Mapping Values:</p>
+                <div className="overflow-x-auto border border-slate-200 dark:border-slate-800 rounded-xl">
+                  <table className="w-full text-left border-collapse text-xs">
+                    <thead>
+                      <tr className="bg-slate-50 dark:bg-slate-950 font-bold text-slate-600 dark:text-slate-300 border-b border-slate-200 dark:border-slate-850">
+                        <th className="p-3">Target Field</th>
+                        <th className="p-3">Expected Column Letter</th>
+                        <th className="p-3 text-center">0-Based Index Offset</th>
+                        <th className="p-3">Found Header Name Cell Value</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-150 dark:divide-slate-850 bg-white dark:bg-slate-900/60 font-mono">
+                      {Object.entries(diagnostics.headerMapped).map(([key, item]: any) => (
+                        <tr key={key} className="hover:bg-slate-50 dark:hover:bg-slate-850">
+                          <td className="p-3 font-semibold capitalize text-slate-700 dark:text-slate-300">{key.replace(/([A-Z])/g, ' $1')}</td>
+                          <td className="p-3 font-mono font-bold text-blue-600 dark:text-blue-400">{item.label}</td>
+                          <td className="p-3 text-center text-slate-400">{item.colIndex}</td>
+                          <td className="p-3">
+                            <span className="bg-amber-50 dark:bg-amber-950 border border-amber-200 dark:border-amber-900 px-2 py-0.5 rounded text-amber-800 dark:text-amber-200 font-semibold inline-block">
+                              {item.headerValue || "[EMPTY CELL]"}
+                            </span>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+
+              <div>
+                <p className="text-slate-450 font-extrabold uppercase text-[10px] mb-2 tracking-wider">Sheet Data Preview Sample (Col U to Col AJ / Index 20 to 35):</p>
+                <div className="overflow-x-auto border border-slate-200 dark:border-slate-800 rounded-xl font-mono">
+                  <table className="w-full text-left border-collapse text-[11px]">
+                    <thead>
+                      <tr className="bg-slate-50 dark:bg-slate-950 font-bold text-slate-600 dark:text-slate-300 border-b border-slate-200 dark:border-slate-850">
+                        <th className="p-3 w-16">Row ID</th>
+                        <th className="p-3 w-20">Cols Count</th>
+                        <th className="p-3">Row Slice Data (Letters represent approximated column offsets)</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-150 dark:divide-slate-850 bg-white dark:bg-slate-900/60 divide-dashed">
+                      {diagnostics.firstRows && diagnostics.firstRows.map((r: any, rIdx: number) => (
+                        <tr key={rIdx} className="hover:bg-slate-50 dark:hover:bg-slate-850">
+                          <td className="p-3 font-bold text-slate-500">Row {r.rowIndex}</td>
+                          <td className="p-3 text-slate-400">{r.columnsCount} cols</td>
+                          <td className="p-3">
+                            <div className="flex flex-wrap gap-1.5 max-h-40 overflow-y-auto">
+                              {r.slice && r.slice.length > 0 
+                                ? r.slice.map((cell: any, cIdx: number) => {
+                                    const rawColIndex = 20 + cIdx;
+                                    let label = "";
+                                    if (rawColIndex < 26) {
+                                      label = String.fromCharCode(65 + rawColIndex); // A-Z
+                                    } else {
+                                      const firstLetterVal = Math.floor(rawColIndex / 26) - 1;
+                                      const secondLetterVal = rawColIndex % 26;
+                                      label = String.fromCharCode(65 + firstLetterVal) + String.fromCharCode(65 + secondLetterVal);
+                                    }
+                                    return (
+                                      <div key={cIdx} className="bg-slate-100 dark:bg-slate-900 p-1 rounded-md border border-slate-200 dark:border-slate-850 flex items-center gap-1.5" title={`0-based Column Offset: ${rawColIndex}`}>
+                                        <span className="font-extrabold text-blue-600 dark:text-blue-400 text-[9px] uppercase">{label}:</span>
+                                        <span className="text-slate-800 dark:text-slate-200 font-semibold">{cell !== undefined && cell !== "" ? `"${cell}"` : <span className="text-slate-305 dark:text-slate-700">[empty]</span>}</span>
+                                      </div>
+                                    );
+                                  })
+                                : <span className="text-slate-450 font-bold">No cols populated in range U to AJ.</span>}
+                            </div>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
               </div>
             </div>
           )}
