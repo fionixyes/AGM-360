@@ -2041,18 +2041,13 @@ export async function logEmailHistory(data: Partial<HistoryRecord>, token: strin
   try {
     const sheetName = "Disciplinary Log";
     const defaultHeaders = [
-      "Timestamp",
+      "Date & Time",
       "Supervisor",
-      "Rep Name",
-      "Rep Email",
-      "Email Type",
+      "Rep",
+      "Type",
       "Subject",
-      "Warning Type",
-      "Termination Reason",
-      "CC",
-      "Has Attachment",
-      "Status",
-      "Details"
+      "Details",
+      "Status"
     ];
 
     await ensureSheetAndHeaders(
@@ -2085,36 +2080,40 @@ export async function logEmailHistory(data: Partial<HistoryRecord>, token: strin
       return -1;
     };
 
-    const timestampIdx = findHeaderIdx(existingHeaders, ["timestamp", "date", "time", "date/time", "log date"]);
+    const timestampIdx = findHeaderIdx(existingHeaders, ["date & time", "timestamp", "date", "time", "date/time", "log date"]);
     const supervisorIdx = findHeaderIdx(existingHeaders, ["supervisor", "supervisor name"]);
-    const repNameIdx = findHeaderIdx(existingHeaders, ["rep name", "representative", "employee", "rep", "name"]);
-    const repEmailIdx = findHeaderIdx(existingHeaders, ["rep email", "rep personal email", "email", "rep_email", "corporate email", "personal email"]);
-    const emailTypeIdx = findHeaderIdx(existingHeaders, ["email type", "type", "log type"]);
+    const repIdx = findHeaderIdx(existingHeaders, ["rep", "rep name", "representative", "employee", "name"]);
+    const emailTypeIdx = findHeaderIdx(existingHeaders, ["type", "email type", "log type"]);
     const subjectIdx = findHeaderIdx(existingHeaders, ["subject", "email subject"]);
-    const warningTypeIdx = findHeaderIdx(existingHeaders, ["warning type", "warning", "disciplinary level", "level"]);
-    const terminationReasonIdx = findHeaderIdx(existingHeaders, ["termination reason", "reason"]);
-    const ccIdx = findHeaderIdx(existingHeaders, ["cc", "cc email", "cc'd", "ccs"]);
-    const hasAttachmentIdx = findHeaderIdx(existingHeaders, ["has attachment", "attachment", "attachments"]);
-    const statusIdx = findHeaderIdx(existingHeaders, ["status"]);
     const detailsIdx = findHeaderIdx(existingHeaders, ["details", "message", "body", "notes"]);
+    const statusIdx = findHeaderIdx(existingHeaders, ["status"]);
 
     // Create a row with matching length, filled with empty string initially
     const row = new Array(existingHeaders.length).fill("");
+
+    // Combine any warningType or terminationReason into Details if they are provided
+    let finalDetails = data.details || "";
+    if (data.emailType === "Disciplinary" && data.warningType) {
+      finalDetails = `[Warning Type: ${data.warningType}]${data.details ? " | " + data.details : ""}`;
+    } else if (data.emailType === "Termination" && data.terminationReason) {
+      finalDetails = `[Reason: ${data.terminationReason}]${data.details ? " | " + data.details : ""}`;
+    }
+
+    // Format rep as Name <email> or Name (email) or just Name
+    let repValue = data.repName || "";
+    if (data.repEmail && data.repEmail !== data.repName) {
+      repValue = `${data.repName} <${data.repEmail}>`;
+    }
 
     // Populate the row cells at their proper indexes if those columns exist
     const fieldMapping = [
       { idx: timestampIdx, val: data.timestamp || new Date().toISOString() },
       { idx: supervisorIdx, val: data.supervisor || "" },
-      { idx: repNameIdx, val: data.repName || "" },
-      { idx: repEmailIdx, val: data.repEmail || "" },
+      { idx: repIdx, val: repValue },
       { idx: emailTypeIdx, val: data.emailType || "" },
       { idx: subjectIdx, val: data.subject || "" },
-      { idx: warningTypeIdx, val: data.warningType || "" },
-      { idx: terminationReasonIdx, val: data.terminationReason || "" },
-      { idx: ccIdx, val: data.cc || "" },
-      { idx: hasAttachmentIdx, val: data.hasAttachment || "No" },
-      { idx: statusIdx, val: data.status || "Sent" },
-      { idx: detailsIdx, val: data.details || "" }
+      { idx: detailsIdx, val: finalDetails },
+      { idx: statusIdx, val: data.status || "Sent" }
     ];
 
     for (const mapping of fieldMapping) {
@@ -2139,18 +2138,13 @@ export async function getEmailHistory(
       REFUND_ESCALATION_SHEET_ID,
       sheetName,
       [
-        "Timestamp",
+        "Date & Time",
         "Supervisor",
-        "Rep Name",
-        "Rep Email",
-        "Email Type",
+        "Rep",
+        "Type",
         "Subject",
-        "Warning Type",
-        "Termination Reason",
-        "CC",
-        "Has Attachment",
-        "Status",
-        "Details"
+        "Details",
+        "Status"
       ],
       token
     );
@@ -2171,34 +2165,49 @@ export async function getEmailHistory(
       return -1;
     };
 
-    const timestampIdx = findHeaderIdx(headers, ["timestamp", "date", "time", "date/time", "log date"]);
+    const timestampIdx = findHeaderIdx(headers, ["date & time", "timestamp", "date", "time", "date/time", "log date"]);
     const supervisorIdx = findHeaderIdx(headers, ["supervisor", "supervisor name"]);
-    const repNameIdx = findHeaderIdx(headers, ["rep name", "representative", "employee", "rep", "name"]);
-    const repEmailIdx = findHeaderIdx(headers, ["rep email", "rep personal email", "email", "rep_email", "corporate email", "personal email"]);
-    const emailTypeIdx = findHeaderIdx(headers, ["email type", "type", "log type"]);
+    const repIdx = findHeaderIdx(headers, ["rep", "rep name", "representative", "employee", "name"]);
+    const emailTypeIdx = findHeaderIdx(headers, ["type", "email type", "log type"]);
     const subjectIdx = findHeaderIdx(headers, ["subject", "email subject"]);
-    const warningTypeIdx = findHeaderIdx(headers, ["warning type", "warning", "disciplinary level", "level"]);
-    const terminationReasonIdx = findHeaderIdx(headers, ["termination reason", "reason"]);
-    const ccIdx = findHeaderIdx(headers, ["cc", "cc email", "cc'd", "ccs"]);
-    const hasAttachmentIdx = findHeaderIdx(headers, ["has attachment", "attachment", "attachments"]);
-    const statusIdx = findHeaderIdx(headers, ["status"]);
     const detailsIdx = findHeaderIdx(headers, ["details", "message", "body", "notes"]);
+    const statusIdx = findHeaderIdx(headers, ["status"]);
 
     for (let i = 1; i < data.length; i++) {
       const row = data[i];
       if (!row || row.length === 0 || !row[0]) continue;
 
+      let parsedRepName = "";
+      let parsedRepEmail = "";
+      if (repIdx !== -1 && row[repIdx]) {
+        const fullRep = String(row[repIdx]).trim();
+        const emailMatch = fullRep.match(/<([^>]+)>/) || fullRep.match(/\(([^)]+)\)/);
+        if (emailMatch) {
+          parsedRepEmail = emailMatch[1].trim();
+          parsedRepName = fullRep.replace(emailMatch[0], "").trim();
+        } else if (fullRep.includes(" - ")) {
+          const parts = fullRep.split(" - ");
+          parsedRepName = parts[0].trim();
+          parsedRepEmail = parts[1].trim();
+        } else {
+          parsedRepName = fullRep;
+          if (fullRep.includes("@")) {
+            parsedRepEmail = fullRep;
+          }
+        }
+      }
+
       const record: HistoryRecord = {
         timestamp: timestampIdx !== -1 && row[timestampIdx] ? new Date(row[timestampIdx]).toISOString() : "",
         supervisor: supervisorIdx !== -1 && row[supervisorIdx] ? String(row[supervisorIdx]).trim() : "",
-        repName: repNameIdx !== -1 && row[repNameIdx] ? String(row[repNameIdx]).trim() : "",
-        repEmail: repEmailIdx !== -1 && row[repEmailIdx] ? String(row[repEmailIdx]).trim() : "",
+        repName: parsedRepName,
+        repEmail: parsedRepEmail,
         emailType: emailTypeIdx !== -1 && row[emailTypeIdx] ? String(row[emailTypeIdx]).trim() : "",
         subject: subjectIdx !== -1 && row[subjectIdx] ? String(row[subjectIdx]).trim() : "",
-        warningType: warningTypeIdx !== -1 && row[warningTypeIdx] ? String(row[warningTypeIdx]).trim() : "",
-        terminationReason: terminationReasonIdx !== -1 && row[terminationReasonIdx] ? String(row[terminationReasonIdx]).trim() : "",
-        cc: ccIdx !== -1 && row[ccIdx] ? String(row[ccIdx]).trim() : "",
-        hasAttachment: hasAttachmentIdx !== -1 && row[hasAttachmentIdx] ? String(row[hasAttachmentIdx]).trim() : "No",
+        warningType: "",
+        terminationReason: "",
+        cc: "",
+        hasAttachment: "No",
         status: statusIdx !== -1 && row[statusIdx] ? String(row[statusIdx]).trim() : "Sent",
         details: detailsIdx !== -1 && row[detailsIdx] ? String(row[detailsIdx]).trim() : ""
       };
