@@ -20,7 +20,7 @@ provider.addScope("https://www.googleapis.com/auth/drive");
 provider.addScope("https://www.googleapis.com/auth/documents");
 
 let isSigningIn = false;
-let cachedAccessToken: string | null = null;
+let cachedAccessToken: string | null = typeof window !== "undefined" ? localStorage.getItem("google_oauth_token") : null;
 
 // Initialize auth state listener
 export const initAuth = (
@@ -29,15 +29,23 @@ export const initAuth = (
 ) => {
   return onAuthStateChanged(auth, async (user: User | null) => {
     if (user) {
+      // Refresh local variable reference if not present but available in storage
+      if (!cachedAccessToken && typeof window !== "undefined") {
+        cachedAccessToken = localStorage.getItem("google_oauth_token");
+      }
+
       if (cachedAccessToken) {
         if (onAuthSuccess) onAuthSuccess(user, cachedAccessToken);
       } else if (!isSigningIn) {
-        // Access token wasn't cached yet, we might need a re-auth if it's lost
+        // Access token wasn't cached yet and not in storage
         cachedAccessToken = null;
         if (onAuthFailure) onAuthFailure();
       }
     } else {
       cachedAccessToken = null;
+      if (typeof window !== "undefined") {
+        localStorage.removeItem("google_oauth_token");
+      }
       if (onAuthFailure) onAuthFailure();
     }
   });
@@ -54,6 +62,9 @@ export const googleSignIn = async (): Promise<{ user: User; accessToken: string 
     }
 
     cachedAccessToken = credential.accessToken;
+    if (typeof window !== "undefined") {
+      localStorage.setItem("google_oauth_token", cachedAccessToken);
+    }
     return { user: result.user, accessToken: cachedAccessToken };
   } catch (error: any) {
     console.error("Firebase Google Sign-In error:", error);
@@ -64,10 +75,16 @@ export const googleSignIn = async (): Promise<{ user: User; accessToken: string 
 };
 
 export const getAccessToken = async (): Promise<string | null> => {
+  if (!cachedAccessToken && typeof window !== "undefined") {
+    cachedAccessToken = localStorage.getItem("google_oauth_token");
+  }
   return cachedAccessToken;
 };
 
 export const logout = async () => {
   await auth.signOut();
   cachedAccessToken = null;
+  if (typeof window !== "undefined") {
+    localStorage.removeItem("google_oauth_token");
+  }
 };
