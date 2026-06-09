@@ -147,7 +147,15 @@ export default function RefundCalculator({ token, reps, currentRepName, onAlert 
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ text: compiledMsg })
       });
-      const resData = await sendRes.json();
+
+      let resData;
+      const resText = await sendRes.text();
+      try {
+        resData = JSON.parse(resText);
+      } catch (e) {
+        throw new Error(`Server returned unexpected HTML/text response (HTTP ${sendRes.status}): ${resText.substring(0, 120)}...`);
+      }
+
       if (!resData.success) {
         throw new Error(resData.error || "Sending failed");
       }
@@ -182,7 +190,7 @@ export default function RefundCalculator({ token, reps, currentRepName, onAlert 
 
         // Forward Supervisor notification alerting space channel
         const supAlertText = `⚠️ *ALERT - HIGH REFUND DETECTED* ⚠️\n\n*Amount:* ${formattedAmount}\n*Rep:* ${repName}\n\n*Orders:* ${rows.length}\n\n*Details:*\n${compiledMsg}\n⏱️ ${new Date().toLocaleString()}`;
-        await fetch("/api/supervisor-webhooks", {
+        await fetch("/api/supervisor-webhook", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ text: supAlertText })

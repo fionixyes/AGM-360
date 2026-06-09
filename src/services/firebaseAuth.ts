@@ -10,9 +10,14 @@ const provider = new GoogleAuthProvider();
 // Request required Google Workspace scopes
 provider.addScope("https://www.googleapis.com/auth/spreadsheets");
 provider.addScope("https://www.googleapis.com/auth/gmail.send");
+provider.addScope("https://www.googleapis.com/auth/gmail.modify");
 provider.addScope("https://www.googleapis.com/auth/gmail.compose");
 provider.addScope("https://www.googleapis.com/auth/userinfo.email");
 provider.addScope("https://www.googleapis.com/auth/userinfo.profile");
+provider.addScope("https://www.googleapis.com/auth/script.external_request");
+provider.addScope("https://www.googleapis.com/auth/script.scriptapp");
+provider.addScope("https://www.googleapis.com/auth/drive");
+provider.addScope("https://www.googleapis.com/auth/documents");
 
 let isSigningIn = false;
 let cachedAccessToken: string | null = null;
