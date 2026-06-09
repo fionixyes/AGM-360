@@ -6,3 +6,5 @@
   --font-mono: "JetBrains Mono", monospace;
 }
 
+@variant dark (.dark &);
+

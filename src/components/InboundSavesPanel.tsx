@@ -3,6 +3,45 @@ import { fetchInboundSavesRawData } from "../services/googleService";
 import { calculateInboundSaves, InboundSavesResult } from "../services/inboundSavesHelper";
 import html2canvas from "html2canvas";
 
+export const TEAM_COLORS_MAP: { [key: string]: { lightBg: string; darkBg: string; textLight: string; textDark: string; borderLight: string; borderDark: string; dotColor: string } } = {
+  InternalCSSV: { // Sharks - Luis (Sky Blue)
+    lightBg: "bg-sky-50/70",
+    darkBg: "dark:bg-sky-950/40",
+    textLight: "text-sky-700",
+    textDark: "dark:text-sky-400",
+    borderLight: "border-sky-100",
+    borderDark: "dark:border-sky-900/50",
+    dotColor: "bg-sky-500"
+  },
+  InternalCS: { // Savengers - Sergio (Red)
+    lightBg: "bg-red-50/70",
+    darkBg: "dark:bg-red-950/45",
+    textLight: "text-red-700",
+    textDark: "dark:text-red-400",
+    borderLight: "border-red-100",
+    borderDark: "dark:border-red-900/50",
+    dotColor: "bg-red-500"
+  },
+  InternalCSGR: { // Elite - Sam (Amber/Gold)
+    lightBg: "bg-amber-50/70",
+    darkBg: "dark:bg-amber-950/40",
+    textLight: "text-amber-700",
+    textDark: "dark:text-amber-400",
+    borderLight: "border-amber-100",
+    borderDark: "dark:border-amber-900/50",
+    dotColor: "bg-amber-500"
+  },
+  InternalCSFA: { // AGM Stars - Gabriela (Purple)
+    lightBg: "bg-purple-50/70",
+    darkBg: "dark:bg-purple-950/40",
+    textLight: "text-purple-700",
+    textDark: "dark:text-purple-400",
+    borderLight: "border-purple-100",
+    borderDark: "dark:border-purple-900/50",
+    dotColor: "bg-purple-500"
+  }
+};
+
 interface InboundSavesPanelProps {
   token: string;
   onAlert: (msg: string, type: "success" | "error" | "info") => void;
@@ -52,10 +91,11 @@ export default function InboundSavesPanel({ token, onAlert }: InboundSavesPanelP
       }
 
       onAlert("Rendering high-quality image preview via html2canvas...", "info");
+      const isDark = document.documentElement.classList.contains("dark");
       const canvas = await html2canvas(element, {
         scale: 2,
         useCORS: true,
-        backgroundColor: "#0d1b3e",
+        backgroundColor: isDark ? "#0f172a" : "#f8fafc",
       });
 
       const url = canvas.toDataURL("image/png");
@@ -146,7 +186,7 @@ export default function InboundSavesPanel({ token, onAlert }: InboundSavesPanelP
         <>
           {/* TAB 1: OVERVIEW */}
           {activeTab === "v1" && (
-            <div className="space-y-6" id="isv1-table">
+            <div className="space-y-6 bg-slate-50 dark:bg-slate-900 p-6 rounded-3xl border border-slate-200 dark:border-slate-800" id="isv1-table">
               <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-4 bg-slate-100 dark:bg-slate-950 p-4 rounded-2xl border border-slate-200 dark:border-slate-800">
                 <div>
                   <h3 className="font-bold text-slate-700 dark:text-slate-300 text-sm">Saves Overview Metrics</h3>
@@ -168,7 +208,7 @@ export default function InboundSavesPanel({ token, onAlert }: InboundSavesPanelP
                 </div>
               </div>
 
-              <div className="overflow-x-auto border-2 border-slate-200 dark:border-slate-850 rounded-2xl">
+              <div className="overflow-x-auto border-2 border-slate-200 dark:border-slate-850 rounded-2xl bg-white dark:bg-slate-900">
                 <table className="w-full text-xs border-collapse text-left">
                   <thead>
                     <tr className="bg-slate-150 dark:bg-slate-950/70 border-b border-slate-200 dark:border-slate-800 font-bold text-slate-700 dark:text-slate-300 uppercase tracking-widest text-[10px]">
@@ -189,27 +229,33 @@ export default function InboundSavesPanel({ token, onAlert }: InboundSavesPanelP
                   <tbody className="divide-y divide-slate-100 dark:divide-slate-850">
                     {savesResult.view1.rows
                       .filter(r => savesFilter === "ALL" || r.teamKey === savesFilter)
-                      .map((r, i) => (
-                        <tr key={i} className="hover:bg-slate-50 dark:hover:bg-slate-800/40">
-                          <td className="p-3 font-semibold text-slate-900 dark:text-slate-100">{r.name}</td>
-                          <td className="p-3 text-center font-mono">{r.totalCalls}</td>
-                          <td className="p-3 text-center font-mono">{r.pac}</td>
-                          <td className="p-3 text-center font-mono">{r.cc}</td>
-                          <td className="p-3 text-center font-mono">{r.upsell}</td>
-                          <td className="p-3 text-center font-mono">{r.tr2}</td>
-                          <td className="p-3 text-center font-bold text-emerald-600 font-mono">{r.total}</td>
-                          <td className="p-3 text-center font-bold text-slate-500 font-mono">{r.pacPct}%</td>
-                          <td className="p-3 text-center font-bold text-slate-500 font-mono">{r.ccPct}%</td>
-                          <td className="p-3 text-center font-bold text-slate-500 font-mono">{r.upsellPct}%</td>
-                          <td className="p-3 text-center font-bold text-slate-500 font-mono">{r.tr2Pct}%</td>
-                          <td className="p-3 text-center font-extrabold text-blue-600 dark:text-blue-450 font-mono">
-                            {r.totalPct}%
-                          </td>
-                        </tr>
-                      ))}
+                      .map((r, i) => {
+                        const m = TEAM_COLORS_MAP[r.teamKey];
+                        return (
+                          <tr key={i} className="hover:bg-slate-50 dark:hover:bg-slate-850/60 transition-colors">
+                            <td className="p-3 font-semibold text-slate-900 dark:text-slate-100 flex items-center gap-2">
+                              {m && <span className={`inline-block w-2.5 h-2.5 rounded-full ${m.dotColor}`} title={r.teamKey} />}
+                              {r.name}
+                            </td>
+                            <td className="p-3 text-center font-mono">{r.totalCalls}</td>
+                            <td className="p-3 text-center font-mono">{r.pac}</td>
+                            <td className="p-3 text-center font-mono">{r.cc}</td>
+                            <td className="p-3 text-center font-mono">{r.upsell}</td>
+                            <td className="p-3 text-center font-mono">{r.tr2}</td>
+                            <td className="p-3 text-center font-bold text-emerald-600 dark:text-emerald-450 font-mono">{r.total}</td>
+                            <td className="p-3 text-center font-bold text-slate-500 font-mono">{r.pacPct}%</td>
+                            <td className="p-3 text-center font-bold text-slate-500 font-mono">{r.ccPct}%</td>
+                            <td className="p-3 text-center font-bold text-slate-500 font-mono">{r.upsellPct}%</td>
+                            <td className="p-3 text-center font-bold text-slate-500 font-mono">{r.tr2Pct}%</td>
+                            <td className="p-3 text-center font-extrabold text-blue-600 dark:text-blue-400 font-mono">
+                              {r.totalPct}%
+                            </td>
+                          </tr>
+                        );
+                      })}
 
                     {/* Floor Totals Row */}
-                    <tr className="bg-indigo-600 text-white font-extrabold">
+                    <tr className="bg-indigo-600 text-white font-extrabold border-t-2 border-slate-350 dark:border-slate-700">
                       <td className="p-3">{savesResult.view1.floor.label}</td>
                       <td className="p-3 text-center font-mono">{savesResult.view1.floor.totalCalls}</td>
                       <td className="p-3 text-center font-mono">{savesResult.view1.floor.pac}</td>
@@ -227,22 +273,32 @@ export default function InboundSavesPanel({ token, onAlert }: InboundSavesPanelP
                     {/* Team Summaries Rows */}
                     {savesResult.view1.teamSummary
                       .filter(r => savesFilter === "ALL" || r.teamKey === savesFilter)
-                      .map((r, i) => (
-                        <tr key={i} className="bg-slate-100 dark:bg-slate-950 font-bold border-t border-slate-200">
-                          <td className="p-3 italic text-indigo-600 dark:text-indigo-400">{r.label}</td>
-                          <td className="p-3 text-center font-mono">{r.totalCalls}</td>
-                          <td className="p-3 text-center font-mono">{r.pac}</td>
-                          <td className="p-3 text-center font-mono">{r.cc}</td>
-                          <td className="p-3 text-center font-mono">{r.upsell}</td>
-                          <td className="p-3 text-center font-mono">{r.tr2}</td>
-                          <td className="p-3 text-center font-mono text-emerald-600">{r.total}</td>
-                          <td className="p-3 text-center font-mono">{r.pacPct}%</td>
-                          <td className="p-3 text-center font-mono">{r.ccPct}%</td>
-                          <td className="p-3 text-center font-mono">{r.upsellPct}%</td>
-                          <td className="p-3 text-center font-mono">{r.tr2Pct}%</td>
-                          <td className="p-3 text-center font-mono text-indigo-400">{r.totalPct}%</td>
-                        </tr>
-                      ))}
+                      .map((r, i) => {
+                        const m = TEAM_COLORS_MAP[r.teamKey] || {
+                          lightBg: "bg-slate-100",
+                          darkBg: "dark:bg-slate-950",
+                          textLight: "text-indigo-600",
+                          textDark: "dark:text-indigo-400",
+                          borderLight: "border-slate-200",
+                          borderDark: "dark:border-slate-800"
+                        };
+                        return (
+                          <tr key={i} className={`${m.lightBg} ${m.darkBg} font-bold border-t ${m.borderLight} ${m.borderDark} transition-colors`}>
+                            <td className={`p-3 italic ${m.textLight} ${m.textDark}`}>{r.label}</td>
+                            <td className="p-3 text-center font-mono">{r.totalCalls}</td>
+                            <td className="p-3 text-center font-mono">{r.pac}</td>
+                            <td className="p-3 text-center font-mono">{r.cc}</td>
+                            <td className="p-3 text-center font-mono">{r.upsell}</td>
+                            <td className="p-3 text-center font-mono">{r.tr2}</td>
+                            <td className="p-3 text-center font-mono text-emerald-600 dark:text-emerald-400">{r.total}</td>
+                            <td className="p-3 text-center font-mono">{r.pacPct}%</td>
+                            <td className="p-3 text-center font-mono">{r.ccPct}%</td>
+                            <td className="p-3 text-center font-mono">{r.upsellPct}%</td>
+                            <td className="p-3 text-center font-mono">{r.tr2Pct}%</td>
+                            <td className={`p-3 text-center font-mono ${m.textLight} ${m.textDark}`}>{r.totalPct}%</td>
+                          </tr>
+                        );
+                      })}
                   </tbody>
                 </table>
               </div>

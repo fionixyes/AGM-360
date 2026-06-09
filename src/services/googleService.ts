@@ -574,6 +574,7 @@ export async function searchRefundStatus(orderNumber: string, name: string, toke
   if (col.requestedDate === -1 || col.requestedDate <= 10) col.requestedDate = 29; // Col AD
   if (col.sentDate === -1 || col.sentDate <= 10) col.sentDate = 30; // Col AE
   if (col.eta === -1 || col.eta <= 10) col.eta = 33;            // Col AH
+  if (col.comment === -1 || col.comment <= 10) col.comment = 16;  // Col Q
 
   // If name column is not located or under column threshold, assume Column X (0-based index 23)
   if (col.name === -1 && col.fullName === -1) {
@@ -592,6 +593,7 @@ export async function searchRefundStatus(orderNumber: string, name: string, toke
     headerMapped: {
       order: { label: "Order# (Col Y)", colIndex: col.order, headerValue: col.order < header.length ? header[col.order] : "N/A" },
       name: { label: "Client Profile (Col X)", colIndex: col.name, headerValue: col.name < header.length ? header[col.name] : "N/A" },
+      comment: { label: "Comments (Col Q)", colIndex: col.comment, headerValue: col.comment < header.length ? header[col.comment] : "N/A" },
       refundType: { label: "Refund Class (Col Z)", colIndex: col.refundType, headerValue: col.refundType < header.length ? header[col.refundType] : "N/A" },
       amount: { label: "Amount Refunded (Col AB)", colIndex: col.amount, headerValue: col.amount < header.length ? header[col.amount] : "N/A" },
       status: { label: "Stage Status (Col AC)", colIndex: col.status, headerValue: col.status < header.length ? header[col.status] : "N/A" },
@@ -615,6 +617,7 @@ export async function searchRefundStatus(orderNumber: string, name: string, toke
     // Robust exact and partial matches
     let isMatch = false;
     let foundViaAlternative = false;
+    let commentTextMatched = "";
 
     const cleanRowOrder = rowOrder.replace(/[^a-z0-9]/g, "");
     const cleanSearchOrder = searchOrderVal.replace(/[^a-z0-9]/g, "");
@@ -623,12 +626,16 @@ export async function searchRefundStatus(orderNumber: string, name: string, toke
       isMatch = true;
     }
 
-    // Checking embedded comment columns for alternative order references
+    // Checking embedded comment columns for alternative order references (with character cleansing)
     if (searchOrderVal && !isMatch && col.comment !== -1 && col.comment < row.length && row[col.comment]) {
-      const comment = String(row[col.comment] || "").toLowerCase();
-      if (comment.includes(searchOrderVal)) {
+      const commentRaw = String(row[col.comment] || "");
+      const commentLower = commentRaw.toLowerCase();
+      const cleanComment = commentLower.replace(/[^a-z0-9]/g, "");
+      
+      if (commentLower.includes(searchOrderVal) || (cleanSearchOrder && cleanComment.includes(cleanSearchOrder))) {
         isMatch = true;
         foundViaAlternative = true;
+        commentTextMatched = commentRaw;
       }
     }
 
@@ -648,7 +655,7 @@ export async function searchRefundStatus(orderNumber: string, name: string, toke
                     searchNameVal.includes(rowName) ||
                     searchNameVal.includes(rowFullName) ||
                     (cleanRowName && cleanSearchName && (cleanRowName.includes(cleanSearchName) || cleanSearchName.includes(cleanRowName))) ||
-                    (cleanRowFullName && cleanSearchName && (cleanRowFullName.includes(cleanSearchName) || cleanSearchName.includes(cleanRowFullName)));
+                    (cleanRowFullName && cleanSearchName && (cleanRowFullName.includes(cleanSearchName) || cleanSearchName.includes(cleanRowName)));
       }
 
       if (nameMatch && (orderNumber || name)) {
@@ -673,7 +680,7 @@ export async function searchRefundStatus(orderNumber: string, name: string, toke
           sentDate: col.sentDate !== -1 && col.sentDate < row.length ? String(row[col.sentDate] || "") : "N/A",
           eta: col.eta !== -1 && col.eta < row.length ? String(row[col.eta] || "") : "N/A",
           foundViaAlternative,
-          alternativeOrderNumber: foundViaAlternative ? (col.order !== -1 && col.order < row.length ? String(row[col.order] || "") : "") : ""
+          alternativeOrderNumber: foundViaAlternative ? commentTextMatched : ""
         });
       }
     }
