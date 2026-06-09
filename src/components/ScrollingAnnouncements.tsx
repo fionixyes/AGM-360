@@ -31,12 +31,19 @@ export function saveAnnouncements(messages: AnnouncementMessage[]) {
   window.dispatchEvent(new CustomEvent("agm_announcements_changed"));
 }
 
+export function getGloballyControlledSpeed(): number {
+  return Number(localStorage.getItem("agm_broadcaster_speed") || "3");
+}
+
+export function saveGloballyControlledSpeed(level: number) {
+  localStorage.setItem("agm_broadcaster_speed", String(level));
+  window.dispatchEvent(new CustomEvent("agm_broadcaster_speed_changed"));
+}
+
 export default function ScrollingAnnouncements() {
   const [messages, setMessages] = useState<AnnouncementMessage[]>([]);
   const [isPaused, setIsPaused] = useState(false);
-  const [speedLevel, setSpeedLevel] = useState<number>(() => {
-    return Number(localStorage.getItem("agm_broadcaster_speed") || "3");
-  });
+  const [speedLevel, setSpeedLevel] = useState<number>(getGloballyControlledSpeed);
 
   const SPEED_DURATIONS: Record<number, number> = {
     1: 100, // Very slow
@@ -47,11 +54,6 @@ export default function ScrollingAnnouncements() {
   };
 
   const duration = SPEED_DURATIONS[speedLevel] || 35;
-
-  const handleSpeedChange = (level: number) => {
-    setSpeedLevel(level);
-    localStorage.setItem("agm_broadcaster_speed", String(level));
-  };
 
   const loadMessages = () => {
     const list = getAnnouncements().filter(m => m.active);
@@ -65,9 +67,15 @@ export default function ScrollingAnnouncements() {
       loadMessages();
     };
 
+    const handleSpeedUpdate = () => {
+      setSpeedLevel(getGloballyControlledSpeed());
+    };
+
     window.addEventListener("agm_announcements_changed", handleUpdate);
+    window.addEventListener("agm_broadcaster_speed_changed", handleSpeedUpdate);
     return () => {
       window.removeEventListener("agm_announcements_changed", handleUpdate);
+      window.removeEventListener("agm_broadcaster_speed_changed", handleSpeedUpdate);
     };
   }, []);
 
@@ -120,7 +128,7 @@ export default function ScrollingAnnouncements() {
         Broadcast
       </div>
 
-      <div className="pl-24 pr-44 h-full flex items-center">
+      <div className="pl-24 pr-4 h-full flex items-center">
         <div 
           className={`marquee-container ${isPaused ? "marquee-paused" : ""}`}
           style={{ animationDuration: `${duration}s` }}
@@ -138,32 +146,6 @@ export default function ScrollingAnnouncements() {
             {marqueeText}
           </span>
         </div>
-      </div>
-
-      {/* Speed level segments gauge controls */}
-      <div className="absolute right-0 top-0 bottom-0 px-3 bg-indigo-950 flex items-center z-10 border-l border-indigo-900 shadow-lg text-[10px] text-indigo-400 gap-2 select-none">
-        <span className="font-bold flex items-center gap-1 text-[9px] uppercase tracking-wide text-indigo-300">
-          <i className="fas fa-bolt text-yellow-400" /> Speed
-        </span>
-        <div className="flex gap-1 items-end h-3" title="Select Scrolling Speed">
-          {[1, 2, 3, 4, 5].map((lvl) => (
-            <button
-              key={lvl}
-              type="button"
-              onClick={() => handleSpeedChange(lvl)}
-              className={`w-2.5 rounded-xs transition-all cursor-pointer ${
-                lvl <= speedLevel
-                  ? "bg-amber-400 hover:bg-amber-300"
-                  : "bg-indigo-900/60 hover:bg-indigo-805"
-              }`}
-              style={{ height: `${lvl * 20 + 20}%` }}
-              title={`Set speed level ${lvl} of 5`}
-            />
-          ))}
-        </div>
-        <span className="font-mono text-[9px] min-w-[18px] bg-indigo-900/60 p-0.5 px-1 rounded border border-indigo-800 text-center text-indigo-300 font-bold">
-          {speedLevel}x
-        </span>
       </div>
     </div>
   );

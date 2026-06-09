@@ -6,7 +6,7 @@ import InboundSavesPanel from "./InboundSavesPanel";
 import RosterBoard from "./RosterBoard";
 import ApprovalEmailForm from "./ApprovalEmailForm";
 import HRToolsDashboard from "./HRToolsDashboard";
-import { getAnnouncements, saveAnnouncements, AnnouncementMessage } from "./ScrollingAnnouncements";
+import { getAnnouncements, saveAnnouncements, AnnouncementMessage, getGloballyControlledSpeed, saveGloballyControlledSpeed } from "./ScrollingAnnouncements";
 
 interface AdminDashboardProps {
   token: string;
@@ -27,10 +27,27 @@ export default function AdminDashboard({ token, supervisorName, supervisorEmail,
   const [newMsgText, setNewMsgText] = useState("");
   const [newMsgSeverity, setNewMsgSeverity] = useState<"info" | "warning" | "success" | "danger">("info");
   const [newMsgActive, setNewMsgActive] = useState(true);
+  const [speedLevel, setSpeedLevel] = useState<number>(getGloballyControlledSpeed);
 
   useEffect(() => {
     setAnnouncements(getAnnouncements());
   }, [adminTab]);
+
+  useEffect(() => {
+    const handleSpeedChanged = () => {
+      setSpeedLevel(getGloballyControlledSpeed());
+    };
+    window.addEventListener("agm_broadcaster_speed_changed", handleSpeedChanged);
+    return () => {
+      window.removeEventListener("agm_broadcaster_speed_changed", handleSpeedChanged);
+    };
+  }, []);
+
+  const handleSpeedLevelChange = (level: number) => {
+    setSpeedLevel(level);
+    saveGloballyControlledSpeed(level);
+    onAlert(`Global announcements scrolling speed updated to level ${level}.`, "success");
+  };
 
   const handleAddMessage = (e: React.FormEvent) => {
     e.preventDefault();
@@ -351,13 +368,52 @@ export default function AdminDashboard({ token, supervisorName, supervisorEmail,
         {/* TAB 6: SCROLLING BANNER BROADCAST MESSAGES EDITOR */}
         {adminTab === "messages" && (
           <div className="bg-white dark:bg-slate-900 border-2 border-indigo-600 p-6 rounded-3xl shadow-lg space-y-8">
-            <div>
-              <h3 className="text-xl font-black font-display text-indigo-600 flex items-center gap-1.5 animate-fadeIn">
-                <i className="fas fa-bullhorn text-indigo-500" /> Scrolling Broadcast Announcements Editor
-              </h3>
-              <p className="text-xs text-slate-400 mt-1">
-                Design and broadcast running text announcements at the very top of the workspace suite. Support inline editing, active states, and custom alert levels.
-              </p>
+            <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-4 border-b dark:border-slate-800 pb-4">
+              <div>
+                <h3 className="text-xl font-black font-display text-indigo-600 flex items-center gap-1.5 animate-fadeIn">
+                  <i className="fas fa-bullhorn text-indigo-505" /> Scrolling Broadcast Announcements Editor
+                </h3>
+                <p className="text-xs text-slate-400 mt-1">
+                  Design and broadcast running text announcements at the very top of the workspace suite. Support inline editing, active states, and custom alert levels.
+                </p>
+              </div>
+            </div>
+
+            {/* Speed Level Gauge Section */}
+            <div className="p-5 bg-indigo-50/50 dark:bg-slate-950/40 rounded-2xl border border-indigo-100 dark:border-indigo-950/60 flex flex-col md:flex-row items-start md:items-center justify-between gap-4">
+              <div className="space-y-1">
+                <h4 className="text-sm font-bold text-slate-800 dark:text-slate-200 flex items-center gap-2">
+                  <i className="fas fa-tachometer-alt text-amber-500 animate-pulse" /> Global Scrolling Speed Governor
+                </h4>
+                <p className="text-[11px] text-slate-450 leading-relaxed max-w-xl">
+                  Adjust the speed rate of the running banner at the top of the application for everyone. Level 1 is the slowest and Level 5 is the fastest.
+                </p>
+              </div>
+              
+              <div className="flex items-center gap-4 bg-white dark:bg-slate-900 px-4 py-2.5 rounded-xl border border-slate-200 dark:border-slate-800 shadow-xs self-stretch md:self-auto justify-between md:justify-start">
+                <span className="text-xs font-black uppercase tracking-wider text-slate-450 shrink-0">
+                  Speed Gauge:
+                </span>
+                <div className="flex gap-1.5 items-end h-5 select-none" title="Configure global announcements scrolling speed">
+                  {[1, 2, 3, 4, 5].map((lvl) => (
+                    <button
+                      key={lvl}
+                      type="button"
+                      onClick={() => handleSpeedLevelChange(lvl)}
+                      className={`w-4 rounded-xs transition-colors cursor-pointer ${
+                        lvl <= speedLevel
+                          ? "bg-amber-400 hover:bg-amber-300 shadow-xs"
+                          : "bg-slate-250 dark:bg-slate-800 hover:bg-slate-350"
+                      }`}
+                      style={{ height: `${lvl * 20}%` }}
+                      title={`Set global speed level ${lvl} of 5`}
+                    />
+                  ))}
+                </div>
+                <span className="font-mono text-xs font-black bg-slate-100 dark:bg-slate-950 px-2 py-0.5 rounded border border-slate-200 dark:border-slate-800 text-slate-700 dark:text-slate-300 min-w-[28px] text-center">
+                  {speedLevel}x
+                </span>
+              </div>
             </div>
 
             {/* Part 1: Add New Message form */}
