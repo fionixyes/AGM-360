@@ -2039,44 +2039,93 @@ export interface HistoryRecord {
 
 export async function logEmailHistory(data: Partial<HistoryRecord>, token: string) {
   try {
+    const sheetName = "Disciplinary Log";
+    const defaultHeaders = [
+      "Timestamp",
+      "Supervisor",
+      "Rep Name",
+      "Rep Email",
+      "Email Type",
+      "Subject",
+      "Warning Type",
+      "Termination Reason",
+      "CC",
+      "Has Attachment",
+      "Status",
+      "Details"
+    ];
+
     await ensureSheetAndHeaders(
       REFUND_ESCALATION_SHEET_ID,
-      "Email History",
-      [
-        "Timestamp",
-        "Supervisor",
-        "Rep Name",
-        "Rep Email",
-        "Email Type",
-        "Subject",
-        "Warning Type",
-        "Termination Reason",
-        "CC",
-        "Has Attachment",
-        "Status",
-        "Details"
-      ],
+      sheetName,
+      defaultHeaders,
       token
     );
 
-    const row = [
-      data.timestamp || new Date().toISOString(),
-      data.supervisor || "",
-      data.repName || "",
-      data.repEmail || "",
-      data.emailType || "",
-      data.subject || "",
-      data.warningType || "",
-      data.terminationReason || "",
-      data.cc || "",
-      data.hasAttachment || "No",
-      data.status || "Sent",
-      data.details || ""
+    // Read current headers to support dynamic column matching if the sheet already exists
+    let existingHeaders: string[] = [];
+    try {
+      const headerData = await getSheetValues(REFUND_ESCALATION_SHEET_ID, `${sheetName}!A1:Z1`, token);
+      if (headerData && headerData.length > 0 && headerData[0].length > 0) {
+        existingHeaders = headerData[0].map(h => String(h || "").trim());
+      }
+    } catch (e) {
+      console.warn("Could not fetch existing headers for Disciplinary Log, using defaults", e);
+    }
+
+    if (existingHeaders.length === 0) {
+      existingHeaders = defaultHeaders;
+    }
+
+    const findHeaderIdx = (headersList: string[], aliases: string[]) => {
+      for (const alias of aliases) {
+        const idx = headersList.map(h => h.toLowerCase().trim()).indexOf(alias.toLowerCase().trim());
+        if (idx !== -1) return idx;
+      }
+      return -1;
+    };
+
+    const timestampIdx = findHeaderIdx(existingHeaders, ["timestamp", "date", "time", "date/time", "log date"]);
+    const supervisorIdx = findHeaderIdx(existingHeaders, ["supervisor", "supervisor name"]);
+    const repNameIdx = findHeaderIdx(existingHeaders, ["rep name", "representative", "employee", "rep", "name"]);
+    const repEmailIdx = findHeaderIdx(existingHeaders, ["rep email", "rep personal email", "email", "rep_email", "corporate email", "personal email"]);
+    const emailTypeIdx = findHeaderIdx(existingHeaders, ["email type", "type", "log type"]);
+    const subjectIdx = findHeaderIdx(existingHeaders, ["subject", "email subject"]);
+    const warningTypeIdx = findHeaderIdx(existingHeaders, ["warning type", "warning", "disciplinary level", "level"]);
+    const terminationReasonIdx = findHeaderIdx(existingHeaders, ["termination reason", "reason"]);
+    const ccIdx = findHeaderIdx(existingHeaders, ["cc", "cc email", "cc'd", "ccs"]);
+    const hasAttachmentIdx = findHeaderIdx(existingHeaders, ["has attachment", "attachment", "attachments"]);
+    const statusIdx = findHeaderIdx(existingHeaders, ["status"]);
+    const detailsIdx = findHeaderIdx(existingHeaders, ["details", "message", "body", "notes"]);
+
+    // Create a row with matching length, filled with empty string initially
+    const row = new Array(existingHeaders.length).fill("");
+
+    // Populate the row cells at their proper indexes if those columns exist
+    const fieldMapping = [
+      { idx: timestampIdx, val: data.timestamp || new Date().toISOString() },
+      { idx: supervisorIdx, val: data.supervisor || "" },
+      { idx: repNameIdx, val: data.repName || "" },
+      { idx: repEmailIdx, val: data.repEmail || "" },
+      { idx: emailTypeIdx, val: data.emailType || "" },
+      { idx: subjectIdx, val: data.subject || "" },
+      { idx: warningTypeIdx, val: data.warningType || "" },
+      { idx: terminationReasonIdx, val: data.terminationReason || "" },
+      { idx: ccIdx, val: data.cc || "" },
+      { idx: hasAttachmentIdx, val: data.hasAttachment || "No" },
+      { idx: statusIdx, val: data.status || "Sent" },
+      { idx: detailsIdx, val: data.details || "" }
     ];
 
-    await appendSheetRow(REFUND_ESCALATION_SHEET_ID, "Email History", row, token);
+    for (const mapping of fieldMapping) {
+      if (mapping.idx !== -1 && mapping.idx < row.length) {
+        row[mapping.idx] = mapping.val;
+      }
+    }
+
+    await appendSheetRow(REFUND_ESCALATION_SHEET_ID, sheetName, row, token);
   } catch (err) {
-    console.error("Error logging email history to spreadsheet", err);
+    console.error("Error logging email history to Disciplinary Log tab", err);
   }
 }
 
@@ -2085,9 +2134,10 @@ export async function getEmailHistory(
   token: string
 ): Promise<{ success: boolean; history: HistoryRecord[]; summary?: any; error?: string }> {
   try {
+    const sheetName = "Disciplinary Log";
     await ensureSheetAndHeaders(
       REFUND_ESCALATION_SHEET_ID,
-      "Email History",
+      sheetName,
       [
         "Timestamp",
         "Supervisor",
@@ -2105,7 +2155,7 @@ export async function getEmailHistory(
       token
     );
 
-    const data = await getSheetValues(REFUND_ESCALATION_SHEET_ID, "Email History!A1:L1000", token);
+    const data = await getSheetValues(REFUND_ESCALATION_SHEET_ID, `${sheetName}!A1:AZ2000`, token);
     if (!data || data.length < 2) {
       return { success: true, history: [], summary: { total: 0, byType: {}, bySupervisor: {}, byRep: {} } };
     }
@@ -2113,25 +2163,33 @@ export async function getEmailHistory(
     const records: HistoryRecord[] = [];
     const headers = data[0].map(h => String(h || "").trim().toLowerCase());
 
-    const timestampIdx = headers.indexOf("timestamp");
-    const supervisorIdx = headers.indexOf("supervisor");
-    const repNameIdx = headers.indexOf("rep name");
-    const repEmailIdx = headers.indexOf("rep email");
-    const emailTypeIdx = headers.indexOf("email type");
-    const subjectIdx = headers.indexOf("subject");
-    const warningTypeIdx = headers.indexOf("warning type");
-    const terminationReasonIdx = headers.indexOf("termination reason");
-    const ccIdx = headers.indexOf("cc");
-    const hasAttachmentIdx = headers.indexOf("has attachment");
-    const statusIdx = headers.indexOf("status");
-    const detailsIdx = headers.indexOf("details");
+    const findHeaderIdx = (headersList: string[], aliases: string[]) => {
+      for (const alias of aliases) {
+        const idx = headersList.indexOf(alias.toLowerCase().trim());
+        if (idx !== -1) return idx;
+      }
+      return -1;
+    };
+
+    const timestampIdx = findHeaderIdx(headers, ["timestamp", "date", "time", "date/time", "log date"]);
+    const supervisorIdx = findHeaderIdx(headers, ["supervisor", "supervisor name"]);
+    const repNameIdx = findHeaderIdx(headers, ["rep name", "representative", "employee", "rep", "name"]);
+    const repEmailIdx = findHeaderIdx(headers, ["rep email", "rep personal email", "email", "rep_email", "corporate email", "personal email"]);
+    const emailTypeIdx = findHeaderIdx(headers, ["email type", "type", "log type"]);
+    const subjectIdx = findHeaderIdx(headers, ["subject", "email subject"]);
+    const warningTypeIdx = findHeaderIdx(headers, ["warning type", "warning", "disciplinary level", "level"]);
+    const terminationReasonIdx = findHeaderIdx(headers, ["termination reason", "reason"]);
+    const ccIdx = findHeaderIdx(headers, ["cc", "cc email", "cc'd", "ccs"]);
+    const hasAttachmentIdx = findHeaderIdx(headers, ["has attachment", "attachment", "attachments"]);
+    const statusIdx = findHeaderIdx(headers, ["status"]);
+    const detailsIdx = findHeaderIdx(headers, ["details", "message", "body", "notes"]);
 
     for (let i = 1; i < data.length; i++) {
       const row = data[i];
       if (!row || row.length === 0 || !row[0]) continue;
 
       const record: HistoryRecord = {
-        timestamp: row[timestampIdx] ? new Date(row[timestampIdx]).toISOString() : "",
+        timestamp: timestampIdx !== -1 && row[timestampIdx] ? new Date(row[timestampIdx]).toISOString() : "",
         supervisor: supervisorIdx !== -1 && row[supervisorIdx] ? String(row[supervisorIdx]).trim() : "",
         repName: repNameIdx !== -1 && row[repNameIdx] ? String(row[repNameIdx]).trim() : "",
         repEmail: repEmailIdx !== -1 && row[repEmailIdx] ? String(row[repEmailIdx]).trim() : "",
@@ -2205,15 +2263,25 @@ export async function getEmailHistory(
 
 export async function getEmailHistoryFilterOptions(token: string): Promise<{ success: boolean; supervisors: string[]; reps: string[]; emailTypes: string[]; error?: string }> {
   try {
-    const data = await getSheetValues(REFUND_ESCALATION_SHEET_ID, "Email History!A1:L1000", token);
+    const sheetName = "Disciplinary Log";
+    const data = await getSheetValues(REFUND_ESCALATION_SHEET_ID, `${sheetName}!A1:AZ2000`, token);
     if (!data || data.length < 2) {
       return { success: true, supervisors: [], reps: [], emailTypes: [] };
     }
 
     const headers = data[0].map(h => String(h || "").trim().toLowerCase());
-    const supervisorIdx = headers.indexOf("supervisor");
-    const repNameIdx = headers.indexOf("rep name");
-    const emailTypeIdx = headers.indexOf("email type");
+    
+    const findHeaderIdx = (headersList: string[], aliases: string[]) => {
+      for (const alias of aliases) {
+        const idx = headersList.indexOf(alias.toLowerCase().trim());
+        if (idx !== -1) return idx;
+      }
+      return -1;
+    };
+
+    const supervisorIdx = findHeaderIdx(headers, ["supervisor", "supervisor name"]);
+    const repNameIdx = findHeaderIdx(headers, ["rep name", "representative", "employee", "rep", "name"]);
+    const emailTypeIdx = findHeaderIdx(headers, ["email type", "type", "log type"]);
 
     const supervisors = new Set<string>();
     const reps = new Set<string>();
