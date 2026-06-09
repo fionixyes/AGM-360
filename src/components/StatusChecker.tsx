@@ -240,7 +240,14 @@ export default function StatusChecker({ token, onAlert }: StatusCheckerProps) {
                   <tbody className="divide-y divide-slate-100 dark:divide-slate-850 bg-white dark:bg-slate-900">
                     {results.map((r, i) => (
                       <tr key={i} className="hover:bg-slate-50 dark:hover:bg-slate-800/40">
-                        <td className="p-3 font-semibold text-slate-900 dark:text-slate-100">{r.name}</td>
+                        <td className="p-3 font-semibold text-slate-900 dark:text-slate-100">
+                          <div>{r.name}</div>
+                          {r.foundViaAlternative && (
+                            <span className="inline-flex items-center gap-1 mt-1 px-1.5 py-0.5 rounded bg-amber-100 dark:bg-amber-950 text-amber-800 dark:text-amber-300 font-bold text-[9px] uppercase tracking-wider border border-amber-200 dark:border-amber-900 animate-pulse">
+                              <i className="fas fa-link" /> ALT ID MATCH
+                            </span>
+                          )}
+                        </td>
                         <td className="p-3 font-mono">
                           {r.orderNumber}
                           {r.foundViaAlternative && (

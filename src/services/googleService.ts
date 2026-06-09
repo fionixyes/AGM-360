@@ -570,42 +570,18 @@ export async function searchRefundStatus(orderNumber: string, name: string, toke
   const header = (values[headerRowIndex] || []).map(h => String(h).trim().toLowerCase());
   console.log("Calculated header columns mapped as:", header);
 
-  // Hardcode columns based on User Request (with dynamic Scanning enhancements)
+  // Purely Hardcoded Column Indexes based on exact sheet offsets to eliminate mapping drift:
   const col = {
-    name: 22, // Col W
-    order: 24, // Col Y
-    refundType: 25, // Col Z
-    amount: 27, // Col AB
-    status: 28, // Col AC
-    requestedDate: 29, // Col AD
-    sentDate: 30, // Col AE
-    eta: 33, // Col AH
-    comment: 16 // Col Q
+    name: 22,        // Column W (0-based Index 22) - Client Profile
+    order: 24,       // Column Y (0-based Index 24) - Order#
+    refundType: 25,  // Column Z (0-based Index 25) - Refund Class
+    amount: 27,      // Column AB (0-based Index 27) - Amount Refunded
+    status: 28,      // Column AC (0-based Index 28) - Stage Status
+    requestedDate: 29, // Column AD (0-based Index 29) - Request Date
+    sentDate: 30,    // Column AE (0-based Index 30) - Sent Date
+    eta: 33,         // Column AH (0-based Index 33) - ETA
+    comment: 16      // Column Q (0-based Index 16) - Comments / Alternative Numbers
   };
-
-  // Dynamically scan sheet headers for robust matching:
-  header.forEach((val, idx) => {
-    const s = val.trim().toLowerCase();
-    if (s === "order#" || s === "order number" || s === "order id" || s === "order_id" || s === "order") {
-      col.order = idx;
-    } else if (s === "name" || s === "client" || s === "client profile" || s === "customer" || s === "customer name" || s === "customer_name") {
-      col.name = idx;
-    } else if (s === "comments" || s === "comment" || s === "notes" || s === "remarks") {
-      col.comment = idx;
-    } else if (s === "refund class" || s === "refund type" || s === "class" || s === "type" || s === "refund_class" || s === "refund_type") {
-      col.refundType = idx;
-    } else if (s === "amount refunded" || s === "amount" || s === "refund amount" || s === "refund_amount" || s === "amount_refunded") {
-      col.amount = idx;
-    } else if (s === "stage status" || s === "status" || s === "state" || s === "stage_status") {
-      col.status = idx;
-    } else if (s === "request date" || s === "requested date" || s === "request_date" || s === "requested_date") {
-      col.requestedDate = idx;
-    } else if (s === "sent date" || s === "sent_date") {
-      col.sentDate = idx;
-    } else if (s === "eta" || s === "eta date" || s === "eta_date") {
-      col.eta = idx;
-    }
-  });
 
   const matches: any[] = [];
   const searchOrderVal = orderNumber ? orderNumber.replace(/\s+/g, "").toLowerCase() : "";
@@ -640,9 +616,13 @@ export async function searchRefundStatus(orderNumber: string, name: string, toke
     if (!row || row.length === 0) continue;
 
     // Retrieve cell values safely
-    const rowW = col.name < row.length ? String(row[col.name] || "").trim() : "";
-    const rowY = col.order < row.length ? String(row[col.order] || "").trim() : "";
-    const rowQ = col.comment < row.length ? String(row[col.comment] || "").trim() : "";
+    const rowW = String(row[col.name] || "").trim();
+    const rowY = String(row[col.order] || "").trim();
+    const rowQ = String(row[col.comment] || "").trim();
+
+    // Skip the actual header row or empty data row safely
+    const isHeaderOrTitle = rowY.toLowerCase().includes("order") || rowW.toLowerCase() === "client profile" || rowW.toLowerCase() === "name" || rowW.toLowerCase() === "client" || (!rowW && !rowY && !rowQ);
+    if (isHeaderOrTitle) continue;
 
     // Cleaned versions for matching
     const rowYClean = rowY.replace(/\s+/g, "").toLowerCase();
@@ -652,6 +632,7 @@ export async function searchRefundStatus(orderNumber: string, name: string, toke
     let orderMatched = false;
     let foundViaAlternative = false;
     let commentTextMatched = "";
+    let displayOrderNumber = rowY;
 
     // 1. If searching by OrderNumber
     if (searchOrderVal) {
@@ -667,16 +648,33 @@ export async function searchRefundStatus(orderNumber: string, name: string, toke
       ) {
         orderMatched = true;
       } 
-      // Comment Q match (Alternative)
+      // Comment Q match (Alternative Order Fallback Engine)
       else if (rowQClean) {
-        const cleanComment = rowQClean.replace(/[^a-z0-9]/g, "");
-        if (
-          rowQClean.includes(searchOrderVal) || 
-          (cleanSearchOrder && cleanComment.includes(cleanSearchOrder))
-        ) {
-          orderMatched = true;
-          foundViaAlternative = true;
-          commentTextMatched = rowQ;
+        // Find alternative order numbers cleanly: split by commas, spaces, semicolon, brackets, periods
+        const tokens = rowQ.split(/[\s,;:()\[\]"']+/).filter(Boolean);
+        for (const token of tokens) {
+          const cleanToken = token.replace(/[^a-zA-Z0-9]/g, "").toLowerCase();
+          const cleanSearch = searchOrderVal.replace(/[^a-zA-Z0-9]/g, "").toLowerCase();
+          
+          if (cleanToken && cleanSearch && (cleanToken === cleanSearch || cleanToken.includes(cleanSearch) || cleanSearch.includes(cleanToken))) {
+            orderMatched = true;
+            foundViaAlternative = true;
+            commentTextMatched = token;
+            displayOrderNumber = token; // Return record under that alternative identifier 
+            break;
+          }
+        }
+
+        // Broad substring match fallback if tokenization didn't hit but the clean sequence exists
+        if (!orderMatched) {
+          const cleanRowQ = rowQClean.replace(/[^a-z0-9]/g, "");
+          const cleanSearch = searchOrderVal.replace(/[^a-z0-9]/g, "");
+          if (cleanRowQ && cleanSearch && cleanRowQ.includes(cleanSearch)) {
+            orderMatched = true;
+            foundViaAlternative = true;
+            commentTextMatched = rowQ;
+            displayOrderNumber = searchOrderVal; // Return record under that alternative identifier
+          }
         }
       }
     }
@@ -722,7 +720,7 @@ export async function searchRefundStatus(orderNumber: string, name: string, toke
 
     if (matchType !== "none") {
       // Cell formatings
-      let amount = col.amount < row.length ? String(row[col.amount] || "").replace(/^-/, "").trim() : "";
+      let amount = String(row[col.amount] || "").replace(/^-/, "").trim();
       if (amount && !amount.startsWith("$")) {
         const rawNum = parseFloat(amount.replace(/[$,]/g, ""));
         if (!isNaN(rawNum)) {
@@ -734,13 +732,14 @@ export async function searchRefundStatus(orderNumber: string, name: string, toke
 
       matches.push({
         name: rowW || "N/A",
-        orderNumber: rowY || "N/A",
-        refundType: col.refundType < row.length ? String(row[col.refundType] || "").trim() : "N/A",
+        orderNumber: displayOrderNumber || rowY || "N/A",
+        originalOrderNumber: rowY || "N/A",
+        refundType: String(row[col.refundType] || "").trim() || "N/A",
         amount: amount || "N/A",
-        status: col.status < row.length ? String(row[col.status] || "Pending").trim() : "Pending",
-        requestedDate: col.requestedDate < row.length ? String(row[col.requestedDate] || "").trim() : "N/A",
-        sentDate: col.sentDate < row.length ? String(row[col.sentDate] || "").trim() : "N/A",
-        eta: col.eta < row.length ? String(row[col.eta] || "").trim() : "N/A",
+        status: String(row[col.status] || "Pending").trim() || "Pending",
+        requestedDate: String(row[col.requestedDate] || "").trim() || "N/A",
+        sentDate: String(row[col.sentDate] || "").trim() || "N/A",
+        eta: String(row[col.eta] || "").trim() || "N/A",
         foundViaAlternative,
         alternativeOrderNumber: foundViaAlternative ? commentTextMatched : "",
         matchType
