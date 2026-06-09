@@ -190,6 +190,7 @@ export default function HRToolsDashboard({ token, supervisorName, supervisorEmai
 
   // MODAL LIVE COMPILE EMAIL PREVIEW
   const [previewModalPayload, setPreviewModalPayload] = useState<{ title: string; html: string; onConfirm: () => void } | null>(null);
+  const [selectedHistoryItem, setSelectedHistoryItem] = useState<HistoryRecord | null>(null);
 
   // 1. Initial Load Hook
   useEffect(() => {
@@ -2053,36 +2054,40 @@ export default function HRToolsDashboard({ token, supervisorName, supervisorEmai
               <table className="min-w-full text-xs text-left">
                 <thead className="bg-slate-100 text-slate-700 uppercase tracking-widest text-[9px] font-black border-b">
                   <tr>
-                    <th className="p-3">Sent Timestamp</th>
+                    <th className="p-3">Date & Time</th>
                     <th className="p-3">Supervisor</th>
-                    <th className="p-3">Representative Profile</th>
+                    <th className="p-3">Rep</th>
                     <th className="p-3">Type</th>
-                    <th className="p-3">Subject Line</th>
+                    <th className="p-3">Subject</th>
+                    <th className="p-3">Details</th>
                     <th className="p-3 text-center">Status</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y font-semibold text-slate-650">
                   {paginatedHistory().map((item, idx) => (
-                    <tr key={idx} className="hover:bg-slate-50">
-                      <td className="p-3 text-[10px] text-slate-405">{new Date(item.timestamp).toLocaleString()}</td>
-                      <td className="p-3 font-bold text-slate-800">{item.supervisor}</td>
+                    <tr key={idx} className="hover:bg-slate-50 dark:hover:bg-slate-800 border-b cursor-pointer transition-colors" onClick={() => setSelectedHistoryItem(item)}>
+                      <td className="p-3 text-[10px] text-slate-405 font-mono">{item.timestamp ? new Date(item.timestamp).toLocaleString() : "N/A"}</td>
+                      <td className="p-3 font-bold text-slate-800 dark:text-slate-200">{item.supervisor}</td>
                       <td className="p-3">
-                        <span className="font-bold d-block text-slate-900 dark:text-slate-100">{item.repName}</span>
-                        <small className="block text-[9px] text-slate-405">{item.repEmail}</small>
+                        <span className="font-bold block text-slate-900 dark:text-slate-100">{item.repName || "N/A"}</span>
+                        {item.repEmail && <small className="block text-[9px] text-slate-400 font-mono">{item.repEmail}</small>}
                       </td>
                       <td className="p-3">
-                        <span className={`inline-block px-2 py-0.5 rounded-full text-[9px] font-bold ${item.emailType === "Disciplinary" ? "bg-red-50 text-red-700" : item.emailType === "Termination" ? "bg-slate-900 text-white" : "bg-blue-50 text-blue-800"}`}>
+                        <span className={`inline-block px-2 py-0.5 rounded-full text-[9px] font-bold ${item.emailType === "Disciplinary" ? "bg-red-50 text-red-700 dark:bg-red-950/40 dark:text-red-400" : item.emailType === "Termination" ? "bg-slate-900 text-white dark:bg-slate-800" : "bg-blue-50 text-blue-800 dark:bg-blue-950/40 dark:text-blue-400"}`}>
                           {item.emailType}
                         </span>
                       </td>
-                      <td className="p-3 truncate max-w-xs">{item.subject}</td>
+                      <td className="p-3 truncate max-w-xs" title={item.subject}>{item.subject}</td>
+                      <td className="p-3 truncate max-w-sm text-slate-500" title={item.details}>
+                        {item.details || <span className="text-slate-300 italic text-[10px]">No details logged</span>}
+                      </td>
                       <td className="p-3 text-center">
-                        <span className="bg-green-50 p-1 px-3.5 rounded-full text-green-700 font-bold border border-green-200">✅ {item.status}</span>
+                        <span className="bg-green-50 p-1 px-3.5 rounded-full text-green-700 font-bold border border-green-200 dark:bg-green-950/30 dark:text-green-400 dark:border-green-900 text-[10px]">✅ {item.status}</span>
                       </td>
                     </tr>
                   ))}
                   {historyItems.length === 0 && (
-                    <tr><td colSpan={6} className="text-center py-12 text-slate-400">No outbound mail audits match requested filters. Verify parameters.</td></tr>
+                    <tr><td colSpan={7} className="text-center py-12 text-slate-400">No outbound mail audits match requested filters. Verify parameters.</td></tr>
                   )}
                 </tbody>
               </table>
@@ -2120,6 +2125,83 @@ export default function HRToolsDashboard({ token, supervisorName, supervisorEmai
             <div className="bg-slate-50 p-4 border-t flex justify-end gap-2.5">
               <button onClick={() => setPreviewModalPayload(null)} className="py-2 px-5 border rounded-xl text-xs font-bold font-sans">Discard</button>
               <button onClick={previewModalPayload.onConfirm} className="py-2 px-6 bg-red-650 hover:bg-red-700 text-white font-black text-xs uppercase rounded-xl">Confirm & Dispatch</button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* HISTORY ITEM DETAILS MODAL */}
+      {selectedHistoryItem && (
+        <div className="fixed inset-0 bg-black/60 backdrop-blur-xs flex items-center justify-center z-[9999] p-4 animate-fadeIn">
+          <div className="bg-white dark:bg-slate-900 rounded-2xl shadow-2xl max-w-xl w-full overflow-hidden border dark:border-slate-800">
+            <div className="bg-slate-900 text-white p-4 font-bold flex justify-between items-center">
+              <span className="flex items-center gap-2"><i className="fas fa-file-invoice text-indigo-400"></i> Audit History Log Details</span>
+              <button onClick={() => setSelectedHistoryItem(null)} className="text-white hover:text-slate-200 text-xl font-bold">×</button>
+            </div>
+            
+            <div className="p-6 space-y-4 text-xs">
+              <div className="grid grid-cols-2 gap-4">
+                <div className="space-y-1">
+                  <span className="text-[10px] uppercase font-bold text-slate-400">Date & Time</span>
+                  <div className="p-2.5 bg-slate-50 dark:bg-slate-950 rounded-xl border dark:border-slate-800 font-mono text-slate-800 dark:text-slate-200 font-bold">
+                    {selectedHistoryItem.timestamp ? new Date(selectedHistoryItem.timestamp).toLocaleString() : "N/A"}
+                  </div>
+                </div>
+                <div className="space-y-1">
+                  <span className="text-[10px] uppercase font-bold text-slate-400">Status</span>
+                  <div className="p-2.5 bg-slate-50 dark:bg-slate-950 rounded-xl border dark:border-slate-800 font-mono text-green-700 dark:text-green-400 font-bold flex items-center gap-1.5">
+                    <span className="w-2 h-2 bg-green-500 rounded-full"></span> {selectedHistoryItem.status || "Sent"}
+                  </div>
+                </div>
+              </div>
+
+              <div className="space-y-1">
+                <span className="text-[10px] uppercase font-bold text-slate-400">Supervisor Oversight</span>
+                <div className="p-2.5 bg-slate-50 dark:bg-slate-950 rounded-xl border dark:border-slate-800 font-bold text-slate-800 dark:text-slate-200">
+                  {selectedHistoryItem.supervisor || "N/A"}
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 gap-4">
+                <div className="space-y-1">
+                  <span className="text-[10px] uppercase font-bold text-slate-400">Representative</span>
+                  <div className="p-2.5 bg-slate-50 dark:bg-slate-950 rounded-xl border dark:border-slate-800 font-bold text-slate-800 dark:text-slate-200">
+                    {selectedHistoryItem.repName || "N/A"}
+                  </div>
+                </div>
+                <div className="space-y-1">
+                  <span className="text-[10px] uppercase font-bold text-slate-400">Email Address</span>
+                  <div className="p-2.5 bg-slate-50 dark:bg-slate-950 rounded-xl border dark:border-slate-800 font-mono text-slate-800 dark:text-slate-200">
+                    {selectedHistoryItem.repEmail || "N/A"}
+                  </div>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 gap-4">
+                <div className="space-y-1">
+                  <span className="text-[10px] uppercase font-bold text-slate-400">Email Type</span>
+                  <div className="p-2.5 bg-slate-50 dark:bg-slate-950 rounded-xl border dark:border-slate-800 font-bold text-indigo-700 dark:text-indigo-400">
+                    {selectedHistoryItem.emailType || "N/A"}
+                  </div>
+                </div>
+                <div className="space-y-1">
+                  <span className="text-[10px] uppercase font-bold text-slate-400">Subject Line</span>
+                  <div className="p-2.5 bg-slate-50 dark:bg-slate-950 rounded-xl border dark:border-slate-800 font-bold text-slate-800 dark:text-slate-200 truncate" title={selectedHistoryItem.subject}>
+                    {selectedHistoryItem.subject || "N/A"}
+                  </div>
+                </div>
+              </div>
+
+              <div className="space-y-1">
+                <span className="text-[10px] uppercase font-bold text-slate-400">Logged details</span>
+                <div className="p-3 bg-slate-50 dark:bg-slate-950 rounded-xl border dark:border-slate-800 text-slate-800 dark:text-slate-200 whitespace-pre-wrap max-h-40 overflow-y-auto leading-relaxed font-semibold">
+                  {selectedHistoryItem.details || <span className="text-slate-300 italic text-[10px]">No details logged.</span>}
+                </div>
+              </div>
+            </div>
+
+            <div className="bg-slate-50 dark:bg-slate-950 p-4 border-t dark:border-slate-800 flex justify-end">
+              <button onClick={() => setSelectedHistoryItem(null)} className="py-2 px-6 bg-slate-800 hover:bg-slate-900 text-white font-bold rounded-xl text-xs uppercase cursor-pointer transition-all">Close</button>
             </div>
           </div>
         </div>

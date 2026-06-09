@@ -150,7 +150,12 @@ export default function App() {
         triggerAlert("Successfully signed with Google Workspace SSO!", "success");
       }
     } catch (err: any) {
-      triggerAlert("Authentication cancelled or aborted: " + err.message, "error");
+      console.error("Sign-in error details:", err);
+      if (err.code === "auth/popup-closed-by-user" || String(err.message || "").includes("popup-closed-by-user") || String(err).includes("popup-closed-by-user")) {
+        triggerAlert("Handshake cancelled. If you are using the AI Studio preview, please click the 'Open in New tab' button in the top right header to log in safely.", "error");
+      } else {
+        triggerAlert("Authentication cancelled or aborted: " + err.message, "error");
+      }
     } finally {
       setLoadingApp(false);
     }
@@ -223,10 +228,17 @@ export default function App() {
           <div className="w-full mt-8 space-y-4">
             <button
               onClick={handleSignInGoogle}
-              className="w-full bg-gradient-to-r from-indigo-600 to-indigo-850 hover:from-indigo-700 hover:to-indigo-900 text-white font-bold py-4 px-6 rounded-2xl transition-all shadow-md flex items-center justify-center gap-3 border border-indigo-650"
+              className="w-full bg-gradient-to-r from-indigo-600 to-indigo-850 hover:from-indigo-700 hover:to-indigo-900 text-white font-bold py-4 px-6 rounded-2xl transition-all shadow-md flex items-center justify-center gap-3 border border-indigo-650 cursor-pointer"
             >
               <i className="fab fa-google text-lg" /> Connect with Google Account
             </button>
+            
+            {/* Helpful tip for iframe restrictions */}
+            <div className="p-3 bg-indigo-50/50 dark:bg-slate-900/60 rounded-xl border border-indigo-100/50 dark:border-indigo-950/40 text-[11px] text-indigo-900 dark:text-indigo-300 leading-normal text-left">
+              <strong className="block text-indigo-950 dark:text-indigo-250 mb-0.5"><i className="fas fa-info-circle mr-1" /> Auth Troubleshooting:</strong>
+              If your browser blocks the Google Auth window, click the <strong className="text-indigo-700 dark:text-indigo-400">"Open in New Tab"</strong> button in the editor header above to complete authorization.
+            </div>
+
             <div className="text-[10px] text-slate-400 font-semibold uppercase flex justify-center items-center gap-1.5 pt-2">
               <i className="fas fa-shield-alt text-emerald-500" /> Authorized OAuth scopes applied
             </div>
