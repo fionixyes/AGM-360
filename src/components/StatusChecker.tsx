@@ -285,7 +285,7 @@ export default function StatusChecker({ token, onAlert }: StatusCheckerProps) {
                             <div className="flex flex-wrap gap-1.5 max-h-40 overflow-y-auto">
                               {r.slice && r.slice.length > 0 
                                 ? r.slice.map((cell: any, cIdx: number) => {
-                                    const rawColIndex = 20 + cIdx;
+                                    const rawColIndex = 15 + cIdx;
                                     let label = "";
                                     if (rawColIndex < 26) {
                                       label = String.fromCharCode(65 + rawColIndex); // A-Z
