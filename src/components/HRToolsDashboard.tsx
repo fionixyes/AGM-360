@@ -1830,7 +1830,7 @@ export default function HRToolsDashboard({ token, supervisorName, supervisorEmai
               <form onSubmit={handleEditRepSave} className="bg-white rounded-2xl shadow-xl max-w-md w-full overflow-hidden">
                 <div className="bg-slate-900 p-4 text-white font-bold flex justify-between items-center">
                   <span>Edit Representative profile</span>
-                  <button type="button" onClick={() => setEditingRep(null)} className="text-white hover:text-slate-205 text-lg">×</button>
+                  <button type="button" onClick={() => setEditingRep(null)} className="text-white/80 hover:text-white hover:scale-110 active:scale-95 transition-all text-lg font-bold cursor-pointer inline-flex items-center justify-center p-1 rounded-full hover:bg-white/10" title="Close">✕</button>
                 </div>
                 <div className="p-6 space-y-4 text-xs text-left">
                   <div className="flex flex-col gap-1">
@@ -1902,7 +1902,7 @@ export default function HRToolsDashboard({ token, supervisorName, supervisorEmai
               <div className="bg-white rounded-2xl shadow-xl max-w-lg w-full overflow-hidden">
                 <div className="bg-indigo-650 p-4 text-white font-bold flex justify-between items-center capitalize">
                   <span>Manage CC settings Whitelists: {ccManagerType}</span>
-                  <button onClick={() => setCcManagerType(null)} className="text-white">×</button>
+                  <button type="button" onClick={() => setCcManagerType(null)} className="text-white/80 hover:text-white hover:scale-110 active:scale-95 transition-all text-lg font-bold cursor-pointer inline-flex items-center justify-center p-1 rounded-full hover:bg-white/10" title="Close">✕</button>
                 </div>
                 <div className="p-6 space-y-4 text-xs text-left">
                   <div className="flex gap-2.5 items-end">
@@ -1950,7 +1950,7 @@ export default function HRToolsDashboard({ token, supervisorName, supervisorEmai
               <div className="bg-white rounded-2xl shadow-xl max-w-xl w-full overflow-hidden">
                 <div className="bg-purple-750 bg-indigo-950 p-4 text-white font-bold flex justify-between items-center">
                   <span>Manage Termination scenarios Rules whitelist</span>
-                  <button onClick={() => setIsReasonManagerOpen(false)} className="text-white hover:text-slate-205 text-lg">×</button>
+                  <button type="button" onClick={() => setIsReasonManagerOpen(false)} className="text-white/80 hover:text-white hover:scale-110 active:scale-95 transition-all text-lg font-bold cursor-pointer inline-flex items-center justify-center p-1 rounded-full hover:bg-white/10" title="Close">✕</button>
                 </div>
                 <div className="p-6 space-y-4 text-xs text-left">
                   <div className="bg-slate-50 p-4 rounded-xl border border-dashed grid grid-cols-1 gap-2.5">
@@ -2111,7 +2111,7 @@ export default function HRToolsDashboard({ token, supervisorName, supervisorEmai
           <div className="bg-white rounded-2xl shadow-2xl max-w-2xl w-full h-[85vh] flex flex-col overflow-hidden animate-fadeIn">
             <div className="bg-slate-900 text-white p-4 font-bold flex justify-between items-center">
               <span>{previewModalPayload.title}</span>
-              <button onClick={() => setPreviewModalPayload(null)} className="text-white hover:text-slate-205">×</button>
+              <button type="button" onClick={() => setPreviewModalPayload(null)} className="text-white/80 hover:text-white hover:scale-110 active:scale-95 transition-all text-lg font-bold cursor-pointer inline-flex items-center justify-center p-1 rounded-full hover:bg-white/10" title="Close">✕</button>
             </div>
             <div className="flex-1 overflow-y-auto bg-slate-100 p-6">
               <div className="bg-white rounded-xl shadow border overflow-hidden min-h-[400px]">
@@ -2136,7 +2136,7 @@ export default function HRToolsDashboard({ token, supervisorName, supervisorEmai
           <div className="bg-white dark:bg-slate-900 rounded-2xl shadow-2xl max-w-xl w-full overflow-hidden border dark:border-slate-800">
             <div className="bg-slate-900 text-white p-4 font-bold flex justify-between items-center">
               <span className="flex items-center gap-2"><i className="fas fa-file-invoice text-indigo-400"></i> Audit History Log Details</span>
-              <button onClick={() => setSelectedHistoryItem(null)} className="text-white hover:text-slate-200 text-xl font-bold">×</button>
+              <button type="button" onClick={() => setSelectedHistoryItem(null)} className="text-white/80 hover:text-white hover:scale-110 active:scale-95 transition-all text-lg font-bold cursor-pointer inline-flex items-center justify-center p-1 rounded-full hover:bg-white/10" title="Close">✕</button>
             </div>
             
             <div className="p-6 space-y-4 text-xs">

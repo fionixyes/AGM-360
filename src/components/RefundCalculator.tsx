@@ -442,7 +442,15 @@ export default function RefundCalculator({
       {showVerifyModal && (
         <div className="fixed inset-0 bg-black/60 backdrop-blur-xs flex items-center justify-center z-50 p-4 animate-fadeIn">
           <div className="bg-white dark:bg-slate-900 rounded-3xl max-w-md w-full overflow-hidden shadow-2xl border border-gray-100 dark:border-slate-800 flex flex-col max-h-[90vh] scale-95 md:scale-100 transition-all">
-            <div className="bg-gradient-to-r from-blue-600 to-blue-850 p-5 text-white text-center">
+            <div className="bg-gradient-to-r from-blue-600 to-blue-850 p-5 text-white text-center relative">
+              <button
+                type="button"
+                onClick={() => setShowVerifyModal(false)}
+                className="absolute right-4 top-4 text-white/70 hover:text-white hover:scale-110 active:scale-95 transition-all text-lg font-bold cursor-pointer inline-flex items-center justify-center p-1 rounded-full hover:bg-white/10"
+                title="Close"
+              >
+                ✕
+              </button>
               <h3 className="text-lg font-black tracking-tight flex items-center justify-center gap-2">
                 <i className="fas fa-clipboard-check" /> Verify Information
               </h3>
