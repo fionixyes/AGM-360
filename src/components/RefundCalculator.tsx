@@ -124,6 +124,7 @@ export default function RefundCalculator({
 
   // Compile visual description string
   const compileMessageText = () => {
+    const activeRep = currentRepName || repName || "Representative Profile";
     const lines = rows.map(r => {
       const tot = calculateRowTotal(r);
       const trialVal = parseFloat(r.trialFee) || 0;
@@ -136,7 +137,7 @@ export default function RefundCalculator({
       }
     });
 
-    return `*Refund Request from:* ${repName}\n\n${lines.join("\n")}\n\n*Grand Total:* ${formatMoney(grandTotal)}`;
+    return `*Refund Request from:* ${activeRep}\n\n${lines.join("\n")}\n\n*Grand Total:* ${formatMoney(grandTotal)}`;
   };
 
   const handleCopyClipboard = () => {
@@ -264,30 +265,21 @@ export default function RefundCalculator({
 
       {/* Select Rep Profile */}
       <div className="flex flex-col md:flex-row gap-4 mb-6">
-        <div className="flex-1 bg-blue-50 dark:bg-slate-800 border-2 border-blue-600 p-4 rounded-2xl flex items-center gap-4">
-          <label className="font-bold text-blue-600 dark:text-blue-400 whitespace-nowrap">Your Profile:</label>
-          {reps.length > 0 ? (
-            <select
-              value={repName}
-              onChange={e => setRepName(e.target.value)}
-              className="flex-1 p-2 border-2 border-gray-300 dark:border-slate-700 bg-white dark:bg-slate-950 font-medium rounded-lg text-slate-900 dark:text-white"
-            >
-              <option value="">-- Choose Profile --</option>
-              {reps.map(rep => (
-                <option key={rep.email} value={rep.name}>
-                  {rep.name}
-                </option>
-              ))}
-            </select>
-          ) : (
-            <input
-              type="text"
-              value={repName}
-              onChange={e => setRepName(e.target.value)}
-              placeholder="Enter name"
-              className="flex-1 p-2 border-2 border-gray-300 dark:border-slate-700 bg-white dark:bg-slate-950 rounded-lg"
-            />
-          )}
+        <div className="flex-1 bg-blue-50 dark:bg-slate-800 border-2 border-blue-600 p-4 rounded-2xl flex items-center justify-between gap-4">
+          <div className="flex items-center gap-3">
+            <span className="p-2.5 bg-blue-105 dark:bg-slate-900 rounded-xl text-blue-600 dark:text-blue-400">
+              <i className="fas fa-lock" />
+            </span>
+            <div>
+              <label className="block text-[10px] uppercase font-black tracking-wider text-blue-600 dark:text-blue-400">Authorized Profile</label>
+              <span className="font-bold text-slate-800 dark:text-slate-100 text-sm">
+                {currentRepName || repName || "Representative Profile"}
+              </span>
+            </div>
+          </div>
+          <span className="text-[9px] bg-blue-600 text-white font-bold uppercase tracking-wider px-2.5 py-1 rounded-lg">
+            Locked to Active Session
+          </span>
         </div>
 
         {/* Account System */}
