@@ -165,7 +165,7 @@ export default function AdminDashboard({ token, supervisorName, supervisorEmail,
               <i className="fas fa-crown" /> Corporate Administrator Privilege
             </span>
             <h2 className="text-2xl font-black font-display tracking-tight mt-3">
-              Good day, Supervisor {supervisorName}
+              Good day, {supervisorName} (System Administrator)
             </h2>
             <p className="text-xs text-indigo-200 mt-1">{supervisorEmail}</p>
           </div>
