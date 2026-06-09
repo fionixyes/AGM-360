@@ -238,12 +238,12 @@ export async function checkRepRegistration(name: string, email: string, token: s
   await ensureSheetAndHeaders(
     REFUND_ESCALATION_SHEET_ID,
     "REPS_USERS",
-    ["Name", "Email", "PasswordHash", "IsActive", "CreatedAt", "LastLogin"],
+    ["Name", "Email", "PasswordHash", "IsActive", "CreatedAt", "LastLogin", "PersonalEmail"],
     token
   );
 
   // 3. Look up user configuration
-  const usersData = await getSheetValues(REFUND_ESCALATION_SHEET_ID, "REPS_USERS!A1:F200", token);
+  const usersData = await getSheetValues(REFUND_ESCALATION_SHEET_ID, "REPS_USERS!A1:G200", token);
   if (usersData) {
     for (let i = 1; i < usersData.length; i++) {
       const rowName = String(usersData[i][0] || "").trim().toLowerCase();
@@ -391,8 +391,8 @@ export async function verifyOTPAndSetPassword(
     // Update existing user password and mark active
     await updateSheetRange(REFUND_ESCALATION_SHEET_ID, `REPS_USERS!B${userRowIndex}:E${userRowIndex}`, [[repEmail, hashed, "TRUE", timestamp]], token);
   } else {
-    // Write fresh row [Name, Email, PasswordHash, IsActive, CreatedAt, LastLogin]
-    await appendSheetRow(REFUND_ESCALATION_SHEET_ID, "REPS_USERS", [repName, repEmail, hashed, "TRUE", timestamp, ""], token);
+    // Write fresh row [Name, Email, PasswordHash, IsActive, CreatedAt, LastLogin, PersonalEmail]
+    await appendSheetRow(REFUND_ESCALATION_SHEET_ID, "REPS_USERS", [repName, repEmail, hashed, "TRUE", timestamp, "", ""], token);
   }
 
   return { success: true };
@@ -1531,73 +1531,38 @@ export async function getRepsForSupervisor(supervisorName: string, token: string
   try {
     await ensureSheetAndHeaders(
       REFUND_ESCALATION_SHEET_ID,
-      "Rep List",
-      ["Rep Name", "Supervisor", "Email", "Corporate Email", "Username", "Date Added"],
+      "REPS_USERS",
+      ["Name", "Email", "PasswordHash", "IsActive", "CreatedAt", "LastLogin", "PersonalEmail"],
       token
     );
 
-    const data = await getSheetValues(REFUND_ESCALATION_SHEET_ID, "Rep List!A1:L500", token);
+    const data = await getSheetValues(REFUND_ESCALATION_SHEET_ID, "REPS_USERS!A1:G500", token);
     if (!data || data.length < 2) {
       return { success: true, reps: [] };
     }
 
-    const headers = data[0].map(h => String(h || "").trim().toLowerCase());
-    const nameIdx = headers.indexOf("rep name");
-    const supIdx = headers.indexOf("supervisor");
-    const emailIdx = headers.findIndex(h => h === "email" || h === "personal email");
-    const corporateEmailIdx = headers.indexOf("corporate email");
-    const usernameIdx = headers.indexOf("username");
-    const firstNameIdx = headers.indexOf("first name");
-    const monthIdx = headers.indexOf("month");
-    const basicSalaryIdx = headers.indexOf("basic salary");
-    const allowancesIdx = headers.indexOf("allowances");
-    const deductionsIdx = headers.indexOf("deductions");
-    const netPayIdx = headers.indexOf("net pay");
-
-    if (nameIdx === -1) {
-      return { success: false, error: "Rep Name column not found in Rep List sheet" };
-    }
-
     const reps: Rep[] = [];
-    const targetSup = supervisorName.trim().toLowerCase();
-
     for (let i = 1; i < data.length; i++) {
       const row = data[i];
-      if (!row || row.length === 0) continue;
-      const rowSup = (supIdx !== -1 && row[supIdx]) ? String(row[supIdx]).trim().toLowerCase() : "";
-      const repName = row[nameIdx] ? String(row[nameIdx]).trim() : "";
+      if (!row || row.length === 0 || !row[0]) continue;
 
-      if (rowSup === targetSup && repName) {
-        let personalEmail = (emailIdx !== -1 && row[emailIdx]) ? String(row[emailIdx]).trim() : "";
-        let corporateEmail = (corporateEmailIdx !== -1 && row[corporateEmailIdx]) ? String(row[corporateEmailIdx]).trim() : "";
-        let username = (usernameIdx !== -1 && row[usernameIdx]) ? String(row[usernameIdx]).trim() : "";
-        let firstName = (firstNameIdx !== -1 && row[firstNameIdx]) ? String(row[firstNameIdx]).trim() : "";
-        
+      const repName = String(row[0]).trim();
+      const corpEmail = String(row[1] || "").trim();
+      const isActive = String(row[3] || "TRUE").trim().toUpperCase() !== "FALSE";
+      const personalEmail = String(row[6] || "").trim();
+      const username = corpEmail ? corpEmail.split("@")[0] : repName.toLowerCase().replace(/\s+/g, "");
+
+      if (isActive) {
         const rep: Rep = {
           name: repName,
-          email: personalEmail,
-          personalEmail: personalEmail,
-          corporateEmail,
+          email: personalEmail || corpEmail,
+          personalEmail: personalEmail || corpEmail,
+          corporateEmail: corpEmail,
           username,
-          firstName,
+          firstName: repName.split(" ")[0],
           fullName: repName,
           rowIndex: i + 1
         };
-
-        if (monthIdx !== -1 && row[monthIdx]) {
-          rep.month = String(row[monthIdx]).trim();
-          rep.payslipData = {
-            basicSalary: (basicSalaryIdx !== -1 && row[basicSalaryIdx]) ? formatCurrency(row[basicSalaryIdx]) : "$0.00",
-            allowances: (allowancesIdx !== -1 && row[allowancesIdx]) ? formatCurrency(row[allowancesIdx]) : "$0.00",
-            deductions: (deductionsIdx !== -1 && row[deductionsIdx]) ? formatCurrency(row[deductionsIdx]) : "$0.00",
-            netPay: (netPayIdx !== -1 && row[netPayIdx]) ? formatCurrency(row[netPayIdx]) : "$0.00"
-          };
-        }
-
-        if (!rep.firstName && rep.fullName) {
-          rep.firstName = rep.fullName.split(" ")[0];
-        }
-
         reps.push(rep);
       }
     }

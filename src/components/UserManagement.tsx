@@ -12,6 +12,7 @@ export default function UserManagement({ token, onAlert }: UserManagementProps) 
   const [users, setUsers] = useState<RepUser[]>([]);
   const [newRepName, setNewRepName] = useState("");
   const [newRepEmail, setNewRepEmail] = useState("");
+  const [newRepPersonalEmail, setNewRepPersonalEmail] = useState("");
   const [regLoading, setRegLoading] = useState(false);
 
   const ESCALATION_SPREADSHEET_ID = "1BMrFqjehyon1-mDZe5hFZHSXdK6qnlRzkGu8Ecvr3pI";
@@ -19,7 +20,7 @@ export default function UserManagement({ token, onAlert }: UserManagementProps) 
   const fetchUsers = async () => {
     setLoading(true);
     try {
-      const data = await getSheetValues(ESCALATION_SPREADSHEET_ID, "REPS_USERS!A1:F200", token);
+      const data = await getSheetValues(ESCALATION_SPREADSHEET_ID, "REPS_USERS!A1:G200", token);
       if (!data || data.length < 2) {
         setUsers([]);
         return;
@@ -33,7 +34,8 @@ export default function UserManagement({ token, onAlert }: UserManagementProps) 
           email: String(data[i][1] || "").trim(),
           isActive: String(data[i][3]).trim().toUpperCase() !== "FALSE",
           createdAt: data[i][4] ? String(data[i][4]) : "—",
-          lastLogin: data[i][5] ? String(data[i][5]) : "Never"
+          lastLogin: data[i][5] ? String(data[i][5]) : "Never",
+          personalEmail: data[i][6] ? String(data[i][6]).trim() : ""
         });
       }
       setUsers(parsed);
@@ -52,6 +54,7 @@ export default function UserManagement({ token, onAlert }: UserManagementProps) 
   const handleRegisterRep = async () => {
     const name = newRepName.trim();
     const email = newRepEmail.trim().toLowerCase();
+    const personalEmail = newRepPersonalEmail.trim().toLowerCase();
 
     if (!name || !email) {
       onAlert("Name and email are required to register a representative.", "info");
@@ -66,11 +69,12 @@ export default function UserManagement({ token, onAlert }: UserManagementProps) 
       }
 
       const timestamp = new Date().toLocaleString("en-US", { timeZone: "America/New_York" });
-      // Headers: ["Name","Email","PasswordHash","IsActive","CreatedAt","LastLogin"]
-      await appendSheetRow(ESCALATION_SPREADSHEET_ID, "REPS_USERS", [name, email, "", "TRUE", timestamp, ""], token);
+      // Headers: ["Name","Email","PasswordHash","IsActive","CreatedAt","LastLogin","PersonalEmail"]
+      await appendSheetRow(ESCALATION_SPREADSHEET_ID, "REPS_USERS", [name, email, "", "TRUE", timestamp, "", personalEmail], token);
 
       setNewRepName("");
       setNewRepEmail("");
+      setNewRepPersonalEmail("");
       onAlert(`Representative "${name}" registered successfully!`, "success");
       fetchUsers();
     } catch (err: any) {
@@ -150,7 +154,7 @@ export default function UserManagement({ token, onAlert }: UserManagementProps) 
         <h3 className="font-bold text-slate-700 dark:text-slate-300 text-sm mb-4 uppercase tracking-wide flex items-center gap-1.5">
           <i className="fas fa-user-plus text-indigo-500" /> Pre-register corporate rep
         </h3>
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-4 mb-4">
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-4 mb-4">
           <div className="flex flex-col gap-1">
             <label className="text-xs font-bold uppercase text-slate-400">Rep Full Name *</label>
             <input
@@ -168,6 +172,16 @@ export default function UserManagement({ token, onAlert }: UserManagementProps) 
               value={newRepEmail}
               onChange={e => setNewRepEmail(e.target.value)}
               placeholder="john@agmarketingflorida.com"
+              className="p-3 border-2 border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 rounded-xl"
+            />
+          </div>
+          <div className="flex flex-col gap-1">
+            <label className="text-xs font-bold uppercase text-slate-400">Personal Email Address</label>
+            <input
+              type="email"
+              value={newRepPersonalEmail}
+              onChange={e => setNewRepPersonalEmail(e.target.value)}
+              placeholder="john.doe@gmail.com"
               className="p-3 border-2 border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 rounded-xl"
             />
           </div>
@@ -195,6 +209,7 @@ export default function UserManagement({ token, onAlert }: UserManagementProps) 
               <tr className="bg-slate-100 dark:bg-slate-950 font-bold border-b border-gray-200 dark:border-slate-800 text-slate-700 dark:text-slate-300">
                 <th className="p-3">Profile Name</th>
                 <th className="p-3">Corporate Email</th>
+                <th className="p-3">Personal Email</th>
                 <th className="p-3 text-center">Platform Status</th>
                 <th className="p-3">Registry Created At</th>
                 <th className="p-3">Last Active Login</th>
@@ -204,7 +219,7 @@ export default function UserManagement({ token, onAlert }: UserManagementProps) 
             <tbody className="divide-y divide-gray-150 dark:divide-slate-850 bg-white dark:bg-slate-900">
               {users.length === 0 ? (
                 <tr>
-                  <td colSpan={6} className="text-center p-8 text-slate-400 font-bold uppercase">
+                  <td colSpan={7} className="text-center p-8 text-slate-400 font-bold uppercase">
                     No representatives entries detected.
                   </td>
                 </tr>
@@ -213,6 +228,7 @@ export default function UserManagement({ token, onAlert }: UserManagementProps) 
                   <tr key={u.email} className="hover:bg-slate-50 dark:hover:bg-slate-800/40">
                     <td className="p-3 font-semibold text-slate-900 dark:text-slate-100">{u.name}</td>
                     <td className="p-3 font-mono">{u.email}</td>
+                    <td className="p-3 font-mono">{u.personalEmail || "—"}</td>
                     <td className="p-3 text-center">
                       <span className={`inline-block px-2.5 py-1 rounded-full text-[10px] font-bold uppercase tracking-widest ${u.isActive ? "bg-green-100 text-green-800" : "bg-red-100 text-red-800"}`}>
                         {u.isActive ? "Active" : "Deactivated"}

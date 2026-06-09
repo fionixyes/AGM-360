@@ -3,6 +3,7 @@ import { User } from "firebase/auth";
 export interface RepUser {
   name: string;
   email: string;
+  personalEmail?: string;
   isActive: boolean;
   createdAt: string;
   lastLogin: string;
