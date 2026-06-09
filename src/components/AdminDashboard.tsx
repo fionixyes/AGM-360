@@ -5,6 +5,7 @@ import UserManagement from "./UserManagement";
 import InboundSavesPanel from "./InboundSavesPanel";
 import RosterBoard from "./RosterBoard";
 import ApprovalEmailForm from "./ApprovalEmailForm";
+import { getAnnouncements, saveAnnouncements, AnnouncementMessage } from "./ScrollingAnnouncements";
 
 interface AdminDashboardProps {
   token: string;
@@ -14,11 +15,65 @@ interface AdminDashboardProps {
 }
 
 export default function AdminDashboard({ token, supervisorName, supervisorEmail, onAlert }: AdminDashboardProps) {
-  const [adminTab, setAdminTab] = useState<"monitor" | "emails" | "saves" | "floor" | "users">("monitor");
+  const [adminTab, setAdminTab] = useState<"monitor" | "emails" | "saves" | "floor" | "users" | "messages">("monitor");
   const [loadingAlerts, setLoadingAlerts] = useState(false);
   const [alerts, setAlerts] = useState<HighRefundAlert[]>([]);
   const [processingIdx, setProcessingIdx] = useState<number | null>(null);
   const [reviewNotes, setReviewNotes] = useState<string>("");
+
+  // Scrolling Announcements states
+  const [announcements, setAnnouncements] = useState<AnnouncementMessage[]>([]);
+  const [newMsgText, setNewMsgText] = useState("");
+  const [newMsgSeverity, setNewMsgSeverity] = useState<"info" | "warning" | "success" | "danger">("info");
+  const [newMsgActive, setNewMsgActive] = useState(true);
+
+  useEffect(() => {
+    setAnnouncements(getAnnouncements());
+  }, [adminTab]);
+
+  const handleAddMessage = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!newMsgText.trim()) return;
+    const newMsg: AnnouncementMessage = {
+      id: Date.now().toString(),
+      text: newMsgText.trim(),
+      severity: newMsgSeverity,
+      active: newMsgActive
+    };
+    const updated = [...announcements, newMsg];
+    setAnnouncements(updated);
+    saveAnnouncements(updated);
+    setNewMsgText("");
+    onAlert("New broadcasting message added and saved successfully!", "success");
+  };
+
+  const handleToggleActive = (id: string) => {
+    const updated = announcements.map(m => m.id === id ? { ...m, active: !m.active } : m);
+    setAnnouncements(updated);
+    saveAnnouncements(updated);
+    onAlert("Message status updated.", "info");
+  };
+
+  const handleSeverityChange = (id: string, severity: "info" | "warning" | "success" | "danger") => {
+    const updated = announcements.map(m => m.id === id ? { ...m, severity } : m);
+    setAnnouncements(updated);
+    saveAnnouncements(updated);
+  };
+
+  const handleTextChange = (id: string, index: number, text: string) => {
+    const updated = [...announcements];
+    updated[index] = { ...updated[index], text };
+    setAnnouncements(updated);
+    // Debounced or direct save
+    saveAnnouncements(updated);
+  };
+
+  const handleDeleteMessage = (id: string) => {
+    const updated = announcements.filter(m => m.id !== id);
+    setAnnouncements(updated);
+    saveAnnouncements(updated);
+    onAlert("Announcements updated (message deleted).", "info");
+  };
 
   const ESCALATION_SPREADSHEET_ID = "1BMrFqjehyon1-mDZe5hFZHSXdK6qnlRzkGu8Ecvr3pI";
 
@@ -131,13 +186,14 @@ export default function AdminDashboard({ token, supervisorName, supervisorEmail,
 
         {/* Global Nav Menu tabs for general corporate databases */}
         <div className="flex flex-wrap gap-2 border-b border-gray-250 dark:border-slate-800 pb-2">
-          {["monitor", "emails", "saves", "floor", "users"].map((tab: any) => {
+          {["monitor", "emails", "saves", "floor", "users", "messages"].map((tab: any) => {
             const labels = {
               monitor: "🎯 Escalated refunds log",
               emails: "📧 Ops email composers",
               saves: "📊 Inbound saves report",
               floor: "🏢 Floor support schedules",
-              users: "👥 Representatives register"
+              users: "👥 Representatives register",
+              messages: "📢 Scrolling Banner Messages"
             };
             return (
               <button
@@ -273,6 +329,147 @@ export default function AdminDashboard({ token, supervisorName, supervisorEmail,
 
         {/* TAB 5: REPRESENTATIVE USER REGISTER DATABASE */}
         {adminTab === "users" && <UserManagement token={token} onAlert={onAlert} />}
+
+        {/* TAB 6: SCROLLING BANNER BROADCAST MESSAGES EDITOR */}
+        {adminTab === "messages" && (
+          <div className="bg-white dark:bg-slate-900 border-2 border-indigo-600 p-6 rounded-3xl shadow-lg space-y-8">
+            <div>
+              <h3 className="text-xl font-black font-display text-indigo-600 flex items-center gap-1.5 animate-fadeIn">
+                <i className="fas fa-bullhorn text-indigo-500" /> Scrolling Broadcast Announcements Editor
+              </h3>
+              <p className="text-xs text-slate-400 mt-1">
+                Design and broadcast running text announcements at the very top of the workspace suite. Support inline editing, active states, and custom alert levels.
+              </p>
+            </div>
+
+            {/* Part 1: Add New Message form */}
+            <form onSubmit={handleAddMessage} className="bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-850 p-5 rounded-2xl space-y-4">
+              <h4 className="text-xs font-bold uppercase tracking-wider text-slate-400 flex items-center gap-1.5">
+                <i className="fas fa-plus-circle text-indigo-500" /> Create Broadcast Message Alert
+              </h4>
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                <div className="md:col-span-2 flex flex-col gap-1">
+                  <label className="text-[10px] font-bold uppercase text-slate-400">Message Content:</label>
+                  <input
+                    type="text"
+                    required
+                    value={newMsgText}
+                    onChange={e => setNewMsgText(e.target.value)}
+                    placeholder="e.g. System maintenance scheduled for 10 PM. Please save recent calculations."
+                    className="p-3 border-2 border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 rounded-xl text-sm focus:border-indigo-500 focus:outline-none"
+                  />
+                </div>
+                <div className="flex flex-col gap-1">
+                  <label className="text-[10px] font-bold uppercase text-slate-400">Alert Priority Level:</label>
+                  <select
+                    value={newMsgSeverity}
+                    onChange={e => setNewMsgSeverity(e.target.value as any)}
+                    className="p-3 border-2 border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 rounded-xl text-sm focus:border-indigo-500 focus:outline-none font-bold"
+                  >
+                    <option value="info">🔵 Info / Standard</option>
+                    <option value="success">🟢 Success / Milestone</option>
+                    <option value="warning">🟡 Warning / Action Required</option>
+                    <option value="danger">🔴 Danger / Critical Alert</option>
+                  </select>
+                </div>
+              </div>
+              <div className="flex justify-between items-center pt-2">
+                <label className="flex items-center gap-2 cursor-pointer text-xs select-none">
+                  <input
+                    type="checkbox"
+                    checked={newMsgActive}
+                    onChange={e => setNewMsgActive(e.target.checked)}
+                    className="rounded border-slate-350 text-indigo-600 focus:ring-indigo-500 w-4 h-4 cursor-pointer"
+                  />
+                  <span className="font-bold text-slate-600 dark:text-slate-305">Activate Broadcast Immediately</span>
+                </label>
+                <button
+                  type="submit"
+                  className="bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-xs py-3 px-6 rounded-xl shadow-md cursor-pointer transition-all flex items-center gap-2"
+                >
+                  <i className="fas fa-plus" /> Save & Launch Broadcast
+                </button>
+              </div>
+            </form>
+
+            {/* Part 2: Edit Existing Message list */}
+            <div className="space-y-4">
+              <h4 className="text-xs font-bold uppercase tracking-wider text-slate-450">
+                Active Broadcast Pool ({announcements.length} Alert Messages)
+              </h4>
+
+              {announcements.length === 0 ? (
+                <div className="border border-dashed border-gray-300 dark:border-slate-850 p-10 text-center rounded-2xl bg-gray-50 dark:bg-slate-950/40 text-slate-400">
+                  <i className="fas fa-volume-mute text-2xl mb-2" />
+                  <p className="text-xs font-bold">No announcements created yet. Populate using form above.</p>
+                </div>
+              ) : (
+                <div className="space-y-3">
+                  {announcements.map((item, idx) => {
+                    const sevColor = 
+                      item.severity === "success" ? "border-green-500 bg-green-50/5 text-green-700" :
+                      item.severity === "warning" ? "border-yellow-500 bg-amber-50/5 text-amber-700" :
+                      item.severity === "danger" ? "border-red-500 bg-red-50/5 text-red-700" : "border-blue-500 bg-blue-50/5 text-blue-700";
+
+                    return (
+                      <div 
+                        key={item.id} 
+                        className={`flex flex-col md:flex-row gap-4 p-4 border rounded-2xl items-stretch ${sevColor} ${item.active ? "opacity-100" : "opacity-60 grayscale"}`}
+                      >
+                        {/* Message content */}
+                        <div className="flex-1 flex flex-col gap-1.5">
+                          <label className="text-[9px] uppercase font-bold text-slate-400">Live Banner Alert Text:</label>
+                          <textarea
+                            value={item.text}
+                            onChange={e => handleTextChange(item.id, idx, e.target.value)}
+                            className="p-2 w-full text-xs font-semibold bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-lg text-slate-800 dark:text-slate-100 focus:outline-none focus:border-indigo-500 resize-y h-16 min-h-12"
+                            placeholder="Announcing message content text..."
+                          />
+                        </div>
+
+                        {/* Priority level */}
+                        <div className="flex flex-col gap-1.5 md:w-48">
+                          <label className="text-[9px] uppercase font-bold text-slate-400">Priority Color Tag:</label>
+                          <select
+                            value={item.severity}
+                            onChange={e => handleSeverityChange(item.id, e.target.value as any)}
+                            className="p-2 border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 rounded-lg text-xs font-bold text-slate-705 dark:text-slate-200 focus:outline-none"
+                          >
+                            <option value="info">🔵 Info / Standard</option>
+                            <option value="success">🟢 Success / Milestone</option>
+                            <option value="warning">🟡 Warning / Action</option>
+                            <option value="danger">🔴 Danger / Critical</option>
+                          </select>
+                        </div>
+
+                        {/* Actions Control */}
+                        <div className="flex md:flex-col justify-between items-center md:justify-center gap-2 md:w-36 pt-2 md:pt-0">
+                          <label className="flex items-center gap-1.5 cursor-pointer text-[11px] font-bold select-none text-slate-600 dark:text-slate-400">
+                            <input
+                              type="checkbox"
+                              checked={item.active}
+                              onChange={() => handleToggleActive(item.id)}
+                              className="rounded border-slate-350 text-indigo-600 w-3.5 h-3.5 cursor-pointer"
+                            />
+                            <span>{item.active ? "Active" : "Paused"}</span>
+                          </label>
+
+                          <button
+                            type="button"
+                            onClick={() => handleDeleteMessage(item.id)}
+                            className="bg-red-50 hover:bg-red-100 text-red-650 hover:text-red-755 border border-red-200 dark:border-red-950/40 p-2 px-4 rounded-xl text-xs font-bold cursor-pointer transition-all flex items-center justify-center gap-1 leading-none"
+                          >
+                            <i className="fas fa-trash text-[10px]" /> Remove Message
+                          </button>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          </div>
+        )}
       </div>
     </div>
   );

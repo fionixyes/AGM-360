@@ -70,6 +70,11 @@ async function callGoogleAPI(endpoint: string, options: RequestInit, token: stri
   const response = await fetch(endpoint, { ...options, headers });
   if (!response.ok) {
     const errorBody = await response.text();
+    if (response.status === 401) {
+      if (typeof window !== "undefined") {
+        window.dispatchEvent(new CustomEvent("google_session_expired", { detail: errorBody }));
+      }
+    }
     throw new Error(`Google API Error (${response.status}): ${errorBody}`);
   }
 
@@ -545,45 +550,31 @@ export async function searchRefundStatus(orderNumber: string, name: string, toke
   const header = (values[headerRowIndex] || []).map(h => String(h).trim().toLowerCase());
   console.log("Calculated header columns mapped as:", header);
 
-  // Column letters provided:
-  // Y = 25th letter (0-based index 24) -> Order#
-  // Z = 26th letter (0-based index 25) -> Refund Type
-  // AB = 28th column (0-based index 27) -> Amount
-  // AC = 29th column (0-based index 28) -> Status
-  // AD = 30th column (0-based index 29) -> Requested Date
-  // AE = 31st column (0-based index 30) -> Sent Date
-  // AH = 34th column (0-based index 33) -> ETA
+  // Hardcode columns based on User Request:
+  // Column W = index 22 -> Name
+  // Column Y = index 24 -> Order#
+  // Column Z = index 25 -> Refund Type
+  // Column AB = index 27 -> Amount
+  // Column AC = index 28 -> Status
+  // Column AD = index 29 -> Requested Date
+  // Column AE = index 30 -> Sent Date
+  // Column AH = index 33 -> ETA
+  // Column Q = index 16 -> Comment (Alternative Order Numbers checking)
   const col = {
-    name: header.findIndex(h => h.includes("name") || h.includes("customer") || h.includes("client")),
-    fullName: header.indexOf("first and last name") !== -1 ? header.indexOf("first and last name") : header.indexOf("customer - first and last name"),
-    order: header.findIndex(h => h === "order#" || h === "order #" || h.includes("order") || h === "id"),
-    refundType: header.findIndex(h => h.includes("type") || h.includes("class") || h.includes("account")),
-    amount: header.findIndex(h => h.includes("amount") || h.includes("total") || h.includes("sum")),
-    status: header.findIndex(h => h.includes("status") || h.includes("stage")),
-    requestedDate: header.findIndex(h => h.includes("requested date") || (h.includes("date") && !h.includes("eta") && !h.includes("sent"))),
-    sentDate: header.findIndex(h => h.includes("sent date") || h.includes("date sent") || (h.includes("date") && h.includes("sent"))),
-    eta: header.findIndex(h => h.includes("eta") || h.includes("estimated")),
-    comment: header.findIndex(h => h.includes("comment") || h.includes("note") || h.includes("detail"))
+    name: 22,
+    order: 24,
+    refundType: 25,
+    amount: 27,
+    status: 28,
+    requestedDate: 29,
+    sentDate: 30,
+    eta: 33,
+    comment: 16
   };
-
-  // Merge explicitly with the columns requested by the user for precise spreadsheet matching
-  if (col.order === -1 || col.order <= 10) col.order = 24;      // Col Y
-  if (col.refundType === -1 || col.refundType <= 10) col.refundType = 25; // Col Z
-  if (col.amount === -1 || col.amount <= 10) col.amount = 27;     // Col AB
-  if (col.status === -1 || col.status <= 10) col.status = 28;     // Col AC
-  if (col.requestedDate === -1 || col.requestedDate <= 10) col.requestedDate = 29; // Col AD
-  if (col.sentDate === -1 || col.sentDate <= 10) col.sentDate = 30; // Col AE
-  if (col.eta === -1 || col.eta <= 10) col.eta = 33;            // Col AH
-  if (col.comment === -1 || col.comment <= 10) col.comment = 16;  // Col Q
-
-  // If name column is not located or under column threshold, assume Column X (0-based index 23)
-  if (col.name === -1 && col.fullName === -1) {
-    col.name = 23; // Col X
-  }
 
   const matches: any[] = [];
   const searchOrderVal = orderNumber ? orderNumber.replace(/\s+/g, "").toLowerCase() : "";
-  const searchNameVal = name ? name.replace(/\s+/g, " ").toLowerCase() : "";
+  const searchNameVal = name ? name.toLowerCase().replace(/\s+/g, " ").trim() : "";
 
   // Set up diagnostics object for detailed UI inspection support
   const rawDiagnostics = {
@@ -592,7 +583,7 @@ export async function searchRefundStatus(orderNumber: string, name: string, toke
     headerRowIndex,
     headerMapped: {
       order: { label: "Order# (Col Y)", colIndex: col.order, headerValue: col.order < header.length ? header[col.order] : "N/A" },
-      name: { label: "Client Profile (Col X)", colIndex: col.name, headerValue: col.name < header.length ? header[col.name] : "N/A" },
+      name: { label: "Client Profile (Col W)", colIndex: col.name, headerValue: col.name < header.length ? header[col.name] : "N/A" },
       comment: { label: "Comments (Col Q)", colIndex: col.comment, headerValue: col.comment < header.length ? header[col.comment] : "N/A" },
       refundType: { label: "Refund Class (Col Z)", colIndex: col.refundType, headerValue: col.refundType < header.length ? header[col.refundType] : "N/A" },
       amount: { label: "Amount Refunded (Col AB)", colIndex: col.amount, headerValue: col.amount < header.length ? header[col.amount] : "N/A" },
@@ -605,84 +596,99 @@ export async function searchRefundStatus(orderNumber: string, name: string, toke
     firstRows: values.slice(0, 5).map((r, rIdx) => ({
       rowIndex: rIdx + 1,
       columnsCount: r.length,
-      slice: r.slice(20, 36) // show columns corresponding to Col U to Col AJ
+      slice: r.slice(15, 35)
     }))
   };
 
   for (let i = headerRowIndex + 1; i < values.length; i++) {
     const row = values[i];
-    const rawVal = col.order < row.length ? String(row[col.order] || "") : "";
-    const rowOrder = rawVal.replace(/\s+/g, "").toLowerCase();
-    
-    // Robust exact and partial matches
-    let isMatch = false;
+    if (!row || row.length === 0) continue;
+
+    // Retrieve cell values safely
+    const rowW = col.name < row.length ? String(row[col.name] || "").trim() : "";
+    const rowY = col.order < row.length ? String(row[col.order] || "").trim() : "";
+    const rowQ = col.comment < row.length ? String(row[col.comment] || "").trim() : "";
+
+    // Cleaned versions for matching
+    const rowYClean = rowY.replace(/\s+/g, "").toLowerCase();
+    const rowWClean = rowW.toLowerCase().replace(/\s+/g, " ");
+    const rowQClean = rowQ.toLowerCase();
+
+    let isMatched = false;
     let foundViaAlternative = false;
     let commentTextMatched = "";
 
-    const cleanRowOrder = rowOrder.replace(/[^a-z0-9]/g, "");
-    const cleanSearchOrder = searchOrderVal.replace(/[^a-z0-9]/g, "");
-
-    if (searchOrderVal && rowOrder && (rowOrder === searchOrderVal || cleanRowOrder === cleanSearchOrder || rowOrder.includes(searchOrderVal) || searchOrderVal.includes(rowOrder))) {
-      isMatch = true;
-    }
-
-    // Checking embedded comment columns for alternative order references (with character cleansing)
-    if (searchOrderVal && !isMatch && col.comment !== -1 && col.comment < row.length && row[col.comment]) {
-      const commentRaw = String(row[col.comment] || "");
-      const commentLower = commentRaw.toLowerCase();
-      const cleanComment = commentLower.replace(/[^a-z0-9]/g, "");
-      
-      if (commentLower.includes(searchOrderVal) || (cleanSearchOrder && cleanComment.includes(cleanSearchOrder))) {
-        isMatch = true;
-        foundViaAlternative = true;
-        commentTextMatched = commentRaw;
-      }
-    }
-
-    if (isMatch || (searchNameVal && !searchOrderVal)) {
-      // Name lookups match checks
-      let nameMatch = !searchNameVal;
-      if (searchNameVal) {
-        const rowName = col.name !== -1 && col.name < row.length ? String(row[col.name] || "").toLowerCase() : "";
-        const rowFullName = col.fullName !== -1 && col.fullName < row.length ? String(row[col.fullName] || "").toLowerCase() : "";
+    // 1. If searching by OrderNumber
+    if (searchOrderVal) {
+      // Direct Y match
+      if (rowYClean === searchOrderVal || rowYClean.includes(searchOrderVal) || searchOrderVal.includes(rowYClean)) {
+        isMatched = true;
+      } 
+      // Comment Q match (Alternative)
+      else if (rowQClean) {
+        // Clean characters for comments lookup
+        const cleanSearchOrder = searchOrderVal.replace(/[^a-z0-9]/g, "");
+        const cleanComment = rowQClean.replace(/[^a-z0-9]/g, "");
         
-        const cleanRowName = rowName.replace(/[^a-z0-9]/g, "");
-        const cleanRowFullName = rowFullName.replace(/[^a-z0-9]/g, "");
-        const cleanSearchName = searchNameVal.replace(/[^a-z0-9]/g, "");
-
-        nameMatch = rowName.includes(searchNameVal) || 
-                    rowFullName.includes(searchNameVal) || 
-                    searchNameVal.includes(rowName) ||
-                    searchNameVal.includes(rowFullName) ||
-                    (cleanRowName && cleanSearchName && (cleanRowName.includes(cleanSearchName) || cleanSearchName.includes(cleanRowName))) ||
-                    (cleanRowFullName && cleanSearchName && (cleanRowFullName.includes(cleanSearchName) || cleanSearchName.includes(cleanRowName)));
-      }
-
-      if (nameMatch && (orderNumber || name)) {
-        let amount = col.amount !== -1 && col.amount < row.length ? String(row[col.amount] || "").replace(/^-/, "") : "";
-        if (amount && !amount.startsWith("$")) {
-          // Format regular numbers
-          const rawNum = parseFloat(amount.replace(/[$,]/g, ""));
-          if (!isNaN(rawNum)) {
-            amount = "$" + rawNum.toFixed(2);
-          } else {
-            amount = "$" + amount;
-          }
+        if (rowQClean.includes(searchOrderVal) || (cleanSearchOrder && cleanComment.includes(cleanSearchOrder))) {
+          isMatched = true;
+          foundViaAlternative = true;
+          commentTextMatched = rowQ;
         }
-
-        matches.push({
-          name: col.name !== -1 && col.name < row.length ? String(row[col.name] || "") : (col.fullName !== -1 && col.fullName < row.length ? String(row[col.fullName] || "") : "N/A"),
-          orderNumber: col.order !== -1 && col.order < row.length ? String(row[col.order] || "") : "N/A",
-          refundType: col.refundType !== -1 && col.refundType < row.length ? String(row[col.refundType] || "") : "N/A",
-          amount: amount || "N/A",
-          status: col.status !== -1 && col.status < row.length ? String(row[col.status] || "Pending") : "Pending",
-          requestedDate: col.requestedDate !== -1 && col.requestedDate < row.length ? String(row[col.requestedDate] || "") : "N/A",
-          sentDate: col.sentDate !== -1 && col.sentDate < row.length ? String(row[col.sentDate] || "") : "N/A",
-          eta: col.eta !== -1 && col.eta < row.length ? String(row[col.eta] || "") : "N/A",
-          foundViaAlternative,
-          alternativeOrderNumber: foundViaAlternative ? commentTextMatched : ""
-        });
       }
+    }
+
+    // 2. If searching by Name
+    let nameMatch = false;
+    if (searchNameVal) {
+      if (rowWClean.includes(searchNameVal) || searchNameVal.includes(rowWClean)) {
+        nameMatch = true;
+      } else {
+        const cleanRowW = rowWClean.replace(/[^a-z0-9]/g, "");
+        const cleanSearchName = searchNameVal.replace(/[^a-z0-9]/g, "");
+        if (cleanRowW && cleanSearchName && (cleanRowW.includes(cleanSearchName) || cleanSearchName.includes(cleanRowW))) {
+          nameMatch = true;
+        }
+      }
+    }
+
+    // Determine overall row eligibility:
+    // - If both inputs are entered, satisfy both criteria
+    // - If only Order is entered, satisfy order match
+    // - If only Name is entered, satisfy name match
+    let finalRowMatch = false;
+    if (searchOrderVal && searchNameVal) {
+      finalRowMatch = isMatched && nameMatch;
+    } else if (searchOrderVal) {
+      finalRowMatch = isMatched;
+    } else if (searchNameVal) {
+      finalRowMatch = nameMatch;
+    }
+
+    if (finalRowMatch) {
+      // Cell formatings
+      let amount = col.amount < row.length ? String(row[col.amount] || "").replace(/^-/, "").trim() : "";
+      if (amount && !amount.startsWith("$")) {
+        const rawNum = parseFloat(amount.replace(/[$,]/g, ""));
+        if (!isNaN(rawNum)) {
+          amount = "$" + rawNum.toFixed(2);
+        } else {
+          amount = "$" + amount;
+        }
+      }
+
+      matches.push({
+        name: rowW || "N/A",
+        orderNumber: rowY || "N/A",
+        refundType: col.refundType < row.length ? String(row[col.refundType] || "").trim() : "N/A",
+        amount: amount || "N/A",
+        status: col.status < row.length ? String(row[col.status] || "Pending").trim() : "Pending",
+        requestedDate: col.requestedDate < row.length ? String(row[col.requestedDate] || "").trim() : "N/A",
+        sentDate: col.sentDate < row.length ? String(row[col.sentDate] || "").trim() : "N/A",
+        eta: col.eta < row.length ? String(row[col.eta] || "").trim() : "N/A",
+        foundViaAlternative,
+        alternativeOrderNumber: foundViaAlternative ? commentTextMatched : ""
+      });
     }
   }
 

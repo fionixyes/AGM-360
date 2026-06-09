@@ -11,6 +11,7 @@ import StatusChecker from "./components/StatusChecker";
 import PhoneFormatter from "./components/PhoneFormatter";
 import AdminDashboard from "./components/AdminDashboard";
 import RecentCalculationsDrawer from "./components/RecentCalculationsDrawer";
+import ScrollingAnnouncements from "./components/ScrollingAnnouncements";
 
 export default function App() {
   const [loadingApp, setLoadingApp] = useState(true);
@@ -66,6 +67,20 @@ export default function App() {
     }
     localStorage.setItem("darkMode", String(darkMode));
   }, [darkMode]);
+
+  // Handle Google Workspace Session Expiration Events (401 errors)
+  useEffect(() => {
+    const handleExpired = () => {
+      localStorage.removeItem("google_oauth_token");
+      setUser(null);
+      setToken(null);
+      triggerAlert("Workspace credentials expired. Please reconnect your Google Account.", "error");
+    };
+    window.addEventListener("google_session_expired", handleExpired);
+    return () => {
+      window.removeEventListener("google_session_expired", handleExpired);
+    };
+  }, []);
 
   // Handle Firebase Auth Session Restorations
   useEffect(() => {
@@ -224,6 +239,9 @@ export default function App() {
   // Active User session board interface Layout
   return (
     <div className="min-h-screen bg-slate-50 dark:bg-slate-950 flex flex-col font-sans transition-all">
+      {/* Scrolling Announcements Marquee Bar */}
+      <ScrollingAnnouncements />
+
       {/* Visual notification toasts alerts toast banner */}
       {alert && (
         <div className="fixed top-4 right-4 z-50 animate-fade-in shadow-2xl">

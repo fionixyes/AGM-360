@@ -420,31 +420,31 @@ export default function InboundSavesPanel({ token, onAlert }: InboundSavesPanelP
 
           {/* SCREENSHOT DRAWER PREVIEW */}
           {capturedBlobUrl && (
-            <div className="fixed inset-0 bg-black/60 backdrop-blur-xs flex items-center justify-center z-50 p-4">
-              <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 max-w-4xl w-full rounded-2xl overflow-hidden shadow-2xl flex flex-col">
+            <div className="fixed inset-0 bg-black/60 backdrop-blur-xs flex items-center justify-center z-50 p-4 animate-fadeIn">
+              <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 max-w-2xl w-full rounded-2xl overflow-hidden shadow-2xl flex flex-col max-h-[90vh] scale-95 md:scale-100 transition-all">
                 <div className="bg-slate-100 dark:bg-slate-950 p-4 border-b border-slate-200 dark:border-slate-800 flex justify-between items-center text-sm font-bold uppercase tracking-wide">
                   <span>📸 Screenshot Image Preview</span>
                   <button
                     onClick={() => setCapturedBlobUrl(null)}
-                    className="text-slate-500 hover:text-slate-800 dark:hover:text-white font-black text-lg"
+                    className="text-slate-500 hover:text-slate-800 dark:hover:text-white font-black text-lg cursor-pointer"
                   >
                     ✕
                   </button>
                 </div>
-                <div className="p-6 bg-slate-950 flex justify-auto items-center overflow-auto max-h-[60vh]">
-                  <img src={capturedBlobUrl} alt="Captured Roster table" className="rounded shadow max-w-full mx-auto" />
+                <div className="p-4 bg-slate-950 flex justify-center items-center overflow-auto max-h-[55vh]">
+                  <img src={capturedBlobUrl} alt="Captured Roster table" className="rounded shadow max-w-full max-h-full object-contain mx-auto" />
                 </div>
-                <div className="p-4 bg-slate-50 dark:bg-slate-950 border-t border-slate-200 dark:border-slate-800 flex justify-end gap-3">
+                <div className="p-4 bg-slate-50 dark:bg-slate-950 border-t border-slate-200 dark:border-slate-800 flex justify-end gap-3 text-xs">
                   <a
                     href={capturedBlobUrl}
                     download="AGM_Inbound_Saves.png"
-                    className="bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-xs py-2 px-5 rounded-lg text-center"
+                    className="bg-indigo-600 hover:bg-indigo-700 text-white font-bold py-2 px-5 rounded-lg text-center"
                   >
                     Save Image (Download PNG)
                   </a>
                   <button
                     onClick={() => setCapturedBlobUrl(null)}
-                    className="bg-gray-200 dark:bg-slate-800 text-gray-700 dark:text-gray-300 font-bold text-xs py-2 px-4 rounded-lg"
+                    className="bg-gray-250 dark:bg-slate-800 text-gray-700 dark:text-gray-300 font-bold py-2 px-4 rounded-lg cursor-pointer"
                   >
                     Close
                   </button>

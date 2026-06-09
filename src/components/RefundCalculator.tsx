@@ -440,39 +440,39 @@ export default function RefundCalculator({
 
       {/* Verification popup overlay */}
       {showVerifyModal && (
-        <div className="fixed inset-0 bg-black/60 backdrop-blur-xs flex items-center justify-center z-50 p-4">
-          <div className="bg-white dark:bg-slate-900 rounded-3xl max-w-lg w-full overflow-hidden shadow-2xl border border-gray-100 dark:border-slate-800">
-            <div className="bg-gradient-to-r from-blue-600 to-blue-850 p-6 text-white text-center">
-              <h3 className="text-xl font-black tracking-tight flex items-center justify-center gap-2">
+        <div className="fixed inset-0 bg-black/60 backdrop-blur-xs flex items-center justify-center z-50 p-4 animate-fadeIn">
+          <div className="bg-white dark:bg-slate-900 rounded-3xl max-w-md w-full overflow-hidden shadow-2xl border border-gray-100 dark:border-slate-800 flex flex-col max-h-[90vh] scale-95 md:scale-100 transition-all">
+            <div className="bg-gradient-to-r from-blue-600 to-blue-850 p-5 text-white text-center">
+              <h3 className="text-lg font-black tracking-tight flex items-center justify-center gap-2">
                 <i className="fas fa-clipboard-check" /> Verify Information
               </h3>
-              <p className="text-xs opacity-90 mt-1">Please confirm audit checks before dispatching representive logs.</p>
+              <p className="text-[11px] opacity-90 mt-0.5">Please confirm audit checks before dispatching representive logs.</p>
             </div>
-            <div className="p-6">
+            <div className="p-5 overflow-y-auto space-y-4">
               {grandTotal > 500 && (
-                <div className="bg-red-50 dark:bg-red-950/30 border-l-4 border-red-500 text-red-800 dark:text-red-400 p-4 rounded-r-xl mb-4 text-xs font-semibold flex gap-2">
-                  <i className="fas fa-exclamation-triangle text-base flex-shrink-0" />
+                <div className="bg-red-50 dark:bg-red-950/30 border-l-4 border-red-500 text-red-800 dark:text-red-400 p-3 rounded-r-xl text-[11px] font-semibold flex gap-2">
+                  <i className="fas fa-exclamation-triangle text-sm flex-shrink-0 mt-0.5" />
                   <div>
-                    <strong>High Refund Notification Enabled:</strong> Since amount is &gt; $500, supervisor authorization is flagged, auditing logs immediately.
+                    <strong>High Refund Alert:</strong> Since amount &gt; $500, supervisor authorization is flagged, auditing logs immediately.
                   </div>
                 </div>
               )}
 
-              <div className="space-y-2 border border-gray-200 dark:border-slate-850 p-4 rounded-xl bg-gray-50 dark:bg-slate-950 text-sm mb-4">
+              <div className="space-y-1.5 border border-gray-150 dark:border-slate-850 p-3 rounded-xl bg-gray-50/50 dark:bg-slate-950 text-xs">
                 <div className="flex justify-between">
-                  <span className="text-slate-500 font-semibold">Rep Profile Name:</span>
+                  <span className="text-slate-400 font-semibold">Rep Name:</span>
                   <strong className="text-slate-900 dark:text-slate-100">{repName}</strong>
                 </div>
                 <div className="flex justify-between">
-                  <span className="text-slate-500 font-semibold">Classification:</span>
+                  <span className="text-slate-400 font-semibold">Classification:</span>
                   <strong className="text-slate-900 dark:text-slate-100">{accountType} Log</strong>
                 </div>
                 <div className="flex justify-between">
-                  <span className="text-slate-500 font-semibold">Item Counted:</span>
-                  <strong className="text-slate-900 dark:text-slate-100">{rows.length} order row(s)</strong>
+                  <span className="text-slate-400 font-semibold">Row count:</span>
+                  <strong className="text-slate-900 dark:text-slate-100">{rows.length} row(s)</strong>
                 </div>
-                <div className="flex justify-between border-t pt-2 border-gray-200 dark:border-slate-800 font-bold">
-                  <span className="text-slate-500">Refund Amount Target:</span>
+                <div className="flex justify-between border-t pt-1.5 border-gray-150 dark:border-slate-800 font-bold text-sm">
+                  <span className="text-slate-500">Refund Target:</span>
                   <span className="text-blue-600 dark:text-blue-400">{formatMoney(grandTotal)}</span>
                 </div>
               </div>
@@ -480,20 +480,20 @@ export default function RefundCalculator({
               <textarea
                 readOnly
                 value={compileMessageText()}
-                className="w-full bg-slate-950 text-green-400 font-mono text-xs p-4 rounded-xl h-44 mb-6"
+                className="w-full bg-slate-950 text-green-400 font-mono text-[10px] p-3 rounded-xl h-28 focus:outline-none border border-slate-800"
               />
 
-              <div className="flex gap-3 justify-end">
+              <div className="flex gap-2 justify-end pt-2 border-t border-slate-100 dark:border-slate-800">
                 <button
                   onClick={() => setShowVerifyModal(false)}
-                  className="bg-gray-100 hover:bg-gray-200 dark:bg-slate-850 dark:hover:bg-slate-800 text-gray-700 dark:text-gray-300 font-bold px-5 py-2.5 rounded-xl text-sm"
+                  className="bg-gray-100 hover:bg-gray-200 dark:bg-slate-850 dark:hover:bg-slate-800 text-gray-700 dark:text-gray-300 font-bold px-4 py-2 rounded-xl text-xs cursor-pointer transition-all"
                 >
                   Cancel
                 </button>
                 <button
                   disabled={isSending}
                   onClick={executeSend}
-                  className="bg-green-600 hover:bg-green-700 text-white font-bold px-6 py-2.5 rounded-xl text-sm flex items-center gap-2 disabled:opacity-50"
+                  className="bg-green-600 hover:bg-green-700 text-white font-bold px-5 py-2 rounded-xl text-xs flex items-center gap-1.5 disabled:opacity-50 cursor-pointer transition-all"
                 >
                   {isSending ? (
                     <>
@@ -501,7 +501,7 @@ export default function RefundCalculator({
                     </>
                   ) : (
                     <>
-                      <i className="fas fa-check" /> Confirm and Send Logs
+                      <i className="fas fa-check" /> Confirm & Send
                     </>
                   )}
                 </button>
