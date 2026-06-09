@@ -181,7 +181,7 @@ export default function App() {
         <div className="text-center space-y-4">
           <div className="relative w-16 h-16 border-4 border-indigo-200 border-t-indigo-650 rounded-full animate-spin mx-auto" />
           <h2 className="text-sm uppercase tracking-widest font-black text-slate-500 dark:text-slate-400">
-            Initializing AGM 360 Workspace...
+            Initializing AGM 360 Suite...
           </h2>
           <p className="text-xs text-slate-400 italic">Authenticating system credentials secure handshake...</p>
         </div>
@@ -209,14 +209,14 @@ export default function App() {
           </div>
 
           <h1 className="text-3xl font-black font-display tracking-tight text-transparent bg-clip-text bg-gradient-to-r from-indigo-600 to-indigo-850">
-            AGM 360 Workspace
+            AGM 360 Suite
           </h1>
           <p className="text-xs text-slate-400 font-bold uppercase tracking-widest mt-2">
-            Google Suite Administration Hub
+            Account Management & Operations Hub
           </p>
 
           <p className="text-sm opacity-80 mt-4 leading-relaxed max-w-xs text-slate-500">
-            Securely calculate client refunds, audit extensions, create Gmail notification drafts, and log supervisor checks.
+            Easily Calculate Discounts, Extensions & Refunds, Check Refund Status
           </p>
 
           {/* Core Gateway SSO Sign on triggers */}
@@ -452,7 +452,7 @@ export default function App() {
 
       {/* FOOTER COGNITIVE ANCHORS PANEL BRANDING */}
       <footer className="bg-white dark:bg-slate-950 border-t border-slate-200 dark:border-slate-900 py-6 text-center text-[11px] text-slate-400 font-bold uppercase tracking-wider">
-        <span>AGM 360 Workspace Suite v4.1.0 • Designed for secure Operations integrations</span>
+        <span>AGM 360 v5.0 • Powered by AGM Internal OPS $ WFM Team</span>
       </footer>
     </div>
   );
