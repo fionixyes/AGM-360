@@ -551,25 +551,6 @@ export async function searchRefundStatus(orderNumber: string, name: string, toke
     sheetName = targetSheetName || "Sent Refund";
   }
 
-  console.log(`Querying Sheet Tab '${sheetName}' in spreadsheet: ${NEW_REFUND_SHEET_ID}`);
-
-  const values = await getSheetValues(NEW_REFUND_SHEET_ID, `${sheetName}!A1:AZ3000`, token);
-  if (!values || values.length < 1) {
-    return { ok: false, message: `No data available in '${sheetName}' tab database.` };
-  }
-
-  // Find headers from row 0, if row 0 doesn't have words, find headers from index 0 or 1
-  let headerRowIndex = 0;
-  for (let i = 0; i < Math.min(values.length, 5); i++) {
-    if (values[i] && values[i].some(v => String(v).trim().length > 0)) {
-      headerRowIndex = i;
-      break;
-    }
-  }
-
-  const header = (values[headerRowIndex] || []).map(h => String(h).trim().toLowerCase());
-  console.log("Calculated header columns mapped as:", header);
-
   // Purely Hardcoded Column Indexes based on exact sheet offsets to eliminate mapping drift:
   const col = {
     name: 22,        // Column W (0-based Index 22) - Client Profile
@@ -583,11 +564,212 @@ export async function searchRefundStatus(orderNumber: string, name: string, toke
     comment: 16      // Column Q (0-based Index 16) - Comments / Alternative Numbers
   };
 
-  const matches: any[] = [];
   const searchOrderVal = orderNumber ? orderNumber.replace(/\s+/g, "").toLowerCase() : "";
   const searchNameVal = name ? name.toLowerCase().replace(/\s+/g, " ").trim() : "";
 
-  // Set up diagnostics object for detailed UI inspection support
+  // Helper function to query a specific tab and return matches
+  async function queryTab(tab: string) {
+    console.log(`Querying Sheet Tab '${tab}' in spreadsheet: ${NEW_REFUND_SHEET_ID}`);
+    let values: any[] = [];
+    try {
+      values = await getSheetValues(NEW_REFUND_SHEET_ID, `${tab}!A1:AZ3000`, token);
+    } catch (e) {
+      console.warn(`Failed to retrieve values for fallback tab '${tab}'`, e);
+      return { matches: [], headerRowIndex: 0, header: [], valuesCount: 0, valuesRaw: [] };
+    }
+
+    if (!values || values.length < 1) {
+      return { matches: [], headerRowIndex: 0, header: [], valuesCount: 0, valuesRaw: [] };
+    }
+
+    let headerRowIndex = 0;
+    for (let i = 0; i < Math.min(values.length, 5); i++) {
+      if (values[i] && values[i].some(v => String(v).trim().length > 0)) {
+        headerRowIndex = i;
+        break;
+      }
+    }
+
+    const header = (values[headerRowIndex] || []).map(h => String(h).trim().toLowerCase());
+    const tabMatches: any[] = [];
+
+    for (let i = headerRowIndex + 1; i < values.length; i++) {
+      const row = values[i];
+      if (!row || row.length === 0) continue;
+
+      // Retrieve cell values safely
+      const rowW = String(row[col.name] || "").trim();
+      const rowY = String(row[col.order] || "").trim();
+      const rowQ = String(row[col.comment] || "").trim();
+
+      // Skip the actual header row or empty data row safely
+      const isHeaderOrTitle = 
+        ["order#", "order #", "order number", "order number #", "order id", "order_id", "orderid", "order"].includes(rowY.toLowerCase()) || 
+        ["name", "customer name", "client profile", "customer", "client"].includes(rowW.toLowerCase()) || 
+        (!rowW && !rowY && !rowQ);
+      if (isHeaderOrTitle) continue;
+
+      // Cleaned versions for matching
+      const rowYClean = rowY.replace(/\s+/g, "").toLowerCase();
+      const rowWClean = rowW.toLowerCase().replace(/\s+/g, " ");
+      const rowQClean = rowQ.toLowerCase();
+
+      let orderMatched = false;
+      let foundViaAlternative = false;
+      let commentTextMatched = "";
+      let displayOrderNumber = rowY;
+
+      // 1. If searching by OrderNumber
+      if (searchOrderVal) {
+        const cleanSearchOrder = searchOrderVal.replace(/[^a-z0-9]/g, "");
+        const cleanRowY = rowYClean.replace(/[^a-z0-9]/g, "");
+        
+        // Direct Y match with alphanumeric fallback
+        if (
+          rowYClean === searchOrderVal || 
+          rowYClean.includes(searchOrderVal) || 
+          searchOrderVal.includes(rowYClean) ||
+          (cleanSearchOrder && cleanRowY && (cleanRowY.includes(cleanSearchOrder) || cleanSearchOrder.includes(cleanRowY)))
+        ) {
+          orderMatched = true;
+        } 
+        // Comment Q match (Alternative Order Fallback Engine)
+        else if (rowQClean) {
+          // Find alternative order numbers cleanly: split by commas, spaces, semicolon, brackets, periods
+          const tokens = rowQ.split(/[^a-zA-Z0-9]+/).filter(Boolean);
+          for (const token of tokens) {
+            const cleanToken = token.replace(/[^a-zA-Z0-9]/g, "").toLowerCase();
+            const cleanSearch = searchOrderVal.replace(/[^a-zA-Z0-9]/g, "").toLowerCase();
+            
+            if (cleanToken && cleanSearch && (cleanToken === cleanSearch || cleanToken.includes(cleanSearch) || cleanSearch.includes(cleanToken))) {
+              orderMatched = true;
+              foundViaAlternative = true;
+              commentTextMatched = token;
+              displayOrderNumber = token; // Return record under that alternative identifier 
+              break;
+            }
+          }
+
+          // Broad substring match fallback if tokenization didn't hit but the clean sequence exists
+          if (!orderMatched) {
+            const cleanRowQ = rowQClean.replace(/[^a-z0-9]/g, "");
+            const cleanSearch = searchOrderVal.replace(/[^a-z0-9]/g, "");
+            if (cleanRowQ && cleanSearch && cleanRowQ.includes(cleanSearch)) {
+              orderMatched = true;
+              foundViaAlternative = true;
+              commentTextMatched = rowQ;
+              displayOrderNumber = searchOrderVal; // Return record under that alternative identifier
+            }
+          }
+        }
+      }
+
+      // 2. If searching by Name
+      let nameMatched = false;
+      if (searchNameVal) {
+        const cleanRowW = rowWClean.replace(/[^a-z0-9]/g, "");
+        const cleanSearchName = searchNameVal.replace(/[^a-z0-9]/g, "");
+        const searchWords = searchNameVal.split(/\s+/).filter(w => w.length > 1);
+
+        if (
+          rowWClean.includes(searchNameVal) || 
+          searchNameVal.includes(rowWClean) ||
+          (cleanRowW && cleanSearchName && (cleanRowW.includes(cleanSearchName) || cleanSearchName.includes(cleanRowW)))
+        ) {
+          nameMatched = true;
+        } else if (searchWords.length > 0 && searchWords.every(word => rowWClean.includes(word))) {
+          nameMatched = true;
+        }
+      }
+
+      // Determine overall row eligibility and tier:
+      let matchType: "perfect" | "order_only" | "name_only" | "none" = "none";
+
+      if (searchOrderVal && searchNameVal) {
+        if (orderMatched && nameMatched) {
+          matchType = "perfect";
+        } else if (orderMatched) {
+          matchType = "order_only";
+        } else if (nameMatched) {
+          matchType = "name_only";
+        }
+      } else if (searchOrderVal) {
+        if (orderMatched) {
+          matchType = "perfect";
+        }
+      } else if (searchNameVal) {
+        if (nameMatched) {
+          matchType = "perfect";
+        }
+      }
+
+      if (matchType !== "none") {
+        // Cell formatings
+        let amount = String(row[col.amount] || "").replace(/^-/, "").trim();
+        if (amount && !amount.startsWith("$")) {
+          const rawNum = parseFloat(amount.replace(/[$,]/g, ""));
+          if (!isNaN(rawNum)) {
+            amount = "$" + rawNum.toFixed(2);
+          } else {
+            amount = "$" + amount;
+          }
+        }
+
+        tabMatches.push({
+          name: rowW || "N/A",
+          orderNumber: displayOrderNumber || rowY || "N/A",
+          originalOrderNumber: rowY || "N/A",
+          refundType: String(row[col.refundType] || "").trim() || "N/A",
+          amount: amount || "N/A",
+          status: String(row[col.status] || "Pending").trim() || "Pending",
+          requestedDate: String(row[col.requestedDate] || "").trim() || "N/A",
+          sentDate: String(row[col.sentDate] || "").trim() || "N/A",
+          eta: String(row[col.eta] || "").trim() || "N/A",
+          foundViaAlternative,
+          alternativeOrderNumber: foundViaAlternative ? commentTextMatched : "",
+          matchType,
+          tabName: tab
+        });
+      }
+    }
+
+    return {
+      matches: tabMatches,
+      headerRowIndex,
+      header,
+      valuesCount: values.length,
+      valuesRaw: values
+    };
+  }
+
+  // Helper to resolve preferred matches in list
+  function filterBestMatches(matchesList: any[]) {
+    if (searchOrderVal && searchNameVal && matchesList.length > 0) {
+      const perfects = matchesList.filter(m => m.matchType === "perfect");
+      const orderOnlies = matchesList.filter(m => m.matchType === "order_only");
+      const nameOnlies = matchesList.filter(m => m.matchType === "name_only");
+
+      if (perfects.length > 0) return { list: perfects, msg: "" };
+      if (orderOnlies.length > 0) return { list: orderOnlies, msg: "No exact record matched BOTH your Order Number and Customer Name. However, we found these matching Order Number entries." };
+      if (nameOnlies.length > 0) return { list: nameOnlies, msg: "No exact record matched BOTH your Order Number and Customer Name. However, we found these close Customer Name entries." };
+    }
+    return { list: matchesList, msg: "" };
+  }
+
+  // 1. Run query on selected tab
+  const primaryResult = await queryTab(sheetName);
+  let finalMatches = primaryResult.matches;
+  let matchesTabName = sheetName;
+  let fallbackMessage = "";
+
+  const filteredPrimary = filterBestMatches(finalMatches);
+  finalMatches = filteredPrimary.list;
+  fallbackMessage = filteredPrimary.msg;
+
+  const header = primaryResult.header;
+  const headerRowIndex = primaryResult.headerRowIndex;
+
+  // Set up diagnostics object based on the primary tab
   const rawDiagnostics = {
     sheetName,
     discoveredTabs: titles,
@@ -603,170 +785,29 @@ export async function searchRefundStatus(orderNumber: string, name: string, toke
       sentDate: { label: "Sent Date (Col AE)", colIndex: col.sentDate, headerValue: col.sentDate < header.length ? header[col.sentDate] : "N/A" },
       eta: { label: "ETA Date (Col AH)", colIndex: col.eta, headerValue: col.eta < header.length ? header[col.eta] : "N/A" }
     },
-    rowCount: values.length,
-    firstRows: values.slice(0, 5).map((r, rIdx) => ({
+    rowCount: primaryResult.valuesCount,
+    firstRows: primaryResult.valuesRaw.slice(0, 5).map((r, rIdx) => ({
       rowIndex: rIdx + 1,
       columnsCount: r.length,
       slice: r.slice(15, 35)
     }))
   };
 
-  for (let i = headerRowIndex + 1; i < values.length; i++) {
-    const row = values[i];
-    if (!row || row.length === 0) continue;
-
-    // Retrieve cell values safely
-    const rowW = String(row[col.name] || "").trim();
-    const rowY = String(row[col.order] || "").trim();
-    const rowQ = String(row[col.comment] || "").trim();
-
-    // Skip the actual header row or empty data row safely
-    const isHeaderOrTitle = 
-      ["order#", "order #", "order number", "order number #", "order id", "order_id", "orderid", "order"].includes(rowY.toLowerCase()) || 
-      ["name", "customer name", "client profile", "customer", "client"].includes(rowW.toLowerCase()) || 
-      (!rowW && !rowY && !rowQ);
-    if (isHeaderOrTitle) continue;
-
-    // Cleaned versions for matching
-    const rowYClean = rowY.replace(/\s+/g, "").toLowerCase();
-    const rowWClean = rowW.toLowerCase().replace(/\s+/g, " ");
-    const rowQClean = rowQ.toLowerCase();
-
-    let orderMatched = false;
-    let foundViaAlternative = false;
-    let commentTextMatched = "";
-    let displayOrderNumber = rowY;
-
-    // 1. If searching by OrderNumber
-    if (searchOrderVal) {
-      const cleanSearchOrder = searchOrderVal.replace(/[^a-z0-9]/g, "");
-      const cleanRowY = rowYClean.replace(/[^a-z0-9]/g, "");
-      
-      // Direct Y match with alphanumeric fallback
-      if (
-        rowYClean === searchOrderVal || 
-        rowYClean.includes(searchOrderVal) || 
-        searchOrderVal.includes(rowYClean) ||
-        (cleanSearchOrder && cleanRowY && (cleanRowY.includes(cleanSearchOrder) || cleanSearchOrder.includes(cleanRowY)))
-      ) {
-        orderMatched = true;
-      } 
-      // Comment Q match (Alternative Order Fallback Engine)
-      else if (rowQClean) {
-        // Find alternative order numbers cleanly: split by commas, spaces, semicolon, brackets, periods
-        const tokens = rowQ.split(/[\s,;:()\[\]"']+/).filter(Boolean);
-        for (const token of tokens) {
-          const cleanToken = token.replace(/[^a-zA-Z0-9]/g, "").toLowerCase();
-          const cleanSearch = searchOrderVal.replace(/[^a-zA-Z0-9]/g, "").toLowerCase();
-          
-          if (cleanToken && cleanSearch && (cleanToken === cleanSearch || cleanToken.includes(cleanSearch) || cleanSearch.includes(cleanToken))) {
-            orderMatched = true;
-            foundViaAlternative = true;
-            commentTextMatched = token;
-            displayOrderNumber = token; // Return record under that alternative identifier 
-            break;
-          }
-        }
-
-        // Broad substring match fallback if tokenization didn't hit but the clean sequence exists
-        if (!orderMatched) {
-          const cleanRowQ = rowQClean.replace(/[^a-z0-9]/g, "");
-          const cleanSearch = searchOrderVal.replace(/[^a-z0-9]/g, "");
-          if (cleanRowQ && cleanSearch && cleanRowQ.includes(cleanSearch)) {
-            orderMatched = true;
-            foundViaAlternative = true;
-            commentTextMatched = rowQ;
-            displayOrderNumber = searchOrderVal; // Return record under that alternative identifier
-          }
+  // 2. If no matches were located on the primary tab, scan ALL other tabs inside the Spreadsheet
+  if (finalMatches.length === 0 && titles.length > 1) {
+    console.log(`No results in '${sheetName}' tab database, conducting automatic search across all spreadsheet tabs:`, titles);
+    for (const title of titles) {
+      if (title === sheetName) continue;
+      const otherResult = await queryTab(title);
+      if (otherResult.matches.length > 0) {
+        const filteredOther = filterBestMatches(otherResult.matches);
+        if (filteredOther.list.length > 0) {
+          finalMatches = filteredOther.list;
+          matchesTabName = title;
+          fallbackMessage = `No match records exist in the selected '${sheetName}' tab, but we located the records in the '${title}' tab! ${filteredOther.msg}`;
+          break;
         }
       }
-    }
-
-    // 2. If searching by Name
-    let nameMatched = false;
-    if (searchNameVal) {
-      const cleanRowW = rowWClean.replace(/[^a-z0-9]/g, "");
-      const cleanSearchName = searchNameVal.replace(/[^a-z0-9]/g, "");
-      const searchWords = searchNameVal.split(/\s+/).filter(w => w.length > 1);
-
-      if (
-        rowWClean.includes(searchNameVal) || 
-        searchNameVal.includes(rowWClean) ||
-        (cleanRowW && cleanSearchName && (cleanRowW.includes(cleanSearchName) || cleanSearchName.includes(cleanRowW)))
-      ) {
-        nameMatched = true;
-      } else if (searchWords.length > 0 && searchWords.every(word => rowWClean.includes(word))) {
-        nameMatched = true;
-      }
-    }
-
-    // Determine overall row eligibility and tier:
-    let matchType: "perfect" | "order_only" | "name_only" | "none" = "none";
-
-    if (searchOrderVal && searchNameVal) {
-      if (orderMatched && nameMatched) {
-        matchType = "perfect";
-      } else if (orderMatched) {
-        matchType = "order_only";
-      } else if (nameMatched) {
-        matchType = "name_only";
-      }
-    } else if (searchOrderVal) {
-      if (orderMatched) {
-        matchType = "perfect";
-      }
-    } else if (searchNameVal) {
-      if (nameMatched) {
-        matchType = "perfect";
-      }
-    }
-
-    if (matchType !== "none") {
-      // Cell formatings
-      let amount = String(row[col.amount] || "").replace(/^-/, "").trim();
-      if (amount && !amount.startsWith("$")) {
-        const rawNum = parseFloat(amount.replace(/[$,]/g, ""));
-        if (!isNaN(rawNum)) {
-          amount = "$" + rawNum.toFixed(2);
-        } else {
-          amount = "$" + amount;
-        }
-      }
-
-      matches.push({
-        name: rowW || "N/A",
-        orderNumber: displayOrderNumber || rowY || "N/A",
-        originalOrderNumber: rowY || "N/A",
-        refundType: String(row[col.refundType] || "").trim() || "N/A",
-        amount: amount || "N/A",
-        status: String(row[col.status] || "Pending").trim() || "Pending",
-        requestedDate: String(row[col.requestedDate] || "").trim() || "N/A",
-        sentDate: String(row[col.sentDate] || "").trim() || "N/A",
-        eta: String(row[col.eta] || "").trim() || "N/A",
-        foundViaAlternative,
-        alternativeOrderNumber: foundViaAlternative ? commentTextMatched : "",
-        matchType
-      });
-    }
-  }
-
-  // Post-process matches to prioritize perfect (combined) hits:
-  let finalMatches = matches;
-  let fallbackMessage = "";
-
-  if (searchOrderVal && searchNameVal) {
-    const perfects = matches.filter(m => m.matchType === "perfect");
-    const orderOnlies = matches.filter(m => m.matchType === "order_only");
-    const nameOnlies = matches.filter(m => m.matchType === "name_only");
-
-    if (perfects.length > 0) {
-      finalMatches = perfects;
-    } else if (orderOnlies.length > 0) {
-      finalMatches = orderOnlies;
-      fallbackMessage = "No exact record matched BOTH your Order Number and Customer Name. However, we found these matching Order Number entries.";
-    } else if (nameOnlies.length > 0) {
-      finalMatches = nameOnlies;
-      fallbackMessage = "No exact record matched BOTH your Order Number and Customer Name. However, we found these close Customer Name entries.";
     }
   }
 

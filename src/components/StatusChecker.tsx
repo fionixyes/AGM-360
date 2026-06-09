@@ -223,11 +223,12 @@ export default function StatusChecker({ token, onAlert }: StatusCheckerProps) {
                 <span>Matching Records Overview</span>
                 <span>{results.length} item(s) found</span>
               </div>
-              <div className="overflow-x-auto border-2 border-slate-200 dark:border-slate-800 rounded-xl">
+               <div className="overflow-x-auto border-2 border-slate-200 dark:border-slate-800 rounded-xl">
                 <table className="w-full text-xs text-left border-collapse">
                   <thead>
                     <tr className="bg-slate-100 dark:bg-slate-950 font-bold text-slate-700 dark:text-slate-300 border-b border-slate-200 dark:border-slate-850">
                       <th className="p-3">Client Profile</th>
+                      <th className="p-3">Spreadsheet Tab</th>
                       <th className="p-3">Order Number</th>
                       <th className="p-3">Refund Class</th>
                       <th className="p-3">Amount Refunded</th>
@@ -247,6 +248,11 @@ export default function StatusChecker({ token, onAlert }: StatusCheckerProps) {
                               <i className="fas fa-link" /> ALT ID MATCH
                             </span>
                           )}
+                        </td>
+                        <td className="p-3">
+                          <span className="bg-blue-50/80 dark:bg-blue-950/40 border border-blue-200 dark:border-blue-900/60 px-2 py-1 rounded-lg text-blue-700 dark:text-blue-300 font-semibold inline-flex items-center gap-1 whitespace-nowrap">
+                            <i className="far fa-folder-open text-[10px]" /> {r.tabName || "N/A"}
+                          </span>
                         </td>
                         <td className="p-3 font-mono">
                           {r.orderNumber}
