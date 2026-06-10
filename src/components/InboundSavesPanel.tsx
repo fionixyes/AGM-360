@@ -220,6 +220,58 @@ export default function InboundSavesPanel({ token, onAlert }: InboundSavesPanelP
         scale: 2,
         useCORS: true,
         backgroundColor: isDark ? "#0f172a" : "#f8fafc",
+        onclone: (clonedDoc) => {
+          const win = clonedDoc.defaultView;
+          if (win) {
+            const originalGetComputedStyle = win.getComputedStyle;
+            const tempCanvas = clonedDoc.createElement("canvas");
+            tempCanvas.width = 1;
+            tempCanvas.height = 1;
+            const tempCtx = tempCanvas.getContext("2d");
+
+            const resolveOklch = (val: string): string => {
+              if (!val || typeof val !== "string" || !val.includes("oklch")) return val;
+              if (tempCtx) {
+                return val.replace(/oklch\([^)]+\)/g, (match) => {
+                  try {
+                    tempCtx.fillStyle = "rgba(0,0,0,0)";
+                    tempCtx.fillStyle = match;
+                    const resolved = tempCtx.fillStyle;
+                    if (resolved === "rgba(0, 0, 0, 0)" && !match.includes("0 / 0") && !match.includes("0/0") && !match.includes("transparent")) {
+                      return match;
+                    }
+                    return resolved;
+                  } catch (e) {
+                    return match;
+                  }
+                });
+              }
+              return val;
+            };
+
+            win.getComputedStyle = function (el, pseudoElt) {
+              const style = originalGetComputedStyle(el, pseudoElt);
+              return new Proxy(style, {
+                get(target, prop, receiver) {
+                  const val = Reflect.get(target, prop, receiver);
+                  if (typeof val === "function") {
+                    return function (...args: any[]) {
+                      const result = val.apply(target, args);
+                      if (typeof result === "string" && result.includes("oklch")) {
+                        return resolveOklch(result);
+                      }
+                      return result;
+                    };
+                  }
+                  if (typeof val === "string" && val.includes("oklch")) {
+                    return resolveOklch(val);
+                  }
+                  return val;
+                }
+              });
+            };
+          }
+        },
       });
 
       const url = canvas.toDataURL("image/png");
