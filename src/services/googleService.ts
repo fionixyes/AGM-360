@@ -493,6 +493,7 @@ export async function repLogin(repName: string, repEmail: string, password: stri
 
 export async function getSupervisors(token: string): Promise<{ name: string; email: string; signature?: string }[]> {
   const hardcoded: { name: string; email: string; signature?: string }[] = [
+    { name: "Carlos Garcia", email: "carlos@agmarketingflorida.com" },
     { name: "Gabriela Sequeira", email: "gabriela.sequeira@agmarketingflorida.com" },
     { name: "Jennifer Norris", email: "jen@agmarketingflorida.com" },
     { name: "Luis Centeno", email: "lcenteno@agmarketingflorida.com" },
