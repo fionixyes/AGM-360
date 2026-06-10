@@ -63,6 +63,20 @@ export default function InboundSavesPanel({ token, onAlert }: InboundSavesPanelP
   const [capturedBlobUrl, setCapturedBlobUrl] = useState<string | null>(null);
   const [editorKey, setEditorKey] = useState(0);
 
+  // Keep track of the generation date/time to show in the screenshot header
+  const [generatedAtStr, setGeneratedAtStr] = useState<string>(() => {
+    const now = new Date();
+    return now.toLocaleString("en-US", {
+      month: "2-digit",
+      day: "2-digit",
+      year: "numeric",
+      hour: "2-digit",
+      minute: "2-digit",
+      second: "2-digit",
+      hour12: true
+    });
+  });
+
   // States to preserve rich text editor state and avoid React's virtual DOM overwriting it on parent polls
   const [editorSavedHtml, setEditorSavedHtml] = useState<string | null>(null);
   const editorRef = React.useRef<HTMLDivElement>(null);
@@ -74,6 +88,19 @@ export default function InboundSavesPanel({ token, onAlert }: InboundSavesPanelP
       const metrics = calculateInboundSaves(rawData.sales, rawData.cs, rawData.teams);
       setSavesResult(metrics);
       setEditorSavedHtml(null); // Clear saved edits to start fresh on new report compilation
+      
+      const now = new Date();
+      const formattedDate = now.toLocaleString("en-US", {
+        month: "2-digit",
+        day: "2-digit",
+        year: "numeric",
+        hour: "2-digit",
+        minute: "2-digit",
+        second: "2-digit",
+        hour12: true
+      });
+      setGeneratedAtStr(formattedDate);
+
       setEditorKey(prev => prev + 1);
       onAlert("Inbound Saves report generated and computed successfully!", "success");
     } catch (err: any) {
@@ -205,6 +232,26 @@ export default function InboundSavesPanel({ token, onAlert }: InboundSavesPanelP
       editor.innerHTML = initial;
       setEditorSavedHtml(initial);
       onAlert("Editor reset to original text format successfully.", "success");
+    }
+  };
+
+  const handleCopyClipboardImage = async () => {
+    if (!capturedBlobUrl) {
+      onAlert("No captured screenshot to copy.", "info");
+      return;
+    }
+    try {
+      const response = await fetch(capturedBlobUrl);
+      const blob = await response.blob();
+      await navigator.clipboard.write([
+        new ClipboardItem({
+          [blob.type]: blob
+        })
+      ]);
+      onAlert("Screenshot copied to clipboard successfully!", "success");
+    } catch (err: any) {
+      console.error("Clipboard image copy failed:", err);
+      onAlert("Failed to copy image to clipboard: " + err.message, "error");
     }
   };
 
@@ -555,13 +602,25 @@ export default function InboundSavesPanel({ token, onAlert }: InboundSavesPanelP
         <>
           {/* TAB 1: OVERVIEW */}
           {activeTab === "v1" && (
-            <div className="space-y-6 bg-slate-50 dark:bg-slate-900 p-6 rounded-3xl border border-slate-200 dark:border-slate-800" id="isv1-table">
-              <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-4 bg-slate-100 dark:bg-slate-950 p-4 rounded-2xl border border-slate-200 dark:border-slate-800">
+            <div className="space-y-6 bg-white dark:bg-slate-900 p-8 rounded-3xl border border-slate-200 dark:border-slate-850 shadow-sm" id="isv1-table">
+              {/* Header Centered Layout EXACTLY like the attached image */}
+              <div className="text-center pt-2">
+                <h1 className="text-2xl md:text-3xl font-bold text-slate-800 dark:text-slate-100 tracking-tight">
+                  Inbound Saves – Overview
+                </h1>
+                <p className="text-xs text-slate-500 dark:text-slate-400 mt-1 font-semibold">
+                  Generated: {generatedAtStr || new Date().toLocaleString()}
+                </p>
+              </div>
+
+              <div className="border-t border-slate-150 dark:border-slate-800 my-4" />
+
+              <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-4">
                 <div>
-                  <h3 className="font-bold text-slate-700 dark:text-slate-300 text-sm">Saves Overview Metrics</h3>
-                  <span className="text-[10px] text-slate-400">Values calculated against active CALL_STATUS_RAW totals</span>
+                  <h3 className="text-lg font-bold text-slate-800 dark:text-slate-100">Overview</h3>
+                  <p className="text-[11px] text-slate-400 font-bold">Per agent + team totals</p>
                 </div>
-                <div className="flex items-center gap-2">
+                <div className="flex items-center gap-2" data-html2canvas-ignore="true">
                   <span className="text-xs font-bold text-slate-500 uppercase">Team Filter:</span>
                   <select
                     value={savesFilter}
@@ -577,22 +636,22 @@ export default function InboundSavesPanel({ token, onAlert }: InboundSavesPanelP
                 </div>
               </div>
 
-              <div className="overflow-x-auto border-2 border-slate-200 dark:border-slate-850 rounded-2xl bg-white dark:bg-slate-900">
+              <div className="overflow-x-auto border-2 border-slate-200 dark:border-slate-800 rounded-2xl bg-white dark:bg-slate-900">
                 <table className="w-full text-xs border-collapse text-left">
                   <thead>
-                    <tr className="bg-slate-150 dark:bg-slate-950/70 border-b border-slate-200 dark:border-slate-800 font-bold text-slate-700 dark:text-slate-300 uppercase tracking-widest text-[10px]">
-                      <th className="p-3">Agent Profile Name</th>
-                      <th className="p-3 text-center">Total calls</th>
-                      <th className="p-3 text-center">PAC Saves</th>
-                      <th className="p-3 text-center">CC Saves</th>
-                      <th className="p-3 text-center">Upsell</th>
+                    <tr className="bg-[#005eb8] text-white border-b border-slate-300 dark:border-slate-700 font-extrabold uppercase text-[10px] tracking-wide">
+                      <th className="p-3 text-left">NAME</th>
+                      <th className="p-3 text-center">TOTAL CALLS</th>
+                      <th className="p-3 text-center">PAC</th>
+                      <th className="p-3 text-center">CC</th>
+                      <th className="p-3 text-center">UPSELL</th>
                       <th className="p-3 text-center">TR2</th>
-                      <th className="p-3 text-center">Saves</th>
+                      <th className="p-3 text-center">TOTAL</th>
                       <th className="p-3 text-center">PAC %</th>
                       <th className="p-3 text-center">CC %</th>
-                      <th className="p-3 text-center">Upsell %</th>
+                      <th className="p-3 text-center">UPSELL %</th>
                       <th className="p-3 text-center">TR2 %</th>
-                      <th className="p-3 text-center text-blue-600 dark:text-blue-400">Total Saves %</th>
+                      <th className="p-3 text-center">TOTAL %</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100 dark:divide-slate-850">
@@ -624,38 +683,41 @@ export default function InboundSavesPanel({ token, onAlert }: InboundSavesPanelP
                       })}
 
                     {/* Floor Totals Row */}
-                    <tr className="bg-emerald-600 text-white font-extrabold border-t-2 border-slate-350 dark:border-slate-700">
-                      <td className="p-3">{savesResult.view1.floor.label}</td>
+                    <tr className="bg-[#ccfbf1] dark:bg-teal-950 font-extrabold border-t-2 border-slate-350 dark:border-slate-700 text-slate-900 dark:text-slate-100">
+                      <td className="p-3 uppercase tracking-wider">{savesResult.view1.floor.label}</td>
                       <td className="p-3 text-center font-mono">{savesResult.view1.floor.totalCalls}</td>
                       <td className="p-3 text-center font-mono">{savesResult.view1.floor.pac}</td>
                       <td className="p-3 text-center font-mono">{savesResult.view1.floor.cc}</td>
                       <td className="p-3 text-center font-mono">{savesResult.view1.floor.upsell}</td>
                       <td className="p-3 text-center font-mono">{savesResult.view1.floor.tr2}</td>
-                      <td className="p-3 text-center font-mono">{savesResult.view1.floor.total}</td>
+                      <td className="p-3 text-center font-mono font-extrabold">{savesResult.view1.floor.total}</td>
                       <td className="p-3 text-center font-mono">{savesResult.view1.floor.pacPct}%</td>
                       <td className="p-3 text-center font-mono">{savesResult.view1.floor.ccPct}%</td>
                       <td className="p-3 text-center font-mono">{savesResult.view1.floor.upsellPct}%</td>
                       <td className="p-3 text-center font-mono">{savesResult.view1.floor.tr2Pct}%</td>
-                      <td className="p-3 text-center font-mono">{savesResult.view1.floor.totalPct}%</td>
+                      <td className="p-3 text-center font-mono font-extrabold">{savesResult.view1.floor.totalPct}%</td>
                     </tr>
 
-                    {/* Team Summaries Rows */}
+                    {/* Team Summaries Rows - Styled with soft, clean pastel backgrounds matching the mockup */}
                     {savesResult.view1.teamSummary
                       .filter(r => savesFilter === "ALL" || r.teamKey === savesFilter)
                       .map((r, i) => {
-                        const m = TEAM_COLORS_MAP[r.teamKey] || {
-                          lightBg: "bg-slate-100",
-                          darkBg: "dark:bg-slate-950",
-                          textLight: "text-indigo-600",
-                          textDark: "dark:text-indigo-400",
-                          borderLight: "border-slate-200",
-                          borderDark: "dark:border-slate-800",
-                          hexColor: "#4f46e5",
-                          textColor: "text-white"
-                        };
+                        let rowBgHex = "#f1f5f9"; // fallback slate-100
+                        const textClass = "text-slate-900 dark:text-slate-100";
+                        
+                        if (r.teamKey === "InternalCSSV") { // Sharks - Luis
+                          rowBgHex = "#dbeafe"; // soft blue
+                        } else if (r.teamKey === "InternalCS") { // Savengers - Sergio
+                          rowBgHex = "#fee2e2"; // soft pink/red
+                        } else if (r.teamKey === "InternalCSGR") { // Elite - Sam
+                          rowBgHex = "#fef3c7"; // soft amber/yellow
+                        } else if (r.teamKey === "InternalCSFA") { // AGM Stars - Gabriela
+                          rowBgHex = "#f3e8ff"; // soft purple
+                        }
+
                         return (
-                          <tr key={i} style={{ backgroundColor: m.hexColor }} className={`${m.textColor} font-bold border-t border-slate-300 dark:border-slate-800/80 transition-colors`}>
-                            <td className="p-3 italic">{r.label}</td>
+                          <tr key={i} style={{ backgroundColor: rowBgHex }} className={`${textClass} font-bold border-t border-slate-300 dark:border-slate-800 transition-colors`}>
+                            <td className="p-3 font-semibold">{r.label}</td>
                             <td className="p-3 text-center font-mono">{r.totalCalls}</td>
                             <td className="p-3 text-center font-mono">{r.pac}</td>
                             <td className="p-3 text-center font-mono">{r.cc}</td>
@@ -673,6 +735,11 @@ export default function InboundSavesPanel({ token, onAlert }: InboundSavesPanelP
                   </tbody>
                 </table>
               </div>
+
+              {/* Footnote styled like the mockup */}
+              <p className="text-[10px] text-slate-500 italic font-semibold mt-1">
+                Percentages calculated vs each agent's Total calls (CALL_STATUS_RAW).
+              </p>
             </div>
           )}
 
@@ -919,10 +986,16 @@ export default function InboundSavesPanel({ token, onAlert }: InboundSavesPanelP
                   <img src={capturedBlobUrl} alt="Captured Roster table" className="rounded shadow max-w-full max-h-full object-contain mx-auto" />
                 </div>
                 <div className="p-4 bg-slate-50 dark:bg-slate-950 border-t border-slate-200 dark:border-slate-800 flex justify-end gap-3 text-xs">
+                  <button
+                    onClick={handleCopyClipboardImage}
+                    className="bg-sky-600 hover:bg-sky-700 text-white font-bold py-2 px-5 rounded-lg text-center flex items-center gap-1.5 cursor-pointer shadow-sm transition-colors"
+                  >
+                    <i className="fas fa-copy" /> Copy to Clipboard
+                  </button>
                   <a
                     href={capturedBlobUrl}
                     download="AGM_Inbound_Saves.png"
-                    className="bg-indigo-600 hover:bg-indigo-700 text-white font-bold py-2 px-5 rounded-lg text-center"
+                    className="bg-indigo-600 hover:bg-indigo-700 text-white font-bold py-2 px-5 rounded-lg text-center flex items-center justify-center gap-1"
                   >
                     Save Image (Download PNG)
                   </a>
