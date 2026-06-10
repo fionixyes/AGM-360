@@ -145,125 +145,139 @@ export default function ApprovalEmailForm({ token, senderEmail, onAlert }: Appro
       ? `<br><img src="cid:signature" style="max-width:200px;max-height:80px;display:block;" alt="Signature">`
       : "";
 
+    const formatLeadIdUrls = (urlStr: string) => {
+      if (!urlStr) return "N/A";
+      const urls = urlStr.split(/[\s,]+/).filter(u => u.trim().startsWith("http"));
+      if (urls.length === 0) {
+        return `<a href="${urlStr}" style="color:#1d4ed8; text-decoration:none; word-break:break-all; font-family:'Inter', Arial, sans-serif; font-size:13px;">${urlStr}</a>`;
+      }
+      return urls.map(u => `<div style="margin-bottom: 6px;"><a href="${u}" style="color:#1d4ed8; text-decoration:none; word-break:break-all; font-family:'Inter', Arial, sans-serif; font-size:13px;">${u}</a></div>`).join("");
+    };
+
     if (activeSubTab === "approval") {
       return `
-        <div style="font-family:Arial,sans-serif;max-width:800px;margin:0 auto;color:#334155;">
-          <h2 style="color:#0066cc;border-bottom:2px solid #0066cc;padding-bottom:10px;margin-bottom:20px;">REFUND APPROVAL REQUEST</h2>
-          <div style="margin:20px 0;padding:15px;background:#f8fafc;border-radius:8px;border-left:4px solid #0066cc;">
-            <h3 style="margin:0 0 15px;color:#1e293b;">1. CUSTOMER PROFILE</h3>
-            <table style="width:100\%;border-collapse:collapse;">
-              <tr><td style="padding:8px 0;color:#64748b;width:150px;">Customer Name:</td><td style="padding:8px 0;font-weight:600;">${customerName || "N/A"}</td></tr>
-              <tr><td style="padding:8px 0;color:#64748b;">Order Number(s):</td><td style="padding:8px 0;font-weight:600;">${orderNumbers || "N/A"}</td></tr>
-              ${leadIdUrl ? `<tr><td style="padding:8px 0;color:#64748b;">Lead ID URL:</td><td style="padding:8px 0;"><a href="${leadIdUrl}">${leadIdUrl}</a></td></tr>` : ""}
+        <div style="font-family:'Inter', Arial, sans-serif; max-width:800px; margin:0 auto; color:#0f172a; padding:10px;">
+          <h2 style="color:#1d4ed8; font-size:20px; font-weight:800; letter-spacing:0.5px; border-bottom:2px solid #1d4ed8; padding-bottom:12px; margin:0 0 25px 0; text-transform:uppercase;">REFUND APPROVAL REQUEST</h2>
+          
+          <div style="margin:20px 0; padding:20px; background-color:#f8fafc; border-radius:8px; border:1px solid #e2e8f0; border-left:4px solid #1d4ed8;">
+            <h3 style="margin:0 0 15px 0; color:#0f172a; font-size:14px; font-weight:800; text-transform:uppercase; letter-spacing:0.5px;">1. CUSTOMER PROFILE</h3>
+            <table style="width:100%; border-collapse:collapse; font-size:14px;">
+              <tr><td style="padding:8px 0; color:#475569; width:150px; font-weight:500; vertical-align:top;">Customer Name:</td><td style="padding:8px 0; font-weight:700; color:#0f172a; text-transform:uppercase;">${customerName || "N/A"}</td></tr>
+              <tr><td style="padding:8px 0; color:#475569; width:150px; font-weight:500; vertical-align:top;">Order Number(s):</td><td style="padding:8px 0; font-weight:700; color:#0f172a; text-transform:uppercase;">${orderNumbers || "N/A"}</td></tr>
+              ${leadIdUrl ? `<tr><td style="padding:8px 0; color:#475569; width:150px; font-weight:500; vertical-align:top;">Lead ID URL:</td><td style="padding:8px 0; vertical-align:top;">${formatLeadIdUrls(leadIdUrl)}</td></tr>` : ""}
             </table>
           </div>
-          <div style="margin:20px 0;padding:15px;background:#fff8e6;border-radius:8px;border-left:4px solid #ffa500;">
-            <h3 style="margin:0 0 15px;color:#1e293b;">2. REFUND CASE OVERVIEW</h3>
-            <p style="margin:0;line-height:1.6;white-space:pre-wrap;">${caseOverview || "No overview details provided."}</p>
+          
+          <div style="margin:20px 0; padding:20px; background-color:#fffdf5; border-radius:8px; border:1px solid #fef3c7; border-left:4px solid #f97316;">
+            <h3 style="margin:0 0 12px 0; color:#0f172a; font-size:14px; font-weight:800; text-transform:uppercase; letter-spacing:0.5px;">2. REFUND CASE OVERVIEW</h3>
+            <p style="margin:0; font-size:14px; color:#334155; line-height:1.6; white-space:pre-wrap;">${caseOverview || "No overview details provided."}</p>
           </div>
-          <div style="margin:20px 0;padding:15px;background:#ecfdf5;border-radius:8px;border-left:4px solid #10b981;">
-            <h3 style="margin:0 0 15px;color:#1e293b;">3. CALL HANDLING SUMMARY</h3>
-            <p style="margin:0;line-height:1.6;white-space:pre-wrap;">${callSummary || "No call summary details provided."}</p>
+          
+          <div style="margin:20px 0; padding:20px; background-color:#f0fdf4; border-radius:8px; border:1px solid #d1fae5; border-left:4px solid #10b981;">
+            <h3 style="margin:0 0 12px 0; color:#0f172a; font-size:14px; font-weight:800; text-transform:uppercase; letter-spacing:0.5px;">3. CALL HANDLING SUMMARY</h3>
+            <p style="margin:0; font-size:14px; color:#334155; line-height:1.6; white-space:pre-wrap;">${callSummary || "No call summary details provided."}</p>
           </div>
-          <div style="margin:20px 0;padding:15px;background:#fef2f2;border-radius:8px;border-left:4px solid #dc2626;">
-            <h3 style="margin:0 0 15px;color:#1e293b;">4. AUTHORIZATION</h3>
-            <table style="width:100\%;border-collapse:collapse;">
-              <tr><td style="padding:8px 0;color:#64748b;width:180px;">Approval Date:</td><td style="padding:8px 0;font-weight:600;">${approvalDate || "N/A"}</td></tr>
-              <tr><td style="padding:8px 0;color:#64748b;">Refund Amount:</td><td style="padding:8px 0;font-weight:600;color:#dc2626;">${refundAmount || "$0.00"}</td></tr>
-              <tr><td style="padding:8px 0;color:#64748b;">Prepared By:</td><td style="padding:8px 0;font-weight:600;">${tlName}</td></tr>
-              <tr><td style="padding:8px 0;color:#64748b;">CS Manager Review:</td><td style="padding:8px 0;font-weight:600;">${managerReview || "Pending"}</td></tr>
+          
+          <div style="margin:20px 0; padding:20px; background-color:#fef2f2; border-radius:8px; border:1px solid #fee2e2; border-left:4px solid #ef4444;">
+            <h3 style="margin:0 0 15px 0; color:#0f172a; font-size:14px; font-weight:800; text-transform:uppercase; letter-spacing:0.5px;">4. AUTHORIZATION</h3>
+            <table style="width:100%; border-collapse:collapse; font-size:14px;">
+              <tr><td style="padding:8px 0; color:#475569; width:180px; font-weight:500; vertical-align:top;">Approval Date:</td><td style="padding:8px 0; font-weight:700; color:#0f172a;">${approvalDate || "N/A"}</td></tr>
+              <tr><td style="padding:8px 0; color:#475569; font-weight:500; vertical-align:top;">Refund Amount:</td><td style="padding:8px 0; font-weight:700; color:#ef4444; font-size:16px;">${refundAmount || "$0.00"}</td></tr>
+              <tr><td style="padding:8px 0; color:#475569; font-weight:500; vertical-align:top;">Prepared By:</td><td style="padding:8px 0; font-weight:700; color:#0f172a;">${tlName}</td></tr>
+              <tr><td style="padding:8px 0; color:#475569; font-weight:500; vertical-align:top;">CS Manager Review:</td><td style="padding:8px 0; font-weight:700; color:#0f172a;">${managerReview || "Pending"}</td></tr>
             </table>
           </div>
-          <div style="margin-top:30px;padding-top:20px;border-top:2px solid #e2e8f0;text-align:left;">
-            <div style="color:#64748b;font-size:14px;margin-bottom:4px;">Regards,</div>
-            <div style="font-weight:600;color:#1e293b;margin-bottom:12px;font-size:16px;">${tlName}</div>
+          
+          <div style="margin-top:35px; padding-top:20px; border-top:1px solid #e2e8f0; text-align:left;">
+            <div style="color:#64748b; font-size:14px; margin-bottom:4px;">Regards,</div>
+            <div style="font-weight:800; color:#0f172a; margin-bottom:12px; font-size:16px;">${tlName}</div>
             ${sigLine}
           </div>
-          <div style="margin-top:30px;padding-top:20px;border-top:2px solid #e2e8f0;color:#94a3b8;font-size:12px;text-align:center;">
+          <div style="margin-top:35px; padding-top:20px; border-top:1px solid #e2e8f0; color:#94a3b8; font-size:11px; text-align:center; font-family:monospace;">
             Sent via AGM Refund Approval Email Tool<br>${timeDisplay}
           </div>
         </div>
       `;
     } else if (activeSubTab === "law") {
       return `
-        <div style="font-family:Arial,sans-serif;max-width:800px;margin:0 auto;color:#334155;background:#f8fafc;border-radius:12px;overflow:hidden;border:1px solid #e2e8f0;">
-          <div style="background:linear-gradient(135deg,#0066cc 0%,#003d7a 100%);padding:30px 20px;text-align:center;">
-            <h1 style="color:#ffffff;margin:0;font-size:24px;font-weight:700;letter-spacing:1px;">LAW ENFORCEMENT NOTIFICATION</h1>
+        <div style="font-family:'Inter', Arial, sans-serif; max-width:800px; margin:0 auto; color:#0f172a; padding:10px;">
+          <h2 style="color:#1d4ed8; font-size:20px; font-weight:800; letter-spacing:0.5px; border-bottom:2px solid #1d4ed8; padding-bottom:12px; margin:0 0 25px 0; text-transform:uppercase;">LAW ENFORCEMENT NOTIFICATION</h2>
+          <p style="margin:0 0 20px 0; font-size:14px; line-height:1.6; color:#334155;">Team,</p>
+          <p style="margin:0 0 20px 0; font-size:14px; line-height:1.6; color:#334155;">I am reporting an interaction involving a law enforcement agency regarding one of our customers, in accordance with the required procedure.</p>
+          
+          <div style="margin:20px 0; padding:20px; background-color:#f8fafc; border-radius:8px; border:1px solid #e2e8f0; border-left:4px solid #1d4ed8;">
+            <h3 style="margin:0 0 15px 0; color:#0f172a; font-size:14px; font-weight:800; text-transform:uppercase; letter-spacing:0.5px;">1. CUSTOMER INFORMATION</h3>
+            <table style="width:100%; border-collapse:collapse; font-size:14px;">
+              <tr><td style="padding:8px 0; color:#475569; width:180px; font-weight:500;">Customer Name:</td><td style="padding:8px 0; font-weight:700; color:#0f172a; text-transform:uppercase;">${customerName || "N/A"}</td></tr>
+              <tr><td style="padding:8px 0; color:#475569; font-weight:500;">Phone Number:</td><td style="padding:8px 0; font-weight:700; color:#0f172a;">${lawPhone || "N/A"}</td></tr>
+              <tr><td style="padding:8px 0; color:#475569; font-weight:500;">Email:</td><td style="padding:8px 0; font-weight:700; color:#0f172a;">${lawEmail || "N/A"}</td></tr>
+              <tr><td style="padding:8px 0; color:#475569; font-weight:500;">Order #:</td><td style="padding:8px 0; font-weight:700; color:#0f172a; text-transform:uppercase;">${orderNumbers || "N/A"}</td></tr>
+              <tr><td style="padding:8px 0; color:#475569; font-weight:500;">Lead ID:</td><td style="padding:8px 0; font-weight:700; color:#0f172a;">${lawLeadId || "N/A"}</td></tr>
+            </table>
           </div>
-          <div style="padding:30px;background:#ffffff;">
-            <p style="margin:0 0 20px;line-height:1.6;">Team,</p>
-            <p style="margin:0 0 20px;line-height:1.6;">I am reporting an interaction involving a law enforcement agency regarding one of our customers, in accordance with the required procedure.</p>
-            
-            <div style="margin:25px 0 15px;padding:15px;background:#dbeafe;border-radius:8px;border-left:4px solid #0066cc;">
-              <h3 style="margin:0;color:#1e293b;font-size:16px;font-weight:700;">1. CUSTOMER INFORMATION</h3>
-            </div>
-            <table style="width:100\%;border-collapse:collapse;margin-bottom:20px;">
-              <tr><td style="padding:10px 0;color:#64748b;width:180px;">Customer Name:</td><td style="padding:10px 0;color:#1e293b;"><strong>${customerName || "N/A"}</strong></td></tr>
-              <tr><td style="padding:10px 0;color:#64748b;">Phone Number:</td><td style="padding:10px 0;color:#1e293b;"><strong>${lawPhone || "N/A"}</strong></td></tr>
-              <tr><td style="padding:10px 0;color:#64748b;">Email:</td><td style="padding:10px 0;color:#1e293b;"><strong>${lawEmail || "N/A"}</strong></td></tr>
-              <tr><td style="padding:10px 0;color:#64748b;">Order #:</td><td style="padding:10px 0;color:#1e293b;"><strong>${orderNumbers || "N/A"}</strong></td></tr>
-              <tr><td style="padding:10px 0;color:#64748b;">Lead ID:</td><td style="padding:10px 0;color:#1e293b;"><strong>${lawLeadId || "N/A"}</strong></td></tr>
+
+          <div style="margin:20px 0; padding:20px; background-color:#fef2f2; border-radius:8px; border:1px solid #fee2e2; border-left:4px solid #ef4444;">
+            <h3 style="margin:0 0 15px 0; color:#0f172a; font-size:14px; font-weight:800; text-transform:uppercase; letter-spacing:0.5px;">2. LAW ENFORCEMENT INFORMATION</h3>
+            <table style="width:100%; border-collapse:collapse; font-size:14px;">
+              <tr><td style="padding:8px 0; color:#475569; width:180px; font-weight:500;">Agency Name:</td><td style="padding:8px 0; font-weight:700; color:#0f172a; text-transform:uppercase;">${lawAgency || "N/A"}</td></tr>
+              <tr><td style="padding:8px 0; color:#475569; font-weight:500;">Officer/Representative:</td><td style="padding:8px 0; font-weight:700; color:#0f172a; text-transform:uppercase;">${lawOfficer || "N/A"}</td></tr>
+              <tr><td style="padding:8px 0; color:#475569; font-weight:500;">Contact Info:</td><td style="padding:8px 0; font-weight:700; color:#0f172a;">${lawOfficerContact || "N/A"}</td></tr>
             </table>
+          </div>
 
-            <div style="margin:25px 0 15px;padding:15px;background:#fee2e2;border-radius:8px;border-left:4px solid #dc2626;">
-              <h3 style="margin:0;color:#1e293b;font-size:16px;font-weight:700;">2. LAW ENFORCEMENT INFORMATION</h3>
-            </div>
-            <table style="width:100\%;border-collapse:collapse;margin-bottom:20px;">
-              <tr><td style="padding:10px 0;color:#64748b;width:180px;">Agency Name:</td><td style="padding:10px 0;color:#1e293b;"><strong>${lawAgency || "N/A"}</strong></td></tr>
-              <tr><td style="padding:10px 0;color:#64748b;">Officer/Representative:</td><td style="padding:10px 0;color:#1e293b;"><strong>${lawOfficer || "N/A"}</strong></td></tr>
-              <tr><td style="padding:10px 0;color:#64748b;">Contact Info:</td><td style="padding:10px 0;color:#1e293b;"><strong>${lawOfficerContact || "N/A"}</strong></td></tr>
-            </table>
+          <div style="margin:20px 0; padding:20px; background-color:#fffdf5; border-radius:8px; border:1px solid #fef3c7; border-left:4px solid #f59e0b;">
+            <h3 style="margin:0 0 12px 0; color:#0f172a; font-size:14px; font-weight:800; text-transform:uppercase; letter-spacing:0.5px;">3. SUMMARY OF INTERACTION</h3>
+            <p style="margin:0; font-size:14px; color:#334155; line-height:1.6; white-space:pre-wrap;">${lawSummary || "No interaction summary logged."}</p>
+          </div>
 
-            <div style="margin:25px 0 15px;padding:15px;background:#f59e0b/10;border-radius:8px;border-left:4px solid #f59e0b;">
-              <h3 style="margin:0;color:#1e293b;font-size:16px;font-weight:700;">3. SUMMARY OF INTERACTION</h3>
-            </div>
-            <p style="white-space:pre-wrap;line-height:1.6;background:#f8fafc;padding:12px;border-radius:8px;">${lawSummary || "No interaction summary logged."}</p>
+          <div style="margin:20px 0; padding:20px; background-color:#f0fdf4; border-radius:8px; border:1px solid #d1fae5; border-left:4px solid #10b981;">
+            <h3 style="margin:0 0 12px 0; color:#0f172a; font-size:14px; font-weight:800; text-transform:uppercase; letter-spacing:0.5px;">4. ACTION TAKEN</h3>
+            <p style="margin:0; font-size:14px; color:#334155; line-height:1.6; white-space:pre-wrap;">${lawActionTaken || "No corrective actions recorded."}</p>
+          </div>
 
-            <div style="margin:25px 0 15px;padding:15px;background:#10b981/10;border-radius:8px;border-left:4px solid #10b981;">
-              <h3 style="margin:0;color:#1e293b;font-size:16px;font-weight:700;">4. ACTION TAKEN</h3>
-            </div>
-            <p style="white-space:pre-wrap;line-height:1.6;background:#f8fafc;padding:12px;border-radius:8px;">${lawActionTaken || "No corrective actions recorded."}</p>
-
-            <div style="margin-top:30px;padding-top:20px;border-top:2px solid #e2e8f0;text-align:left;">
-              <div style="color:#64748b;font-size:14px;margin-bottom:4px;">Regards,</div>
-              <div style="font-weight:600;color:#1e293b;margin-bottom:12px;font-size:16px;">${tlName}</div>
-              ${sigLine}
-            </div>
+          <div style="margin-top:35px; padding-top:20px; border-top:1px solid #e2e8f0; text-align:left;">
+            <div style="color:#64748b; font-size:14px; margin-bottom:4px;">Regards,</div>
+            <div style="font-weight:800; color:#0f172a; margin-bottom:12px; font-size:16px;">${tlName}</div>
+            ${sigLine}
+          </div>
+          <div style="margin-top:35px; padding-top:20px; border-top:1px solid #e2e8f0; color:#94a3b8; font-size:11px; text-align:center; font-family:monospace;">
+            Sent via AGM Refund Approval Email Tool<br>${timeDisplay}
           </div>
         </div>
       `;
     } else {
       return `
-        <div style="font-family:Arial,sans-serif;max-width:800px;margin:0 auto;color:#334155;background:#ffffff;border:1px solid #e2e8f0;border-radius:12px;padding:30px;">
-          <div style="border-bottom:2px solid #0066cc;padding-bottom:15px;margin-bottom:25px;">
-            <h1 style="color:#0066cc;margin:0;font-size:24px;font-weight:700;">CALL RECORDING REQUEST</h1>
-          </div>
-          <p style="margin-bottom:20px;">Hello System Operations,</p>
-          <p style="margin-bottom:20px;">Please assist with retrieving the call recording for the following customer based on their request.</p>
+        <div style="font-family:'Inter', Arial, sans-serif; max-width:800px; margin:0 auto; color:#0f172a; padding:10px;">
+          <h2 style="color:#1d4ed8; font-size:20px; font-weight:800; letter-spacing:0.5px; border-bottom:2px solid #1d4ed8; padding-bottom:12px; margin:0 0 25px 0; text-transform:uppercase;">CALL RECORDING REQUEST</h2>
+          <p style="margin-bottom:20px; font-size:14px; color:#334155;">Hello System Operations,</p>
+          <p style="margin-bottom:20px; font-size:14px; color:#334155;">Please assist with retrieving the call recording for the following customer based on their request.</p>
 
-          <div style="background:#f1f5f9;padding:15px;border-radius:8px;margin-bottom:20px;">
-            <h3 style="margin:0 0 12px;color:#1e293b;font-size:14px;text-transform:uppercase;">Customer Profile Data Coordinates</h3>
-            <table style="width:100\%;border-collapse:collapse;">
-              <tr><td style="padding:6px 0;width:150px;color:#64748b;">Customer Name:</td><td style="font-weight:600;">${customerName || "N/A"}</td></tr>
-              <tr><td style="padding:6px 0;color:#64748b;">Phone Number:</td><td style="font-weight:600;">${recPhone || "N/A"}</td></tr>
-              <tr><td style="padding:6px 0;color:#64748b;">Email:</td><td style="font-weight:600;">${recEmail || "N/A"}</td></tr>
-              <tr><td style="padding:6px 0;color:#64748b;">Order #:</td><td style="font-weight:600;">${orderNumbers || "N/A"}</td></tr>
-              <tr><td style="padding:6px 0;color:#64748b;">Lead ID:</td><td style="font-weight:600;">${recLeadId || "N/A"}</td></tr>
+          <div style="margin:20px 0; padding:20px; background-color:#f1f5f9; border-radius:8px; border:1px solid #e2e8f0; border-left:4px solid #64748b;">
+            <h3 style="margin:0 0 15px 0; color:#0f172a; font-size:14px; font-weight:800; text-transform:uppercase; letter-spacing:0.5px;">Customer Profile Data Coordinates</h3>
+            <table style="width:100%; border-collapse:collapse; font-size:14px;">
+              <tr><td style="padding:6px 0; width:150px; color:#475569;">Customer Name:</td><td style="font-weight:700; color:#0f172a; text-transform:uppercase;">${customerName || "N/A"}</td></tr>
+              <tr><td style="padding:6px 0; color:#475569;">Phone Number:</td><td style="font-weight:700; color:#0f172a;">${recPhone || "N/A"}</td></tr>
+              <tr><td style="padding:6px 0; color:#475569;">Email:</td><td style="font-weight:700; color:#0f172a;">${recEmail || "N/A"}</td></tr>
+              <tr><td style="padding:6px 0; color:#475569;">Order #:</td><td style="font-weight:700; color:#0f172a; text-transform:uppercase;">${orderNumbers || "N/A"}</td></tr>
+              <tr><td style="padding:6px 0; color:#475569;">Lead ID:</td><td style="font-weight:700; color:#0f172a;">${recLeadId || "N/A"}</td></tr>
             </table>
           </div>
 
-          <div style="background:#fffbeb;border-left:4px solid #f59e0b;padding:15px;border-radius:0 8px 8px 0;margin-bottom:25px;">
-            <h4 style="margin:0 0 8px;color:#92400e;">Reason for Recording Request</h4>
-            <p style="margin:0;line-height:1.5;white-space:pre-wrap;">${recReason || "No context reason defined."}</p>
+          <div style="margin:20px 0; padding:20px; background-color:#fffdf5; border-radius:8px; border:1px solid #fef3c7; border-left:4px solid #f59e0b;">
+            <h4 style="margin:0 0 8px 0; color:#92400e; font-size:14px; font-weight:800; text-transform:uppercase;">Reason for Recording Request</h4>
+            <p style="margin:0; font-size:14px; color:#334155; line-height:1.5; white-space:pre-wrap;">${recReason || "No context reason defined."}</p>
           </div>
 
-          <p>Please advise once the requested recording audio files have been located in systems.</p>
-          <p>Thank you.</p>
+          <p style="font-size:14px; color:#334155;">Please advise once the requested recording audio files have been located in systems.</p>
+          <p style="font-size:14px; color:#334155;">Thank you.</p>
 
-          <div style="margin-top:35px;padding-top:20px;border-top:1px solid #e2e8f0;text-align:left;">
-            <div style="color:#64748b;font-size:14px;margin-bottom:4px;">Regards,</div>
-            <div style="font-weight:600;color:#1e293b;margin-bottom:12px;font-size:16px;">${tlName}</div>
+          <div style="margin-top:35px; padding-top:20px; border-top:1px solid #e2e8f0; text-align:left;">
+            <div style="color:#64748b; font-size:14px; margin-bottom:4px;">Regards,</div>
+            <div style="font-weight:800; color:#0f172a; margin-bottom:12px; font-size:16px;">${tlName}</div>
             ${sigLine}
+          </div>
+          <div style="margin-top:35px; padding-top:20px; border-top:1px solid #e2e8f0; color:#94a3b8; font-size:11px; text-align:center; font-family:monospace;">
+            Sent via AGM Refund Approval Email Tool<br>${timeDisplay}
           </div>
         </div>
       `;
