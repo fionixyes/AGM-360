@@ -3,24 +3,28 @@ import { fetchInboundSavesRawData } from "../services/googleService";
 import { calculateInboundSaves, InboundSavesResult } from "../services/inboundSavesHelper";
 import html2canvas from "html2canvas";
 
-export const TEAM_COLORS_MAP: { [key: string]: { lightBg: string; darkBg: string; textLight: string; textDark: string; borderLight: string; borderDark: string; dotColor: string } } = {
-  InternalCSSV: { // Sharks - Luis (Sky Blue)
+export const TEAM_COLORS_MAP: { [key: string]: { lightBg: string; darkBg: string; textLight: string; textDark: string; borderLight: string; borderDark: string; dotColor: string; hexColor: string; textColor: string } } = {
+  InternalCSSV: { // Sharks - Luis (Deep Blue)
     lightBg: "bg-sky-100",
     darkBg: "dark:bg-sky-950/70",
     textLight: "text-sky-800 font-semibold",
     textDark: "dark:text-sky-300",
     borderLight: "border-sky-200",
     borderDark: "dark:border-sky-900/60",
-    dotColor: "bg-sky-600"
+    dotColor: "bg-[#023E8A]",
+    hexColor: "#023E8A",
+    textColor: "text-white"
   },
-  InternalCS: { // Savengers - Sergio (Red)
+  InternalCS: { // Savengers - Sergio (Burgundy)
     lightBg: "bg-red-100",
     darkBg: "dark:bg-red-950/75",
     textLight: "text-red-800 font-semibold",
     textDark: "dark:text-red-300",
     borderLight: "border-red-200",
     borderDark: "dark:border-red-900/60",
-    dotColor: "bg-red-650"
+    dotColor: "bg-[#450011]",
+    hexColor: "#450011",
+    textColor: "text-white"
   },
   InternalCSGR: { // Elite - Sam (Amber/Gold)
     lightBg: "bg-amber-100",
@@ -29,7 +33,9 @@ export const TEAM_COLORS_MAP: { [key: string]: { lightBg: string; darkBg: string
     textDark: "dark:text-amber-300",
     borderLight: "border-amber-200",
     borderDark: "dark:border-amber-900/60",
-    dotColor: "bg-amber-600"
+    dotColor: "bg-[#FFD700]",
+    hexColor: "#FFD700",
+    textColor: "text-slate-950"
   },
   InternalCSFA: { // AGM Stars - Gabriela (Purple)
     lightBg: "bg-purple-100",
@@ -38,7 +44,9 @@ export const TEAM_COLORS_MAP: { [key: string]: { lightBg: string; darkBg: string
     textDark: "dark:text-purple-300",
     borderLight: "border-purple-200",
     borderDark: "dark:border-purple-900/60",
-    dotColor: "bg-purple-600"
+    dotColor: "bg-[#800080]",
+    hexColor: "#800080",
+    textColor: "text-white"
   }
 };
 
@@ -206,6 +214,10 @@ export default function InboundSavesPanel({ token, onAlert }: InboundSavesPanelP
       return;
     }
 
+    const ruleDescriptor = Object.getOwnPropertyDescriptor(CSSRule.prototype, "cssText");
+    const styleDescriptor = Object.getOwnPropertyDescriptor(CSSStyleDeclaration.prototype, "cssText");
+    const originalGetPropertyValue = CSSStyleDeclaration.prototype.getPropertyValue;
+
     try {
       // Find the relative visual report container element
       const element = document.getElementById("isv1-table");
@@ -215,6 +227,46 @@ export default function InboundSavesPanel({ token, onAlert }: InboundSavesPanelP
       }
 
       onAlert("Rendering high-quality image preview via html2canvas...", "info");
+
+      // Temporarily intercept oklch color parsing inside CSSRules and CSSStyleDeclaration styles.
+      // Since html2canvas parses stylesheet rules from both the parent document and iframe context,
+      // this replaces any oklch(...) occurrences on the fly with a safe standard color, avoiding exceptions.
+      if (ruleDescriptor && ruleDescriptor.get) {
+        Object.defineProperty(CSSRule.prototype, "cssText", {
+          get() {
+            const val = ruleDescriptor.get!.call(this);
+            if (typeof val === "string" && val.includes("oklch")) {
+              return val.replace(/oklch\([^)]+\)/g, "rgb(79, 70, 229)");
+            }
+            return val;
+          },
+          configurable: true,
+          enumerable: true
+        });
+      }
+
+      if (styleDescriptor && styleDescriptor.get) {
+        Object.defineProperty(CSSStyleDeclaration.prototype, "cssText", {
+          get() {
+            const val = styleDescriptor.get!.call(this);
+            if (typeof val === "string" && val.includes("oklch")) {
+              return val.replace(/oklch\([^)]+\)/g, "rgb(79, 70, 229)");
+            }
+            return val;
+          },
+          configurable: true,
+          enumerable: true
+        });
+      }
+
+      CSSStyleDeclaration.prototype.getPropertyValue = function (prop) {
+        const val = originalGetPropertyValue.call(this, prop);
+        if (typeof val === "string" && val.includes("oklch")) {
+          return val.replace(/oklch\([^)]+\)/g, "rgb(79, 70, 229)");
+        }
+        return val;
+      };
+
       const isDark = document.documentElement.classList.contains("dark");
       const canvas = await html2canvas(element, {
         scale: 2,
@@ -270,6 +322,14 @@ export default function InboundSavesPanel({ token, onAlert }: InboundSavesPanelP
                 }
               });
             };
+
+            // Clean any style elements inside the cloned frame as well
+            const styleElements = clonedDoc.querySelectorAll("style");
+            styleElements.forEach(styleEl => {
+              if (styleEl.textContent && styleEl.textContent.includes("oklch")) {
+                styleEl.textContent = styleEl.textContent.replace(/oklch\([^)]+\)/g, "rgb(79, 70, 229)");
+              }
+            });
           }
         },
       });
@@ -279,6 +339,15 @@ export default function InboundSavesPanel({ token, onAlert }: InboundSavesPanelP
     } catch (err: any) {
       console.error("Screenshot error:", err);
       onAlert("Failed to capture image: " + err.message, "error");
+    } finally {
+      // Safely restore global prototype getters
+      if (ruleDescriptor) {
+        Object.defineProperty(CSSRule.prototype, "cssText", ruleDescriptor);
+      }
+      if (styleDescriptor) {
+        Object.defineProperty(CSSStyleDeclaration.prototype, "cssText", styleDescriptor);
+      }
+      CSSStyleDeclaration.prototype.getPropertyValue = originalGetPropertyValue;
     }
   };
 
@@ -410,7 +479,7 @@ export default function InboundSavesPanel({ token, onAlert }: InboundSavesPanelP
                         return (
                           <tr key={i} className="hover:bg-slate-50 dark:hover:bg-slate-850/60 transition-colors">
                             <td className="p-3 font-semibold text-slate-900 dark:text-slate-100 flex items-center gap-2">
-                              {m && <span className={`inline-block w-2.5 h-2.5 rounded-full ${m.dotColor}`} title={r.teamKey} />}
+                              {m && <span className="inline-block w-2.5 h-2.5 rounded-full" style={{ backgroundColor: m.hexColor }} title={r.teamKey} />}
                               {r.name}
                             </td>
                             <td className="p-3 text-center font-mono">{r.totalCalls}</td>
@@ -456,22 +525,24 @@ export default function InboundSavesPanel({ token, onAlert }: InboundSavesPanelP
                           textLight: "text-indigo-600",
                           textDark: "dark:text-indigo-400",
                           borderLight: "border-slate-200",
-                          borderDark: "dark:border-slate-800"
+                          borderDark: "dark:border-slate-800",
+                          hexColor: "#4f46e5",
+                          textColor: "text-white"
                         };
                         return (
-                          <tr key={i} className={`${m.lightBg} ${m.darkBg} font-bold border-t ${m.borderLight} ${m.borderDark} transition-colors`}>
-                            <td className={`p-3 italic ${m.textLight} ${m.textDark}`}>{r.label}</td>
+                          <tr key={i} style={{ backgroundColor: m.hexColor }} className={`${m.textColor} font-bold border-t border-slate-300 dark:border-slate-800/80 transition-colors`}>
+                            <td className="p-3 italic">{r.label}</td>
                             <td className="p-3 text-center font-mono">{r.totalCalls}</td>
                             <td className="p-3 text-center font-mono">{r.pac}</td>
                             <td className="p-3 text-center font-mono">{r.cc}</td>
                             <td className="p-3 text-center font-mono">{r.upsell}</td>
                             <td className="p-3 text-center font-mono">{r.tr2}</td>
-                            <td className="p-3 text-center font-mono text-emerald-600 dark:text-emerald-400">{r.total}</td>
+                            <td className="p-3 text-center font-mono font-extrabold">{r.total}</td>
                             <td className="p-3 text-center font-mono">{r.pacPct}%</td>
                             <td className="p-3 text-center font-mono">{r.ccPct}%</td>
                             <td className="p-3 text-center font-mono">{r.upsellPct}%</td>
                             <td className="p-3 text-center font-mono">{r.tr2Pct}%</td>
-                            <td className={`p-3 text-center font-mono ${m.textLight} ${m.textDark}`}>{r.totalPct}%</td>
+                            <td className="p-3 text-center font-mono font-extrabold">{r.totalPct}%</td>
                           </tr>
                         );
                       })}
