@@ -198,6 +198,33 @@ export async function getSheetValues(
 /**
  * Returns Name & Email pairings from the REPS tab or database.
  */
+export async function checkUserActiveState(email: string, token: string): Promise<boolean> {
+  const normEmail = email.toLowerCase().trim();
+  try {
+    await ensureSheetAndHeaders(
+      REFUND_ESCALATION_SHEET_ID,
+      "REPS_USERS",
+      ["Name", "Email", "PasswordHash", "IsActive", "CreatedAt", "LastLogin", "PersonalEmail"],
+      token
+    );
+    const data = await getSheetValues(REFUND_ESCALATION_SHEET_ID, "REPS_USERS!A1:G500", token);
+    if (!data || data.length < 2) return true;
+    for (let i = 1; i < data.length; i++) {
+      const row = data[i];
+      if (!row || row.length < 2) continue;
+      const corpEmail = String(row[1] || "").toLowerCase().trim();
+      const personalEmail = String(row[6] || "").toLowerCase().trim();
+      if (corpEmail === normEmail || personalEmail === normEmail) {
+        const isActive = String(row[3] || "TRUE").trim().toUpperCase() !== "FALSE";
+        return isActive;
+      }
+    }
+  } catch (error) {
+    console.error("Error checking user active state:", error);
+  }
+  return true;
+}
+
 export async function getRepsList(token: string): Promise<{ name: string; email: string }[]> {
   const values = await getSheetValues(REPS_LIST_SHEET_ID, "REPS!A1:B100", token);
   if (!values || values.length < 2) return [];
@@ -1542,6 +1569,33 @@ export async function fetchInboundSavesRawData(token: string) {
 // === GMAIL SEND & DRAFTS ENGINES ===
 
 /**
+ * Robustly encodes a UTF-8 string to standard Base64 regardless of character sets or length.
+ */
+function utf8ToBase64(str: string): string {
+  try {
+    return btoa(unescape(encodeURIComponent(str)));
+  } catch (e) {
+    const bytes = new TextEncoder().encode(str);
+    let binary = "";
+    const len = bytes.byteLength;
+    for (let i = 0; i < len; i++) {
+       binary += String.fromCharCode(bytes[i]);
+    }
+    return btoa(binary);
+  }
+}
+
+/**
+ * Encodes a string to RFC-4648 Base64URL safe format.
+ */
+function utf8ToBase64Url(str: string): string {
+  return utf8ToBase64(str)
+    .replace(/\+/g, "-")
+    .replace(/\//g, "_")
+    .replace(/=+$/, "");
+}
+
+/**
  * Sends a HTML styled email via the Gmail REST API (users.messages.send)
  */
 export async function sendGmailHTML(
@@ -1555,10 +1609,7 @@ export async function sendGmailHTML(
   signatureBase64?: string
 ) {
   const rawMime = buildMimeMultipart(fromName, to, subject, htmlBody, cc, attachments, signatureBase64);
-  const base64UrlSafe = btoa(unescape(encodeURIComponent(rawMime)))
-    .replace(/\+/g, "-")
-    .replace(/\//g, "_")
-    .replace(/=+$/, "");
+  const base64UrlSafe = utf8ToBase64Url(rawMime);
 
   return await callGoogleAPI(
     "https://gmail.googleapis.com/v1/users/me/messages/send",
@@ -1585,10 +1636,7 @@ export async function createGmailDraft(
   signatureBase64?: string
 ) {
   const rawMime = buildMimeMultipart(fromName, to, subject, htmlBody, cc, attachments, signatureBase64);
-  const base64UrlSafe = btoa(unescape(encodeURIComponent(rawMime)))
-    .replace(/\+/g, "-")
-    .replace(/\//g, "_")
-    .replace(/=+$/, "");
+  const base64UrlSafe = utf8ToBase64Url(rawMime);
 
   return await callGoogleAPI(
     "https://gmail.googleapis.com/v1/users/me/drafts",
@@ -1617,9 +1665,10 @@ function buildMimeMultipart(
   const boundaryRelated = `AGM_RELATED_${Date.now()}`;
 
   const headers = [
+    fromName ? `From: =?utf-8?B?${utf8ToBase64(fromName)}?= <me>` : "",
     `To: ${to}`,
     cc ? `Cc: ${cc}` : "",
-    `Subject: =?utf-8?B?${btoa(unescape(encodeURIComponent(subject)))}?=`,
+    `Subject: =?utf-8?B?${utf8ToBase64(subject)}?=`,
     "MIME-Version: 1.0",
     `Content-Type: multipart/mixed; boundary="${boundaryMixed}"`,
     ""
@@ -1641,20 +1690,30 @@ function buildMimeMultipart(
   // If inline image signature has been provided, inject in HTML
   let processedHtml = htmlBody;
   if (signatureBase64) {
-    processedHtml = processedHtml.replace('src="cid:signature"', 'src="cid:signature_emb"');
+    processedHtml = processedHtml.replace(/cid:signature/g, "signature_emb");
   }
 
-  const base64Html = btoa(unescape(encodeURIComponent(processedHtml)));
+  const base64Html = utf8ToBase64(processedHtml);
   mimeLines.push(base64Html);
 
   // If there's an embedded signature image, add it in related boundary block
   if (signatureBase64) {
+    let sigMime = "image/png";
+    let sigExt = "png";
+    if (signatureBase64.startsWith("data:")) {
+      const match = signatureBase64.match(/^data:([^;]+);base64,/);
+      if (match) {
+        sigMime = match[1];
+        sigExt = sigMime.split("/")[1] || "png";
+      }
+    }
+
     const rawData = signatureBase64.includes("base64,") ? signatureBase64.split("base64,")[1] : signatureBase64;
     mimeLines.push(`--${boundaryRelated}`);
-    mimeLines.push('Content-Type: image/png; name="signature.png"');
+    mimeLines.push(`Content-Type: ${sigMime}; name="signature.${sigExt}"`);
     mimeLines.push("Content-Transfer-Encoding: base64");
     mimeLines.push("Content-ID: <signature_emb>");
-    mimeLines.push('Content-Disposition: inline; filename="signature.png"');
+    mimeLines.push(`Content-Disposition: inline; filename="signature.${sigExt}"`);
     mimeLines.push("");
     mimeLines.push(rawData);
   }

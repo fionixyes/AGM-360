@@ -1,9 +1,9 @@
 import React, { useState, useEffect } from "react";
 import { User } from "firebase/auth";
 import { initAuth, googleSignIn, logout } from "./services/firebaseAuth";
-import { getRepsList, getSupervisors } from "./services/googleService";
+import { getRepsList, getSupervisors, checkUserActiveState } from "./services/googleService";
 import { Supervisor, StoredCalculation } from "./types";
-import agmLogo from "./assets/images/agm_logo_1781112260053.png";
+import agmLogo from "./assets/images/agm_single_logo_1781113194799.png";
 
 // Modular Tools Elements Components Imports
 import RefundCalculator from "./components/RefundCalculator";
@@ -102,11 +102,29 @@ export default function App() {
 
   const handleLoadWorkspaceMetadata = async (currentUser: User, accessToken: string) => {
     try {
+      const loggedEmail = currentUser.email?.toLowerCase().trim() || "";
+      if (!loggedEmail || !loggedEmail.endsWith("@agmarketingflorida.com")) {
+        await logout();
+        setUser(null);
+        setToken(null);
+        triggerAlert("Access Denied: Only corporate emails ending with @agmarketingflorida.com are authorized to log in.", "error");
+        return;
+      }
+
+      // Check if user is active/deactivated
+      const isActive = await checkUserActiveState(loggedEmail, accessToken);
+      if (!isActive) {
+        await logout();
+        setUser(null);
+        setToken(null);
+        triggerAlert("Access Denied: Your account has been deactivated. Please contact an administrator.", "error");
+        return;
+      }
+
       // 1. Fetch active representatives databases
       const repsList = await getRepsList(accessToken);
 
       // Check if logged-in user name/email correlates to registered rep profile
-      const loggedEmail = currentUser.email?.toLowerCase().trim();
       let updatedReps = [...repsList];
       const matchRep = repsList.find(r => r.email.toLowerCase().trim() === loggedEmail);
       if (matchRep) {
@@ -263,11 +281,7 @@ export default function App() {
               </div>
             )}
 
-            {/* Helpful tip for iframe restrictions */}
-            <div className="p-3 bg-indigo-50/50 dark:bg-slate-900/60 rounded-xl border border-indigo-100/50 dark:border-indigo-950/40 text-[11px] text-indigo-900 dark:text-indigo-300 leading-normal text-left">
-              <strong className="block text-indigo-950 dark:text-indigo-250 mb-0.5"><i className="fas fa-info-circle mr-1" /> Auth Troubleshooting:</strong>
-              If your browser blocks the Google Auth window, click the <strong className="text-indigo-700 dark:text-indigo-400">"Open in New Tab"</strong> button in the editor header above to complete authorization.
-            </div>
+
 
             <div className="text-[10px] text-slate-400 font-semibold uppercase flex justify-center items-center gap-1.5 pt-2">
               <i className="fas fa-shield-alt text-emerald-500" /> Authorized OAuth scopes applied
