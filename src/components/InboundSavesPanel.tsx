@@ -53,6 +53,7 @@ export default function InboundSavesPanel({ token, onAlert }: InboundSavesPanelP
   const [savesFilter, setSavesFilter] = useState("ALL");
   const [activeTab, setActiveTab] = useState<"v1" | "v2" | "v3">("v1");
   const [capturedBlobUrl, setCapturedBlobUrl] = useState<string | null>(null);
+  const [editorKey, setEditorKey] = useState(0);
 
   const handleGenerateReport = async () => {
     setLoading(true);
@@ -60,6 +61,7 @@ export default function InboundSavesPanel({ token, onAlert }: InboundSavesPanelP
       const rawData = await fetchInboundSavesRawData(token);
       const metrics = calculateInboundSaves(rawData.sales, rawData.cs, rawData.teams);
       setSavesResult(metrics);
+      setEditorKey(prev => prev + 1);
       onAlert("Inbound Saves report generated and computed successfully!", "success");
     } catch (err: any) {
       console.error(err);
@@ -74,6 +76,61 @@ export default function InboundSavesPanel({ token, onAlert }: InboundSavesPanelP
     navigator.clipboard.writeText(savesResult.view3.textReport).then(
       () => onAlert("Full saves text report copied to clipboard!", "success")
     );
+  };
+
+  const getInitialHtml = () => {
+    if (!savesResult) return "";
+    return (savesResult.view3.textReport || "")
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/\n/g, "<br />");
+  };
+
+  const applyStyle = (command: string, value: string = "") => {
+    document.execCommand(command, false, value);
+  };
+
+  const handleCopyFormattedText = async () => {
+    const editor = document.getElementById("saves-rich-editor");
+    if (!editor) {
+      onAlert("Rich text editor element not found.", "error");
+      return;
+    }
+
+    const htmlContent = editor.innerHTML;
+    const plainText = editor.innerText || editor.textContent || "";
+
+    try {
+      const htmlBlob = new Blob([htmlContent], { type: "text/html" });
+      const textBlob = new Blob([plainText], { type: "text/plain" });
+
+      const data = [
+        new ClipboardItem({
+          "text/html": htmlBlob,
+          "text/plain": textBlob,
+        })
+      ];
+
+      await navigator.clipboard.write(data);
+      onAlert("Rich text report successfully copied with colors maintained! Ready to paste into Google Chat.", "success");
+    } catch (err: any) {
+      console.warn("Clipboard rich text write failed:", err);
+      try {
+        await navigator.clipboard.writeText(plainText);
+        onAlert("Copied plain text report to clipboard (rich styling fell back).", "info");
+      } catch (fallbackErr: any) {
+        onAlert("Failed to copy text report: " + fallbackErr.message, "error");
+      }
+    }
+  };
+
+  const handleResetEditor = () => {
+    const editor = document.getElementById("saves-rich-editor");
+    if (editor && savesResult) {
+      editor.innerHTML = getInitialHtml();
+      onAlert("Editor reset to original text format successfully.", "success");
+    }
   };
 
   const handleCaptureScreenshot = async () => {
@@ -404,17 +461,130 @@ export default function InboundSavesPanel({ token, onAlert }: InboundSavesPanelP
           {/* TAB 3: TEXT REPORT */}
           {activeTab === "v3" && (
             <div className="space-y-4">
-              <textarea
-                readOnly
-                value={savesResult.view3.textReport}
-                className="w-full bg-slate-900 border-2 border-slate-800 rounded-2xl text-green-400 font-mono text-xs p-6 h-[400px]"
-              />
-              <button
-                onClick={handleCopyReportText}
-                className="bg-indigo-600 hover:bg-indigo-700 text-white font-bold py-3 px-6 rounded-2xl transition-all shadow flex items-center justify-center gap-2 max-w-xs"
-              >
-                <i className="fas fa-copy" /> Copy saves Text Report
-              </button>
+              <div className="bg-slate-100 dark:bg-slate-950 p-3 rounded-2xl border border-slate-200 dark:border-slate-800 flex flex-col xl:flex-row items-stretch xl:items-center justify-between gap-3 text-xs shadow-sm">
+                {/* Formatting controls */}
+                <div className="flex items-center gap-1.5 flex-wrap">
+                  <button
+                    type="button"
+                    onMouseDown={(e) => {
+                      e.preventDefault();
+                      applyStyle("bold");
+                    }}
+                    className="p-1.5 px-3 bg-white dark:bg-slate-900 border border-slate-350 dark:border-slate-800 hover:bg-slate-200 dark:hover:bg-slate-800 rounded-lg font-extrabold flex items-center gap-1 cursor-pointer transition"
+                    title="Bold Selection (Ctrl+B)"
+                  >
+                    <i className="fas fa-bold text-indigo-500" /> Bold
+                  </button>
+
+                  <button
+                    type="button"
+                    onMouseDown={(e) => {
+                      e.preventDefault();
+                      applyStyle("italic");
+                    }}
+                    className="p-1.5 px-3 bg-white dark:bg-slate-900 border border-slate-350 dark:border-slate-800 hover:bg-slate-200 dark:hover:bg-slate-800 rounded-lg italic flex items-center gap-1 cursor-pointer transition"
+                    title="Italic Selection (Ctrl+I)"
+                  >
+                    <i className="fas fa-italic text-indigo-500" /> Italic
+                  </button>
+
+                  <button
+                    type="button"
+                    onMouseDown={(e) => {
+                      e.preventDefault();
+                      applyStyle("underline");
+                    }}
+                    className="p-1.5 px-3 bg-white dark:bg-slate-900 border border-slate-350 dark:border-slate-800 hover:bg-slate-200 dark:hover:bg-slate-800 rounded-lg underline flex items-center gap-1 cursor-pointer transition"
+                    title="Underline Selection (Ctrl+U)"
+                  >
+                    <i className="fas fa-underline text-indigo-500" /> Underline
+                  </button>
+
+                  <button
+                    type="button"
+                    onMouseDown={(e) => {
+                      e.preventDefault();
+                      applyStyle("removeFormat");
+                    }}
+                    className="p-1.5 px-3 bg-white dark:bg-slate-900 border border-slate-350 dark:border-slate-800 hover:bg-red-50 dark:hover:bg-red-950/20 rounded-lg flex items-center gap-1 text-red-500 cursor-pointer transition"
+                    title="Clear selected formatting"
+                  >
+                    <i className="fas fa-eraser" /> Clear
+                  </button>
+                </div>
+
+                {/* Color pickers */}
+                <div className="flex items-center gap-1.5 flex-wrap">
+                  <span className="font-extrabold text-slate-500 dark:text-slate-400 mr-1 uppercase text-[10px] tracking-wider">Google Chat Colors:</span>
+                  {[
+                    { name: "Dull White", hex: "#f8f9fa", bg: "bg-[#f8f9fa]", text: "text-[#f8f9fa]" },
+                    { name: "Light Red", hex: "#ef5350", bg: "bg-[#ef5350]", text: "text-[#ef5350]" },
+                    { name: "Azure", hex: "#2196f3", bg: "bg-[#2196f3]", text: "text-[#2196f3]" },
+                    { name: "Pale Green", hex: "#4caf50", bg: "bg-[#4caf50]", text: "text-[#4caf50]" },
+                    { name: "Yellow", hex: "#ffc107", bg: "bg-[#ffc107]", text: "text-[#ffc107]" },
+                    { name: "Grey", hex: "#9e9e9e", bg: "bg-[#9e9e9e]", text: "text-[#9e9e9e]" },
+                  ].map((color) => (
+                    <button
+                      key={color.name}
+                      type="button"
+                      onMouseDown={(e) => {
+                        e.preventDefault();
+                        applyStyle("foreColor", color.hex);
+                      }}
+                      className="p-1 px-2.5 rounded-lg border hover:scale-105 active:scale-95 flex items-center gap-1.5 cursor-pointer font-bold text-[11px] transition bg-slate-900 border-slate-700 shadow-sm"
+                      style={{ color: color.hex }}
+                      title={`Style text with ${color.name}`}
+                    >
+                      <span className={`w-2.5 h-2.5 rounded-full ${color.bg}`} />
+                      {color.name}
+                    </button>
+                  ))}
+                </div>
+
+                {/* Reset helper */}
+                <div>
+                  <button
+                    type="button"
+                    onClick={handleResetEditor}
+                    className="p-1.5 px-3 bg-amber-50 dark:bg-amber-950/20 border border-amber-200 dark:border-amber-900/40 text-amber-700 dark:text-amber-400 font-extrabold hover:bg-amber-100 dark:hover:bg-amber-950/40 rounded-lg flex items-center gap-1 cursor-pointer shadow-xs transition"
+                    title="Reset back to compiled original report"
+                  >
+                    <i className="fas fa-undo" /> Reset Original
+                  </button>
+                </div>
+              </div>
+
+              {/* Rich editor area */}
+              <div className="relative border-2 border-slate-800 rounded-2xl overflow-hidden bg-slate-950 shadow-inner">
+                <div
+                  id="saves-rich-editor"
+                  key={editorKey}
+                  contentEditable
+                  suppressContentEditableWarning
+                  dangerouslySetInnerHTML={{ __html: getInitialHtml() }}
+                  className="w-full text-slate-100 font-mono text-xs p-6 h-[420px] overflow-y-auto focus:outline-hidden leading-relaxed whitespace-pre-wrap select-text selection:bg-indigo-900/40"
+                  style={{ whiteSpace: "pre-wrap" }}
+                />
+                <div className="absolute bottom-3 right-3 text-[10px] text-slate-500 font-bold font-mono pointer-events-none select-none uppercase tracking-widest bg-slate-900/80 p-1 px-2.5 rounded border border-slate-850">
+                  Editable Text Canvas
+                </div>
+              </div>
+
+              {/* Copy CTA */}
+              <div className="flex flex-col md:flex-row gap-4 items-stretch md:items-center bg-slate-50 dark:bg-slate-950 p-4 rounded-2xl border border-slate-200 dark:border-slate-800">
+                <button
+                  onClick={handleCopyFormattedText}
+                  className="bg-indigo-600 hover:bg-indigo-700 active:scale-95 text-white font-extrabold py-3 px-6 rounded-xl transition shadow-md flex items-center justify-center gap-2 md:w-64 cursor-pointer select-none"
+                >
+                  <i className="fas fa-copy" /> Copy Chat-Formatted Report
+                </button>
+                <div className="text-[11px] text-slate-500 dark:text-slate-400 font-bold leading-relaxed flex items-start gap-2">
+                  <i className="fas fa-info-circle text-indigo-500 mt-0.5 text-sm shrink-0" />
+                  <span>
+                    Highlight text inside the editor and choose any of the specified Google Chat-allowed colors. Spacing, styles, and colors are copied fully to HTML and plain clipboard buffers, maintaining visual formatting when pasted directly into Google Chat rooms.
+                  </span>
+                </div>
+              </div>
             </div>
           )}
 
