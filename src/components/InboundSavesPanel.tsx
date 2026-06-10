@@ -55,12 +55,17 @@ export default function InboundSavesPanel({ token, onAlert }: InboundSavesPanelP
   const [capturedBlobUrl, setCapturedBlobUrl] = useState<string | null>(null);
   const [editorKey, setEditorKey] = useState(0);
 
+  // States to preserve rich text editor state and avoid React's virtual DOM overwriting it on parent polls
+  const [editorSavedHtml, setEditorSavedHtml] = useState<string | null>(null);
+  const editorRef = React.useRef<HTMLDivElement>(null);
+
   const handleGenerateReport = async () => {
     setLoading(true);
     try {
       const rawData = await fetchInboundSavesRawData(token);
       const metrics = calculateInboundSaves(rawData.sales, rawData.cs, rawData.teams);
       setSavesResult(metrics);
+      setEditorSavedHtml(null); // Clear saved edits to start fresh on new report compilation
       setEditorKey(prev => prev + 1);
       onAlert("Inbound Saves report generated and computed successfully!", "success");
     } catch (err: any) {
@@ -87,12 +92,69 @@ export default function InboundSavesPanel({ token, onAlert }: InboundSavesPanelP
       .replace(/\n/g, "<br />");
   };
 
+  // Populate or restore editor on mount, compiling a new report, or tab changes
+  React.useEffect(() => {
+    if (editorRef.current && activeTab === "v3" && savesResult) {
+      editorRef.current.innerHTML = editorSavedHtml !== null ? editorSavedHtml : getInitialHtml();
+    }
+  }, [activeTab, savesResult, editorKey]);
+
+  const handleEditorInput = (e: React.FormEvent<HTMLDivElement>) => {
+    setEditorSavedHtml(e.currentTarget.innerHTML);
+  };
+
   const applyStyle = (command: string, value: string = "") => {
+    // Enable browser standard styling with CSS to generate inline style rules rather than legacy HTML <font> tags
+    document.execCommand("styleWithCSS", false, "true");
     document.execCommand(command, false, value);
+    
+    // Sync DOM directly to saved memory so it survives re-renders triggered by parent polling
+    const editor = editorRef.current || document.getElementById("saves-rich-editor");
+    if (editor) {
+      setEditorSavedHtml(editor.innerHTML);
+    }
+  };
+
+  // Normalizes rich text so that colors and styles are kept fully standard (hex decimal instead of rgb)
+  // for premium pasting accuracy inside Google Chat, Slack, or Docs layouts.
+  const cleanHtmlForClipboard = (html: string): string => {
+    const parser = new DOMParser();
+    const doc = parser.parseFromString(html, "text/html");
+
+    // Convert legacy <font color="..."> to standardized <span style="color: ...">
+    const fonts = doc.querySelectorAll("font");
+    fonts.forEach(font => {
+      const span = doc.createElement("span");
+      const color = font.getAttribute("color");
+      if (color) {
+        span.style.color = color;
+      }
+      span.innerHTML = font.innerHTML;
+      font.replaceWith(span);
+    });
+
+    // Replace rgb(r, g, b) values with explicit Google Chat compliant hex format
+    const styledElements = doc.querySelectorAll("[style]");
+    styledElements.forEach(el => {
+      let styleAttr = el.getAttribute("style") || "";
+      const rgbRegex = /rgb\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)\s*\)/ig;
+      let match;
+      while ((match = rgbRegex.exec(styleAttr)) !== null) {
+        const r = parseInt(match[1]);
+        const g = parseInt(match[2]);
+        const b = parseInt(match[3]);
+        const hex = "#" + ((1 << 24) + (r << 16) + (g << 8) + b).toString(16).slice(1);
+        styleAttr = styleAttr.replace(match[0], hex);
+      }
+      // Set the cleaned style attribute
+      el.setAttribute("style", styleAttr);
+    });
+
+    return doc.body.innerHTML;
   };
 
   const handleCopyFormattedText = async () => {
-    const editor = document.getElementById("saves-rich-editor");
+    const editor = editorRef.current || document.getElementById("saves-rich-editor");
     if (!editor) {
       onAlert("Rich text editor element not found.", "error");
       return;
@@ -100,9 +162,12 @@ export default function InboundSavesPanel({ token, onAlert }: InboundSavesPanelP
 
     const htmlContent = editor.innerHTML;
     const plainText = editor.innerText || editor.textContent || "";
+    
+    // Normalize and clean HTML for Google Chat compatibility
+    const cleanHtml = cleanHtmlForClipboard(htmlContent);
 
     try {
-      const htmlBlob = new Blob([htmlContent], { type: "text/html" });
+      const htmlBlob = new Blob([cleanHtml], { type: "text/html" });
       const textBlob = new Blob([plainText], { type: "text/plain" });
 
       const data = [
@@ -126,9 +191,11 @@ export default function InboundSavesPanel({ token, onAlert }: InboundSavesPanelP
   };
 
   const handleResetEditor = () => {
-    const editor = document.getElementById("saves-rich-editor");
+    const editor = editorRef.current || document.getElementById("saves-rich-editor");
     if (editor && savesResult) {
-      editor.innerHTML = getInitialHtml();
+      const initial = getInitialHtml();
+      editor.innerHTML = initial;
+      setEditorSavedHtml(initial);
       onAlert("Editor reset to original text format successfully.", "success");
     }
   };
@@ -558,10 +625,10 @@ export default function InboundSavesPanel({ token, onAlert }: InboundSavesPanelP
               <div className="relative border-2 border-slate-800 rounded-2xl overflow-hidden bg-slate-950 shadow-inner">
                 <div
                   id="saves-rich-editor"
-                  key={editorKey}
+                  ref={editorRef}
                   contentEditable
                   suppressContentEditableWarning
-                  dangerouslySetInnerHTML={{ __html: getInitialHtml() }}
+                  onInput={handleEditorInput}
                   className="w-full text-slate-100 font-mono text-xs p-6 h-[420px] overflow-y-auto focus:outline-hidden leading-relaxed whitespace-pre-wrap select-text selection:bg-indigo-900/40"
                   style={{ whiteSpace: "pre-wrap" }}
                 />
