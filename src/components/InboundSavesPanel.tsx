@@ -4,16 +4,16 @@ import { calculateInboundSaves, InboundSavesResult } from "../services/inboundSa
 import html2canvas from "html2canvas";
 
 export const TEAM_COLORS_MAP: { [key: string]: { lightBg: string; darkBg: string; textLight: string; textDark: string; borderLight: string; borderDark: string; dotColor: string; hexColor: string; textColor: string } } = {
-  InternalCSSV: { // Sharks - Luis (Deep Blue)
+  InternalCSSV: { // Sharks - Luis (Sky Blue)
     lightBg: "bg-sky-100",
     darkBg: "dark:bg-sky-950/70",
     textLight: "text-sky-800 font-semibold",
     textDark: "dark:text-sky-300",
     borderLight: "border-sky-200",
     borderDark: "dark:border-sky-900/60",
-    dotColor: "bg-[#023E8A]",
-    hexColor: "#023E8A",
-    textColor: "text-white"
+    dotColor: "bg-[#0ea5e9]",
+    hexColor: "#0ea5e9",
+    textColor: "text-slate-950"
   },
   InternalCS: { // Savengers - Sergio (Burgundy)
     lightBg: "bg-red-100",
@@ -217,6 +217,10 @@ export default function InboundSavesPanel({ token, onAlert }: InboundSavesPanelP
     const ruleDescriptor = Object.getOwnPropertyDescriptor(CSSRule.prototype, "cssText");
     const styleDescriptor = Object.getOwnPropertyDescriptor(CSSStyleDeclaration.prototype, "cssText");
     const originalGetPropertyValue = CSSStyleDeclaration.prototype.getPropertyValue;
+    const originalGetComputedStyle = window.getComputedStyle;
+
+    const styleElements = Array.from(document.querySelectorAll("style"));
+    const originalStyleTexts = styleElements.map(el => el.textContent || "");
 
     try {
       // Find the relative visual report container element
@@ -228,9 +232,68 @@ export default function InboundSavesPanel({ token, onAlert }: InboundSavesPanelP
 
       onAlert("Rendering high-quality image preview via html2canvas...", "info");
 
-      // Temporarily intercept oklch color parsing inside CSSRules and CSSStyleDeclaration styles.
-      // Since html2canvas parses stylesheet rules from both the parent document and iframe context,
-      // this replaces any oklch(...) occurrences on the fly with a safe standard color, avoiding exceptions.
+      // Replace oklch in all style tags on the page temporarily
+      styleElements.forEach(styleEl => {
+        if (styleEl.textContent && styleEl.textContent.includes("oklch")) {
+          styleEl.textContent = styleEl.textContent.replace(/oklch\([^)]+\)/g, "rgb(79, 70, 229)");
+        }
+      });
+
+      const tempCanvas = document.createElement("canvas");
+      tempCanvas.width = 1;
+      tempCanvas.height = 1;
+      const tempCtx = tempCanvas.getContext("2d");
+
+      const resolveOklch = (val: string): string => {
+        if (!val || typeof val !== "string" || !val.includes("oklch")) return val;
+        try {
+          if (tempCtx) {
+            tempCtx.fillStyle = "rgba(0,0,0,0)";
+            tempCtx.fillStyle = val;
+            const resolved = tempCtx.fillStyle;
+            if (resolved !== "rgba(0, 0, 0, 0)") {
+              return resolved;
+            }
+          }
+        } catch (e) {
+          // ignore
+        }
+        return "rgb(79, 70, 229)";
+      };
+
+      // Override getComputedStyle globally on the original window
+      window.getComputedStyle = function (el, pseudoElt) {
+        const style = originalGetComputedStyle(el, pseudoElt);
+        return new Proxy(style, {
+          get(target, prop, receiver) {
+            const val = Reflect.get(target, prop, receiver);
+            if (typeof val === "function") {
+              return function (...args: any[]) {
+                const result = val.apply(target, args);
+                if (typeof result === "string" && result.includes("oklch")) {
+                  return resolveOklch(result);
+                }
+                return result;
+              };
+            }
+            if (typeof val === "string" && val.includes("oklch")) {
+              return resolveOklch(val);
+            }
+            return val;
+          }
+        });
+      };
+
+      // Also override global prototype of getPropertyValue
+      CSSStyleDeclaration.prototype.getPropertyValue = function (prop) {
+        const val = originalGetPropertyValue.call(this, prop);
+        if (typeof val === "string" && val.includes("oklch")) {
+          return resolveOklch(val);
+        }
+        return val;
+      };
+
+      // Dynamically override CSSRule.prototype.cssText and CSSStyleDeclaration.prototype.cssText
       if (ruleDescriptor && ruleDescriptor.get) {
         Object.defineProperty(CSSRule.prototype, "cssText", {
           get() {
@@ -259,14 +322,6 @@ export default function InboundSavesPanel({ token, onAlert }: InboundSavesPanelP
         });
       }
 
-      CSSStyleDeclaration.prototype.getPropertyValue = function (prop) {
-        const val = originalGetPropertyValue.call(this, prop);
-        if (typeof val === "string" && val.includes("oklch")) {
-          return val.replace(/oklch\([^)]+\)/g, "rgb(79, 70, 229)");
-        }
-        return val;
-      };
-
       const isDark = document.documentElement.classList.contains("dark");
       const canvas = await html2canvas(element, {
         scale: 2,
@@ -275,34 +330,29 @@ export default function InboundSavesPanel({ token, onAlert }: InboundSavesPanelP
         onclone: (clonedDoc) => {
           const win = clonedDoc.defaultView;
           if (win) {
-            const originalGetComputedStyle = win.getComputedStyle;
-            const tempCanvas = clonedDoc.createElement("canvas");
-            tempCanvas.width = 1;
-            tempCanvas.height = 1;
-            const tempCtx = tempCanvas.getContext("2d");
+            const originalWinGetComputedStyle = win.getComputedStyle;
+            const clonedTempCanvas = clonedDoc.createElement("canvas");
+            clonedTempCanvas.width = 1;
+            clonedTempCanvas.height = 1;
+            const clonedTempCtx = clonedTempCanvas.getContext("2d");
 
-            const resolveOklch = (val: string): string => {
+            const resolveClonedOklch = (val: string): string => {
               if (!val || typeof val !== "string" || !val.includes("oklch")) return val;
-              if (tempCtx) {
-                return val.replace(/oklch\([^)]+\)/g, (match) => {
-                  try {
-                    tempCtx.fillStyle = "rgba(0,0,0,0)";
-                    tempCtx.fillStyle = match;
-                    const resolved = tempCtx.fillStyle;
-                    if (resolved === "rgba(0, 0, 0, 0)" && !match.includes("0 / 0") && !match.includes("0/0") && !match.includes("transparent")) {
-                      return match;
-                    }
+              try {
+                if (clonedTempCtx) {
+                  clonedTempCtx.fillStyle = "rgba(0,0,0,0)";
+                  clonedTempCtx.fillStyle = val;
+                  const resolved = clonedTempCtx.fillStyle;
+                  if (resolved !== "rgba(0, 0, 0, 0)") {
                     return resolved;
-                  } catch (e) {
-                    return match;
                   }
-                });
-              }
-              return val;
+                }
+              } catch (e) {}
+              return "rgb(79, 70, 229)";
             };
 
             win.getComputedStyle = function (el, pseudoElt) {
-              const style = originalGetComputedStyle(el, pseudoElt);
+              const style = originalWinGetComputedStyle(el, pseudoElt);
               return new Proxy(style, {
                 get(target, prop, receiver) {
                   const val = Reflect.get(target, prop, receiver);
@@ -310,13 +360,13 @@ export default function InboundSavesPanel({ token, onAlert }: InboundSavesPanelP
                     return function (...args: any[]) {
                       const result = val.apply(target, args);
                       if (typeof result === "string" && result.includes("oklch")) {
-                        return resolveOklch(result);
+                        return resolveClonedOklch(result);
                       }
                       return result;
                     };
                   }
                   if (typeof val === "string" && val.includes("oklch")) {
-                    return resolveOklch(val);
+                    return resolveClonedOklch(val);
                   }
                   return val;
                 }
@@ -324,8 +374,8 @@ export default function InboundSavesPanel({ token, onAlert }: InboundSavesPanelP
             };
 
             // Clean any style elements inside the cloned frame as well
-            const styleElements = clonedDoc.querySelectorAll("style");
-            styleElements.forEach(styleEl => {
+            const clonedStyles = clonedDoc.querySelectorAll("style");
+            clonedStyles.forEach(styleEl => {
               if (styleEl.textContent && styleEl.textContent.includes("oklch")) {
                 styleEl.textContent = styleEl.textContent.replace(/oklch\([^)]+\)/g, "rgb(79, 70, 229)");
               }
@@ -340,6 +390,14 @@ export default function InboundSavesPanel({ token, onAlert }: InboundSavesPanelP
       console.error("Screenshot error:", err);
       onAlert("Failed to capture image: " + err.message, "error");
     } finally {
+      // Restore styles elements text content
+      styleElements.forEach((styleEl, index) => {
+        styleEl.textContent = originalStyleTexts[index];
+      });
+
+      // Restore window.getComputedStyle
+      window.getComputedStyle = originalGetComputedStyle;
+
       // Safely restore global prototype getters
       if (ruleDescriptor) {
         Object.defineProperty(CSSRule.prototype, "cssText", ruleDescriptor);
@@ -500,7 +558,7 @@ export default function InboundSavesPanel({ token, onAlert }: InboundSavesPanelP
                       })}
 
                     {/* Floor Totals Row */}
-                    <tr className="bg-indigo-600 text-white font-extrabold border-t-2 border-slate-350 dark:border-slate-700">
+                    <tr className="bg-emerald-600 text-white font-extrabold border-t-2 border-slate-350 dark:border-slate-700">
                       <td className="p-3">{savesResult.view1.floor.label}</td>
                       <td className="p-3 text-center font-mono">{savesResult.view1.floor.totalCalls}</td>
                       <td className="p-3 text-center font-mono">{savesResult.view1.floor.pac}</td>
