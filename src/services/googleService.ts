@@ -208,14 +208,23 @@ export async function checkUserActiveState(email: string, token: string): Promis
       token
     );
     const data = await getSheetValues(REFUND_ESCALATION_SHEET_ID, "REPS_USERS!A1:G500", token);
-    if (!data || data.length < 2) return true;
+    if (!data || data.length < 1) return true;
+
+    const headers = (data[0] || []).map((h: any) => String(h || "").trim().toLowerCase());
+    const emailIdx = headers.indexOf("email");
+    const personalEmailIdx = headers.indexOf("personalemail");
+    const isActiveIdx = headers.indexOf("isactive");
+
     for (let i = 1; i < data.length; i++) {
       const row = data[i];
-      if (!row || row.length < 2) continue;
-      const corpEmail = String(row[1] || "").toLowerCase().trim();
-      const personalEmail = String(row[6] || "").toLowerCase().trim();
-      if (corpEmail === normEmail || personalEmail === normEmail) {
-        const isActive = String(row[3] || "TRUE").trim().toUpperCase() !== "FALSE";
+      if (!row) continue;
+      
+      const corpEmail = row[emailIdx !== -1 ? emailIdx : 1] ? String(row[emailIdx !== -1 ? emailIdx : 1]).toLowerCase().trim() : "";
+      const personalEmail = row[personalEmailIdx !== -1 ? personalEmailIdx : 6] ? String(row[personalEmailIdx !== -1 ? personalEmailIdx : 6]).toLowerCase().trim() : "";
+      
+      if ((corpEmail && corpEmail === normEmail) || (personalEmail && personalEmail === normEmail)) {
+        const activeCell = row[isActiveIdx !== -1 ? isActiveIdx : 3];
+        const isActive = activeCell !== undefined && activeCell !== null && String(activeCell).trim().toUpperCase() === "FALSE" ? false : true;
         return isActive;
       }
     }

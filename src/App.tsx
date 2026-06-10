@@ -107,21 +107,31 @@ export default function App() {
         await logout();
         setUser(null);
         setToken(null);
-        triggerAlert("Access Denied: Only corporate emails ending with @agmarketingflorida.com are authorized to log in.", "error");
+        triggerAlert(`Access Denied: Only corporate emails ending with @agmarketingflorida.com are authorized to log in. (Your email: ${loggedEmail || "Not Provided"})`, "error");
         return;
       }
 
-      // Check if user is active/deactivated
-      const isActive = await checkUserActiveState(loggedEmail, accessToken);
-      if (!isActive) {
-        await logout();
-        setUser(null);
-        setToken(null);
-        triggerAlert("Access Denied: Your account has been deactivated. Please contact an administrator.", "error");
-        return;
+      // 1. Fetch supervisor database privileges list first to optimize verify and bypass states
+      const supervisorsList = await getSupervisors(accessToken);
+      setSupervisors(supervisorsList);
+
+      const matchSup = supervisorsList.find(s => s.email.toLowerCase().trim() === loggedEmail);
+      const isSupervisor = !!matchSup;
+
+      // If they are not a supervisor, check their active status in the reps database
+      if (!isSupervisor) {
+        // Check if user is active/deactivated
+        const isActive = await checkUserActiveState(loggedEmail, accessToken);
+        if (!isActive) {
+          await logout();
+          setUser(null);
+          setToken(null);
+          triggerAlert(`Access Denied: Your representative account (${loggedEmail}) has been deactivated. Please contact an administrator.`, "error");
+          return;
+        }
       }
 
-      // 1. Fetch active representatives databases
+      // 2. Fetch active representatives databases
       const repsList = await getRepsList(accessToken);
 
       // Check if logged-in user name/email correlates to registered rep profile
@@ -139,12 +149,7 @@ export default function App() {
       }
       setReps(updatedReps);
 
-      // 2. Fetch supervisor database privileges list
-      const supervisorsList = await getSupervisors(accessToken);
-      setSupervisors(supervisorsList);
-
-      const matchSup = supervisorsList.find(s => s.email.toLowerCase().trim() === loggedEmail);
-      if (matchSup) {
+      if (isSupervisor && matchSup) {
         setIsSupervisorUser(true);
         setRoleMode("admin");
         setCurrentSection("admin");
