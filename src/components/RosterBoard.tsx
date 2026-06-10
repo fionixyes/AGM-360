@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from "react";
+import { motion, AnimatePresence } from "motion/react";
 import { RosterSlot } from "../types";
 import { getRosterData } from "../services/googleService";
 
@@ -19,6 +20,7 @@ export default function RosterBoard({ token, onAlert }: RosterBoardProps) {
   const [nextSlot, setNextSlot] = useState<any | null>(null);
   const [timeLeftText, setTimeLeftText] = useState({ hours: "00", minutes: "00", seconds: "00" });
   const [progressPercent, setProgressPercent] = useState(0);
+  const [rosterVisible, setRosterVisible] = useState(true);
 
   const fetchRoster = async () => {
     setLoading(true);
@@ -153,53 +155,113 @@ export default function RosterBoard({ token, onAlert }: RosterBoardProps) {
   };
 
   return (
-    <div className="bg-white dark:bg-slate-900 border-2 border-sky-600 rounded-3xl p-6 shadow-xl font-sans text-slate-800 dark:text-slate-100">
+    <motion.div
+      initial={{ opacity: 0, y: 15 }}
+      animate={{ opacity: 1, y: 0 }}
+      transition={{ duration: 0.5 }}
+      className="bg-white dark:bg-slate-900 border-2 border-sky-600 rounded-3xl p-6 shadow-xl font-sans text-slate-800 dark:text-slate-100"
+    >
       <div className="flex flex-col md:flex-row justify-between items-start md:items-center border-b-3 border-sky-600 pb-4 mb-6">
         <h2 className="text-2xl font-black font-display text-sky-600 flex items-center gap-2">
           <i className="fas fa-business-time" /> AGM Floor Support Supervisor Board
         </h2>
-        <button
+        <motion.button
+          whileHover={{ scale: 1.03 }}
+          whileTap={{ scale: 0.97 }}
           onClick={fetchRoster}
-          className="bg-sky-50 dark:bg-slate-800 hover:bg-sky-100 text-sky-600 dark:text-sky-400 font-bold text-xs py-2 px-4 rounded-xl border border-sky-200 dark:border-slate-700"
+          className="bg-sky-50 dark:bg-slate-800 hover:bg-sky-100 text-sky-600 dark:text-sky-400 font-bold text-xs py-2 px-4 rounded-xl border border-sky-200 dark:border-slate-700 cursor-pointer"
         >
           <i className="fas fa-sync" /> Refresh Schedule
-        </button>
+        </motion.button>
       </div>
 
       {/* LIVE PROGRESS BOARD PANEL */}
-      <div className="bg-gradient-to-r from-sky-800 to-sky-955 text-white p-6 rounded-2xl shadow-md mb-8 flex flex-col md:flex-row items-center justify-between gap-6 relative overflow-hidden">
-        <div className="flex-1 text-center md:text-left z-10">
-          <span className="inline-flex items-center gap-1.5 bg-green-500 text-white font-bold text-[10px] tracking-widest px-3 py-1 rounded-full uppercase shadow">
-            <span className="w-2.5 h-2.5 bg-white rounded-full animate-ping" /> Live Status
-          </span>
-          <h3 className="text-sm font-semibold tracking-widest uppercase opacity-75 mt-3">Active Floor Support:</h3>
-          <div className="text-3xl font-black font-display tracking-tight mt-1 text-yellow-350">
-            {activeSlot ? activeSlot.agent : "No Active Duty supervisor"}
+      <div className="bg-gradient-to-r from-sky-800 to-sky-950 text-white p-6 rounded-2xl shadow-lg mb-8 flex flex-col lg:flex-row items-stretch justify-between gap-6 relative overflow-hidden">
+        {/* Decorative ambient lighting backdrops */}
+        <div className="absolute top-0 right-0 w-64 h-64 bg-sky-500/10 rounded-full blur-3xl pointer-events-none" />
+        <div className="absolute -bottom-10 -left-10 w-48 h-48 bg-emerald-500/10 rounded-full blur-2xl pointer-events-none" />
+
+        {/* ACTIVE DUTY SUPERVISOR */}
+        <div className="flex-1 text-center lg:text-left z-10 flex flex-col justify-between">
+          <div>
+            <span className="inline-flex items-center gap-1.5 bg-green-500 text-white font-bold text-[10px] tracking-widest px-3 py-1 rounded-full uppercase shadow">
+              <span className="w-2 h-2 bg-white rounded-full animate-ping" /> Live Status
+            </span>
+            <h3 className="text-xs font-extrabold tracking-widest uppercase text-sky-200 mt-3.5">Active Floor Support:</h3>
+            <AnimatePresence mode="wait">
+              <motion.div
+                key={activeSlot ? activeSlot.agent : "vacant"}
+                initial={{ opacity: 0, y: 10 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={{ opacity: 0, y: -10 }}
+                transition={{ duration: 0.3 }}
+                className="text-3xl font-black font-display tracking-tight mt-1 text-yellow-350"
+              >
+                {activeSlot ? activeSlot.agent : "No Active Duty supervisor"}
+              </motion.div>
+            </AnimatePresence>
           </div>
           {activeSlot && (
-            <div className="text-xs opacity-90 mt-2 font-mono">
-              Role Shift Interval: {activeSlot.startTime} – {activeSlot.endTime} (EST)
+            <motion.div 
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              className="text-[11px] opacity-90 mt-2 font-mono bg-sky-900/45 p-1 px-2.5 rounded border border-white/5 inline-block w-fit text-left text-sky-100"
+            >
+              Role Shift Interval: <span className="font-bold text-yellow-350">{activeSlot.startTime} – {activeSlot.endTime}</span> (EST)
+            </motion.div>
+          )}
+        </div>
+
+        {/* NEXT UP IN SCHEDULE */}
+        <div className="flex-1 bg-black/20 backdrop-blur-xs border border-white/5 p-4 rounded-xl z-10 flex flex-col justify-between text-center lg:text-left">
+          <div>
+            <span className="inline-flex items-center gap-1 bg-amber-500 text-white font-bold text-[10px] tracking-widest px-2 py-0.5 rounded uppercase shadow-xs">
+              Next Up
+            </span>
+            <h3 className="text-xs font-extrabold tracking-widest uppercase text-amber-100/90 mt-3">Next Supervisor up:</h3>
+            <AnimatePresence mode="wait">
+              <motion.div
+                key={nextSlot ? nextSlot.agent : "empty"}
+                initial={{ opacity: 0, y: 10 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={{ opacity: 0, y: -10 }}
+                transition={{ duration: 0.3 }}
+                className="text-2xl font-black font-display tracking-tight mt-1 text-amber-350"
+              >
+                {nextSlot ? nextSlot.agent : "End of Schedule Day"}
+              </motion.div>
+            </AnimatePresence>
+          </div>
+          {nextSlot ? (
+            <div className="text-[11px] opacity-90 mt-2 font-mono bg-black/20 p-1 px-2.5 rounded border border-white/5 inline-block w-fit text-left text-amber-100">
+              Role Shift Interval: <span className="font-bold text-amber-300">{nextSlot.startTime} – {nextSlot.endTime}</span> (EST)
+            </div>
+          ) : (
+            <div className="text-[11px] opacity-75 mt-2 font-mono italic">
+              No further shifts scheduled for today
             </div>
           )}
         </div>
 
         {/* TIME RETENTION BLOCKS COUNTER */}
-        <div className="flex flex-col items-center bg-black/35 backdrop-blur border border-white/10 p-4 rounded-xl min-w-[240px] text-center z-10 w-full md:w-auto">
-          <span className="text-[10px] font-bold tracking-widest uppercase opacity-75 mb-2">Shift Time Left:</span>
-          <div className="flex items-center gap-1.5 justify-center font-mono">
-            <div className="text-center">
-              <span className="text-3xl font-bold font-mono">{timeLeftText.hours}</span>
-              <div className="text-[9px] uppercase opacity-75">Hrs</div>
-            </div>
-            <span className="text-2xl font-light opacity-50">:</span>
-            <div className="text-center">
-              <span className="text-3xl font-bold font-mono">{timeLeftText.minutes}</span>
-              <div className="text-[9px] uppercase opacity-75">Mins</div>
-            </div>
-            <span className="text-2xl font-light opacity-50">:</span>
-            <div className="text-center">
-              <span className="text-3xl font-bold font-mono">{timeLeftText.seconds}</span>
-              <div className="text-[9px] uppercase opacity-75">Secs</div>
+        <div className="flex flex-col justify-between items-center bg-black/35 backdrop-blur border border-white/10 p-4 rounded-xl min-w-[245px] text-center z-10 w-full lg:w-auto">
+          <div>
+            <span className="text-[10px] font-bold tracking-widest uppercase opacity-75 mb-2 block">Shift Time Left:</span>
+            <div className="flex items-center gap-1.5 justify-center font-mono">
+              <div className="text-center">
+                <span className="text-3xl font-bold font-mono text-white">{timeLeftText.hours}</span>
+                <div className="text-[9px] uppercase opacity-75">Hrs</div>
+              </div>
+              <span className="text-2xl font-light opacity-50">:</span>
+              <div className="text-center">
+                <span className="text-3xl font-bold font-mono text-white">{timeLeftText.minutes}</span>
+                <div className="text-[9px] uppercase opacity-75">Mins</div>
+              </div>
+              <span className="text-2xl font-light opacity-50">:</span>
+              <div className="text-center">
+                <span className="text-3xl font-bold font-mono text-white">{timeLeftText.seconds}</span>
+                <div className="text-[9px] uppercase opacity-75">Secs</div>
+              </div>
             </div>
           </div>
 
@@ -209,9 +271,10 @@ export default function RosterBoard({ token, onAlert }: RosterBoardProps) {
               <span>{progressPercent}%</span>
             </div>
             <div className="h-2 w-full bg-white/20 rounded-full overflow-hidden">
-              <div
+              <motion.div
+                initial={{ width: 0 }}
+                animate={{ width: `${progressPercent}%` }}
                 className="h-full bg-gradient-to-r from-green-400 to-green-600 rounded-full transition-all duration-1000"
-                style={{ width: `${progressPercent}%` }}
               />
             </div>
           </div>
@@ -219,84 +282,130 @@ export default function RosterBoard({ token, onAlert }: RosterBoardProps) {
       </div>
 
       {/* Roster day filter options */}
-      <div className="bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 p-6 rounded-2xl">
-        <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-4 mb-4">
-          <h4 className="font-bold text-gray-700 dark:text-gray-300 uppercase text-xs tracking-wider">
-            📅 Floor shifts coordinates roster
-          </h4>
-          <div className="flex flex-wrap gap-1">
-            <button
-              onClick={() => setFilterDay("all")}
-              className={`py-1.5 px-3 rounded-lg text-xs font-bold transition-all ${filterDay === "all" ? "bg-sky-600 text-white shadow-sm" : "hover:bg-slate-200 dark:hover:bg-slate-900 border border-slate-200 dark:border-slate-800 text-slate-500"}`}
+      <div className="bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 p-6 rounded-2xl shadow-sm animate-fade-in">
+        <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-4 mb-5 border-b border-slate-100 dark:border-slate-900 pb-4">
+          <div className="flex items-center gap-3">
+            <h4 className="font-bold text-gray-700 dark:text-gray-300 uppercase text-xs tracking-wider flex items-center gap-1.5">
+              📅 Floor shifts coordinates roster
+            </h4>
+            <motion.button
+              whileHover={{ scale: 1.05 }}
+              whileTap={{ scale: 0.95 }}
+              onClick={() => setRosterVisible(!rosterVisible)}
+              className="text-[11px] font-bold text-sky-600 dark:text-sky-400 hover:text-sky-800 dark:hover:text-sky-300 flex items-center gap-1.5 px-3 py-1 rounded-lg bg-sky-50 dark:bg-slate-900 border border-sky-100 dark:border-slate-800 transition-all cursor-pointer shadow-2xs"
             >
-              All Days
-            </button>
-            {DAYS.map(day => (
-              <button
-                key={day}
-                onClick={() => setFilterDay(day)}
-                className={`py-1.5 px-3 rounded-lg text-xs font-bold transition-all ${filterDay === day ? "bg-sky-600 text-white shadow-sm" : "hover:bg-slate-200 dark:hover:bg-slate-900 border border-slate-200 dark:border-slate-800 text-slate-500"}`}
-              >
-                {DAY_LABELS[day as keyof typeof DAY_LABELS]}
-              </button>
-            ))}
+              {rosterVisible ? (
+                <>
+                  <i className="fas fa-eye-slash" /> Hide Roster
+                </>
+              ) : (
+                <>
+                  <i className="fas fa-eye" /> Show Roster
+                </>
+              )}
+            </motion.button>
           </div>
+          
+          <AnimatePresence>
+            {rosterVisible && (
+              <motion.div 
+                initial={{ opacity: 0, x: 20 }}
+                animate={{ opacity: 1, x: 0 }}
+                exit={{ opacity: 0, x: 20 }}
+                className="flex flex-wrap gap-1"
+              >
+                <button
+                  onClick={() => setFilterDay("all")}
+                  className={`py-1.5 px-3 rounded-lg text-xs font-bold transition-all cursor-pointer ${filterDay === "all" ? "bg-sky-600 text-white shadow-sm" : "hover:bg-slate-200 dark:hover:bg-slate-900 border border-slate-200 dark:border-slate-800 text-slate-500"}`}
+                >
+                  All Days
+                </button>
+                {DAYS.map(day => (
+                  <button
+                    key={day}
+                    onClick={() => setFilterDay(day)}
+                    className={`py-1.5 px-3 rounded-lg text-xs font-bold transition-all cursor-pointer ${filterDay === day ? "bg-sky-600 text-white shadow-sm" : "hover:bg-slate-200 dark:hover:bg-slate-900 border border-slate-200 dark:border-slate-800 text-slate-500"}`}
+                  >
+                    {DAY_LABELS[day as keyof typeof DAY_LABELS]}
+                  </button>
+                ))}
+              </motion.div>
+            )}
+          </AnimatePresence>
         </div>
 
-        {loading ? (
-          <div className="text-center py-12">
-            <div className="animate-spin inline-block w-8 h-8 border-4 border-slate-200 border-t-sky-500 rounded-full" />
-            <p className="text-xs text-slate-400 mt-2">Connecting roster sheets...</p>
-          </div>
-        ) : (
-          <div className="overflow-x-auto border border-gray-200 dark:border-slate-850 rounded-xl">
-            <table className="w-full text-xs text-left border-collapse min-w-[700px]">
-              <thead>
-                <tr className="bg-slate-100 dark:bg-slate-950 font-bold border-b border-gray-200 dark:border-slate-800 text-slate-700 dark:text-slate-300">
-                  <th className="p-3 w-24">Shift Time</th>
-                  {DAYS.map(day => {
-                    const isFiltered = filterDay !== "all" && filterDay !== day;
-                    return (
-                      <th
-                        key={day}
-                        className={`p-3 text-center transition-all ${isFiltered ? "opacity-25" : "bg-sky-50/20"}`}
-                      >
-                        {day}
-                      </th>
-                    );
-                  })}
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-gray-100 dark:divide-slate-850">
-                {roster.map((slot, i) => (
-                  <tr key={i} className="hover:bg-slate-50 dark:hover:bg-slate-800/40">
-                    <td className="p-3 font-bold text-sky-600 dark:text-sky-400 font-mono bg-sky-50/30 dark:bg-slate-950/20 text-center">
-                      {slot.time}
-                    </td>
-                    {DAYS.map(day => {
-                      let agent = slot[day] || "";
-                      const isMerged = agent.startsWith("__MERGED__");
-                      if (isMerged) {
-                        agent = agent.replace("__MERGED__", "");
-                      }
-                      const isFiltered = filterDay !== "all" && filterDay !== day;
-
-                      return (
-                        <td
-                          key={day}
-                          className={`p-3 text-center transition-all ${isFiltered ? "opacity-25" : ""} ${isMerged ? "text-gray-400 opacity-60" : "font-semibold text-slate-800 dark:text-white"}`}
+        <AnimatePresence initial={false}>
+          {rosterVisible && (
+            <motion.div
+              initial={{ height: 0, opacity: 0 }}
+              animate={{ height: "auto", opacity: 1 }}
+              exit={{ height: 0, opacity: 0 }}
+              transition={{ duration: 0.35, ease: "easeInOut" }}
+              className="overflow-hidden"
+            >
+              {loading ? (
+                <div className="text-center py-12">
+                  <div className="animate-spin inline-block w-8 h-8 border-4 border-slate-200 border-t-sky-500 rounded-full" />
+                  <p className="text-xs text-slate-400 mt-2 font-bold">Connecting roster sheets...</p>
+                </div>
+              ) : (
+                <div className="overflow-x-auto border border-gray-200 dark:border-slate-850 rounded-xl">
+                  <table className="w-full text-xs text-left border-collapse min-w-[700px]">
+                    <thead>
+                      <tr className="bg-slate-100 dark:bg-slate-950 font-bold border-b border-gray-200 dark:border-slate-800 text-slate-700 dark:text-slate-300">
+                        <th className="p-3 w-24">Shift Time</th>
+                        {DAYS.map(day => {
+                          const isFiltered = filterDay !== "all" && filterDay !== day;
+                          return (
+                            <th
+                              key={day}
+                              className={`p-3 text-center transition-all ${isFiltered ? "opacity-25" : "bg-sky-50/20"}`}
+                            >
+                              {day}
+                            </th>
+                          );
+                        })}
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-gray-100 dark:divide-slate-850">
+                      {roster.map((slot, i) => (
+                        <motion.tr 
+                          key={i} 
+                          initial={{ opacity: 0, y: 5 }}
+                          animate={{ opacity: 1, y: 0 }}
+                          transition={{ duration: 0.2, delay: Math.min(i * 0.015, 0.2) }}
+                          className="hover:bg-slate-50 dark:hover:bg-slate-800/40"
                         >
-                          {agent ? agent : "—"}
-                        </td>
-                      );
-                    })}
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        )}
+                          <td className="p-3 font-bold text-sky-600 dark:text-sky-400 font-mono bg-sky-50/30 dark:bg-slate-950/20 text-center">
+                            {slot.time}
+                          </td>
+                          {DAYS.map(day => {
+                            let agent = slot[day] || "";
+                            const isMerged = agent.startsWith("__MERGED__");
+                            if (isMerged) {
+                              agent = agent.replace("__MERGED__", "");
+                            }
+                            const isFiltered = filterDay !== "all" && filterDay !== day;
+
+                            return (
+                              <td
+                                key={day}
+                                className={`p-3 text-center transition-all ${isFiltered ? "opacity-25" : ""} ${isMerged ? "text-gray-400 opacity-60 font-medium" : "font-semibold text-slate-800 dark:text-white"}`}
+                              >
+                                {agent ? agent : "—"}
+                              </td>
+                            );
+                          })}
+                        </motion.tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </motion.div>
+          )}
+        </AnimatePresence>
       </div>
-    </div>
+    </motion.div>
   );
 }

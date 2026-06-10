@@ -5,40 +5,40 @@ import html2canvas from "html2canvas";
 
 export const TEAM_COLORS_MAP: { [key: string]: { lightBg: string; darkBg: string; textLight: string; textDark: string; borderLight: string; borderDark: string; dotColor: string } } = {
   InternalCSSV: { // Sharks - Luis (Sky Blue)
-    lightBg: "bg-sky-50/70",
-    darkBg: "dark:bg-sky-950/40",
-    textLight: "text-sky-700",
-    textDark: "dark:text-sky-400",
-    borderLight: "border-sky-100",
-    borderDark: "dark:border-sky-900/50",
-    dotColor: "bg-sky-500"
+    lightBg: "bg-sky-100",
+    darkBg: "dark:bg-sky-950/70",
+    textLight: "text-sky-800 font-semibold",
+    textDark: "dark:text-sky-300",
+    borderLight: "border-sky-200",
+    borderDark: "dark:border-sky-900/60",
+    dotColor: "bg-sky-600"
   },
   InternalCS: { // Savengers - Sergio (Red)
-    lightBg: "bg-red-50/70",
-    darkBg: "dark:bg-red-950/45",
-    textLight: "text-red-700",
-    textDark: "dark:text-red-400",
-    borderLight: "border-red-100",
-    borderDark: "dark:border-red-900/50",
-    dotColor: "bg-red-500"
+    lightBg: "bg-red-100",
+    darkBg: "dark:bg-red-950/75",
+    textLight: "text-red-800 font-semibold",
+    textDark: "dark:text-red-300",
+    borderLight: "border-red-200",
+    borderDark: "dark:border-red-900/60",
+    dotColor: "bg-red-650"
   },
   InternalCSGR: { // Elite - Sam (Amber/Gold)
-    lightBg: "bg-amber-50/70",
-    darkBg: "dark:bg-amber-950/40",
-    textLight: "text-amber-700",
-    textDark: "dark:text-amber-400",
-    borderLight: "border-amber-100",
-    borderDark: "dark:border-amber-900/50",
-    dotColor: "bg-amber-500"
+    lightBg: "bg-amber-100",
+    darkBg: "dark:bg-amber-950/70",
+    textLight: "text-amber-850 font-semibold",
+    textDark: "dark:text-amber-300",
+    borderLight: "border-amber-200",
+    borderDark: "dark:border-amber-900/60",
+    dotColor: "bg-amber-600"
   },
   InternalCSFA: { // AGM Stars - Gabriela (Purple)
-    lightBg: "bg-purple-50/70",
-    darkBg: "dark:bg-purple-950/40",
-    textLight: "text-purple-700",
-    textDark: "dark:text-purple-400",
-    borderLight: "border-purple-100",
-    borderDark: "dark:border-purple-900/50",
-    dotColor: "bg-purple-500"
+    lightBg: "bg-purple-100",
+    darkBg: "dark:bg-purple-950/70",
+    textLight: "text-purple-800 font-semibold",
+    textDark: "dark:text-purple-300",
+    borderLight: "border-purple-200",
+    borderDark: "dark:border-purple-900/60",
+    dotColor: "bg-purple-600"
   }
 };
 
