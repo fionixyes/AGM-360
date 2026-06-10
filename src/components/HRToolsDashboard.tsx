@@ -2054,40 +2054,43 @@ export default function HRToolsDashboard({ token, supervisorName, supervisorEmai
               <table className="min-w-full text-xs text-left">
                 <thead className="bg-slate-100 text-slate-700 uppercase tracking-widest text-[9px] font-black border-b">
                   <tr>
-                    <th className="p-3">Date & Time</th>
+                    <th className="p-3">Timestamp</th>
                     <th className="p-3">Supervisor</th>
-                    <th className="p-3">Rep</th>
-                    <th className="p-3">Type</th>
-                    <th className="p-3">Subject</th>
-                    <th className="p-3">Details</th>
-                    <th className="p-3 text-center">Status</th>
+                    <th className="p-3">Employee Name</th>
+                    <th className="p-3">Warning Type</th>
+                    <th className="p-3">Offenses</th>
+                    <th className="p-3">Manager</th>
+                    <th className="p-3">Sent To</th>
+                    <th className="p-3">CC</th>
+                    <th className="p-3 text-center">Has Attachment</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y font-semibold text-slate-650">
                   {paginatedHistory().map((item, idx) => (
                     <tr key={idx} className="hover:bg-slate-50 dark:hover:bg-slate-800 border-b cursor-pointer transition-colors" onClick={() => setSelectedHistoryItem(item)}>
                       <td className="p-3 text-[10px] text-slate-405 font-mono">{item.timestamp ? new Date(item.timestamp).toLocaleString() : "N/A"}</td>
-                      <td className="p-3 font-bold text-slate-800 dark:text-slate-200">{item.supervisor}</td>
+                      <td className="p-3 font-bold text-slate-800 dark:text-slate-200">{item.supervisor || "N/A"}</td>
                       <td className="p-3">
                         <span className="font-bold block text-slate-900 dark:text-slate-100">{item.repName || "N/A"}</span>
-                        {item.repEmail && <small className="block text-[9px] text-slate-400 font-mono">{item.repEmail}</small>}
                       </td>
                       <td className="p-3">
-                        <span className={`inline-block px-2 py-0.5 rounded-full text-[9px] font-bold ${item.emailType === "Disciplinary" ? "bg-red-50 text-red-700 dark:bg-red-950/40 dark:text-red-400" : item.emailType === "Termination" ? "bg-slate-900 text-white dark:bg-slate-800" : "bg-blue-50 text-blue-800 dark:bg-blue-950/40 dark:text-blue-400"}`}>
-                          {item.emailType}
+                        <span className={`inline-block px-2 py-0.5 rounded-full text-[9px] font-bold ${item.emailType && item.emailType.includes("Written") ? "bg-red-50 text-red-700 dark:bg-red-950/40 dark:text-red-400" : item.emailType && item.emailType.includes("Termination") ? "bg-slate-900 text-white dark:bg-slate-800" : "bg-blue-50 text-blue-800 dark:bg-blue-950/40 dark:text-blue-400"}`}>
+                          {item.emailType || "N/A"}
                         </span>
                       </td>
-                      <td className="p-3 truncate max-w-xs" title={item.subject}>{item.subject}</td>
-                      <td className="p-3 truncate max-w-sm text-slate-500" title={item.details}>
-                        {item.details || <span className="text-slate-300 italic text-[10px]">No details logged</span>}
-                      </td>
+                      <td className="p-3 truncate max-w-xs" title={item.subject || item.offenses || item.details}>{item.subject || item.offenses || item.details || "N/A"}</td>
+                      <td className="p-3 text-slate-700 dark:text-slate-300">{item.manager || "N/A"}</td>
+                      <td className="p-3 font-mono text-slate-600 dark:text-slate-400">{item.sentTo || item.repEmail || "N/A"}</td>
+                      <td className="p-3 font-mono text-[10px] text-slate-500 max-w-xs truncate" title={item.cc}>{item.cc || "N/A"}</td>
                       <td className="p-3 text-center">
-                        <span className="bg-green-50 p-1 px-3.5 rounded-full text-green-700 font-bold border border-green-200 dark:bg-green-950/30 dark:text-green-400 dark:border-green-900 text-[10px]">✅ {item.status}</span>
+                        <span className={`inline-block px-2 py-0.5 rounded-full text-[10px] font-bold ${item.hasAttachment && item.hasAttachment.toLowerCase() === "yes" ? "bg-green-100 text-green-800 dark:bg-green-950/40 dark:text-green-300" : "bg-slate-100 text-slate-500"}`}>
+                          {item.hasAttachment || "No"}
+                        </span>
                       </td>
                     </tr>
                   ))}
                   {historyItems.length === 0 && (
-                    <tr><td colSpan={7} className="text-center py-12 text-slate-400">No outbound mail audits match requested filters. Verify parameters.</td></tr>
+                    <tr><td colSpan={9} className="text-center py-12 text-slate-400">No disciplinary log entries match requested filters. Verify parameters.</td></tr>
                   )}
                 </tbody>
               </table>
@@ -2142,60 +2145,68 @@ export default function HRToolsDashboard({ token, supervisorName, supervisorEmai
             <div className="p-6 space-y-4 text-xs">
               <div className="grid grid-cols-2 gap-4">
                 <div className="space-y-1">
-                  <span className="text-[10px] uppercase font-bold text-slate-400">Date & Time</span>
+                  <span className="text-[10px] uppercase font-bold text-slate-400">Timestamp</span>
                   <div className="p-2.5 bg-slate-50 dark:bg-slate-950 rounded-xl border dark:border-slate-800 font-mono text-slate-800 dark:text-slate-200 font-bold">
                     {selectedHistoryItem.timestamp ? new Date(selectedHistoryItem.timestamp).toLocaleString() : "N/A"}
                   </div>
                 </div>
                 <div className="space-y-1">
-                  <span className="text-[10px] uppercase font-bold text-slate-400">Status</span>
-                  <div className="p-2.5 bg-slate-50 dark:bg-slate-950 rounded-xl border dark:border-slate-800 font-mono text-green-700 dark:text-green-400 font-bold flex items-center gap-1.5">
-                    <span className="w-2 h-2 bg-green-500 rounded-full"></span> {selectedHistoryItem.status || "Sent"}
+                  <span className="text-[10px] uppercase font-bold text-slate-400">Has Attachment</span>
+                  <div className="p-2.5 bg-slate-50 dark:bg-slate-950 rounded-xl border dark:border-slate-800 font-bold text-slate-800 dark:text-slate-200">
+                    {selectedHistoryItem.hasAttachment || "No"}
                   </div>
-                </div>
-              </div>
-
-              <div className="space-y-1">
-                <span className="text-[10px] uppercase font-bold text-slate-400">Supervisor Oversight</span>
-                <div className="p-2.5 bg-slate-50 dark:bg-slate-950 rounded-xl border dark:border-slate-800 font-bold text-slate-800 dark:text-slate-200">
-                  {selectedHistoryItem.supervisor || "N/A"}
                 </div>
               </div>
 
               <div className="grid grid-cols-2 gap-4">
                 <div className="space-y-1">
-                  <span className="text-[10px] uppercase font-bold text-slate-400">Representative</span>
+                  <span className="text-[10px] uppercase font-bold text-slate-400">Supervisor</span>
+                  <div className="p-2.5 bg-slate-50 dark:bg-slate-950 rounded-xl border dark:border-slate-800 font-bold text-slate-800 dark:text-slate-200">
+                    {selectedHistoryItem.supervisor || "N/A"}
+                  </div>
+                </div>
+                <div className="space-y-1">
+                  <span className="text-[10px] uppercase font-bold text-slate-400">Manager</span>
+                  <div className="p-2.5 bg-slate-50 dark:bg-slate-950 rounded-xl border dark:border-slate-800 font-bold text-slate-800 dark:text-slate-200">
+                    {selectedHistoryItem.manager || "N/A"}
+                  </div>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 gap-4">
+                <div className="space-y-1">
+                  <span className="text-[10px] uppercase font-bold text-slate-400">Employee Name</span>
                   <div className="p-2.5 bg-slate-50 dark:bg-slate-950 rounded-xl border dark:border-slate-800 font-bold text-slate-800 dark:text-slate-200">
                     {selectedHistoryItem.repName || "N/A"}
                   </div>
                 </div>
                 <div className="space-y-1">
-                  <span className="text-[10px] uppercase font-bold text-slate-400">Email Address</span>
-                  <div className="p-2.5 bg-slate-50 dark:bg-slate-950 rounded-xl border dark:border-slate-800 font-mono text-slate-800 dark:text-slate-200">
-                    {selectedHistoryItem.repEmail || "N/A"}
+                  <span className="text-[10px] uppercase font-bold text-slate-400">Warning Type</span>
+                  <div className="p-2.5 bg-slate-50 dark:bg-slate-950 rounded-xl border dark:border-slate-800 font-bold text-indigo-700 dark:text-indigo-400">
+                    {selectedHistoryItem.emailType || "N/A"}
                   </div>
                 </div>
               </div>
 
               <div className="grid grid-cols-2 gap-4">
                 <div className="space-y-1">
-                  <span className="text-[10px] uppercase font-bold text-slate-400">Email Type</span>
-                  <div className="p-2.5 bg-slate-50 dark:bg-slate-950 rounded-xl border dark:border-slate-800 font-bold text-indigo-700 dark:text-indigo-400">
-                    {selectedHistoryItem.emailType || "N/A"}
+                  <span className="text-[10px] uppercase font-bold text-slate-400">Sent To</span>
+                  <div className="p-2.5 bg-slate-50 dark:bg-slate-950 rounded-xl border dark:border-slate-800 font-mono text-slate-800 dark:text-slate-200">
+                    {selectedHistoryItem.sentTo || selectedHistoryItem.repEmail || "N/A"}
                   </div>
                 </div>
                 <div className="space-y-1">
-                  <span className="text-[10px] uppercase font-bold text-slate-400">Subject Line</span>
-                  <div className="p-2.5 bg-slate-50 dark:bg-slate-950 rounded-xl border dark:border-slate-800 font-bold text-slate-800 dark:text-slate-200 truncate" title={selectedHistoryItem.subject}>
-                    {selectedHistoryItem.subject || "N/A"}
+                  <span className="text-[10px] uppercase font-bold text-slate-400">CC</span>
+                  <div className="p-2.5 bg-slate-50 dark:bg-slate-950 rounded-xl border dark:border-slate-800 font-mono text-slate-800 dark:text-slate-200">
+                    {selectedHistoryItem.cc || "N/A"}
                   </div>
                 </div>
               </div>
 
               <div className="space-y-1">
-                <span className="text-[10px] uppercase font-bold text-slate-400">Logged details</span>
+                <span className="text-[10px] uppercase font-bold text-slate-400">Offenses</span>
                 <div className="p-3 bg-slate-50 dark:bg-slate-950 rounded-xl border dark:border-slate-800 text-slate-800 dark:text-slate-200 whitespace-pre-wrap max-h-40 overflow-y-auto leading-relaxed font-semibold">
-                  {selectedHistoryItem.details || <span className="text-slate-300 italic text-[10px]">No details logged.</span>}
+                  {selectedHistoryItem.subject || selectedHistoryItem.offenses || selectedHistoryItem.details || <span className="text-slate-300 italic text-[10px]">No offenses logged.</span>}
                 </div>
               </div>
             </div>
