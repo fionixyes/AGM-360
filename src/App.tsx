@@ -3,6 +3,7 @@ import { User } from "firebase/auth";
 import { initAuth, googleSignIn, logout } from "./services/firebaseAuth";
 import { getRepsList, getSupervisors } from "./services/googleService";
 import { Supervisor, StoredCalculation } from "./types";
+import agmLogo from "./assets/images/agm_logo_1781112260053.png";
 
 // Modular Tools Elements Components Imports
 import RefundCalculator from "./components/RefundCalculator";
@@ -28,6 +29,7 @@ export default function App() {
   const [supervisors, setSupervisors] = useState<Supervisor[]>([]);
   const [currentUserRepName, setCurrentUserRepName] = useState("");
   const [isSupervisorUser, setIsSupervisorUser] = useState(false);
+  const [popupBlocked, setPopupBlocked] = useState(false);
 
   // App Layout States
   const [currentSection, setCurrentSection] = useState<"calculator" | "extensions" | "status" | "formatter" | "admin" | "survey">("calculator");
@@ -141,6 +143,7 @@ export default function App() {
 
   const handleSignInGoogle = async () => {
     setLoadingApp(true);
+    setPopupBlocked(false);
     try {
       const res = await googleSignIn();
       if (res) {
@@ -151,7 +154,17 @@ export default function App() {
       }
     } catch (err: any) {
       console.error("Sign-in error details:", err);
-      if (err.code === "auth/popup-closed-by-user" || String(err.message || "").includes("popup-closed-by-user") || String(err).includes("popup-closed-by-user")) {
+      const isPopupBlockedErr = err.code === "auth/popup-blocked" || 
+                                String(err.message || "").includes("popup-blocked") || 
+                                String(err).includes("popup-blocked");
+      const isPopupClosedErr = err.code === "auth/popup-closed-by-user" || 
+                               String(err.message || "").includes("popup-closed-by-user") || 
+                               String(err).includes("popup-closed-by-user");
+
+      if (isPopupBlockedErr) {
+        setPopupBlocked(true);
+        triggerAlert("Workspace SSO redirection popup blocked. Please open this app in a New Tab to authenticate safely.", "error");
+      } else if (isPopupClosedErr) {
         triggerAlert("Handshake cancelled. If you are using the AI Studio preview, please click the 'Open in New tab' button in the top right header to log in safely.", "error");
       } else {
         triggerAlert("Authentication cancelled or aborted: " + err.message, "error");
@@ -209,9 +222,12 @@ export default function App() {
           </div>
 
           {/* Logo badge */}
-          <div className="w-20 h-20 bg-gradient-to-br from-indigo-600 to-indigo-850 text-white rounded-2xl flex items-center justify-center text-4xl shadow-xl mb-6">
-            <i className="fas fa-crown" />
-          </div>
+          <img 
+            src={agmLogo} 
+            alt="AGM Logo" 
+            className="w-20 h-20 rounded-2xl object-cover shadow-xl mb-6 border-2 border-indigo-200 dark:border-indigo-950" 
+            referrerPolicy="no-referrer"
+          />
 
           <h1 className="text-3xl font-black font-display tracking-tight text-transparent bg-clip-text bg-gradient-to-r from-indigo-600 to-indigo-850">
             AGM 360 Suite
@@ -233,6 +249,20 @@ export default function App() {
               <i className="fab fa-google text-lg" /> Connect with Google Account
             </button>
             
+            {popupBlocked && (
+              <div className="p-4 bg-amber-50 dark:bg-amber-950/40 border-2 border-amber-400 dark:border-amber-900 text-amber-900 dark:text-amber-250 rounded-2xl text-xs text-left leading-relaxed space-y-2 animate-pulse shadow-sm">
+                <div className="font-extrabold flex items-center gap-1.5 text-amber-950 dark:text-amber-100">
+                  <i className="fas fa-exclamation-triangle text-amber-500 text-sm" /> Sign-In Popup Blocked!
+                </div>
+                <p className="opacity-90">
+                  Due to sandbox restrictions on the **Google AI Studio Preview iframe**, the Google Auth window was blocked.
+                </p>
+                <div className="bg-amber-100/80 dark:bg-amber-950/65 p-2 rounded-xl border border-amber-200/50 dark:border-amber-900 font-bold block text-center">
+                  👉 Click <strong className="underline text-indigo-700 dark:text-indigo-300">"Open in New Tab"</strong> in the top-right of your editor header, then click sign-in there!
+                </div>
+              </div>
+            )}
+
             {/* Helpful tip for iframe restrictions */}
             <div className="p-3 bg-indigo-50/50 dark:bg-slate-900/60 rounded-xl border border-indigo-100/50 dark:border-indigo-950/40 text-[11px] text-indigo-900 dark:text-indigo-300 leading-normal text-left">
               <strong className="block text-indigo-950 dark:text-indigo-250 mb-0.5"><i className="fas fa-info-circle mr-1" /> Auth Troubleshooting:</strong>
@@ -268,9 +298,12 @@ export default function App() {
       <header className="bg-white dark:bg-slate-905 border-b border-gray-200 dark:border-slate-850 sticky top-0 z-40">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-3.5 flex flex-col md:flex-row justify-between items-center gap-4">
           <div className="flex items-center gap-3">
-            <div className="w-10 h-10 bg-gradient-to-br from-indigo-600 to-indigo-800 text-white rounded-xl flex items-center justify-center text-xl shadow">
-              <i className="fas fa-crown" />
-            </div>
+            <img 
+              src={agmLogo} 
+              alt="AGM Logo" 
+              className="w-10 h-10 rounded-xl object-cover shadow border border-indigo-200 dark:border-indigo-950" 
+              referrerPolicy="no-referrer"
+            />
             <div>
               <h1 className="text-xl font-black font-display tracking-tight text-slate-950 dark:text-white">
                 AGM 360 Suite

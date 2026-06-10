@@ -571,184 +571,356 @@ export async function searchRefundStatus(orderNumber: string, name: string, toke
   async function queryTab(tab: string) {
     console.log(`Querying Sheet Tab '${tab}' in spreadsheet: ${NEW_REFUND_SHEET_ID}`);
     let values: any[] = [];
+    let isSampled = false;
+    let headerRowIndex = 0;
+    let col = { ...defaultCol };
+    let header: string[] = [];
+
     try {
-      // Query A:AZ without a hardcoded row limit to dynamically load all rows in real time
-      values = await getSheetValues(NEW_REFUND_SHEET_ID, `${tab}!A:AZ`, token);
-    } catch (e) {
-      console.warn(`Failed to retrieve values for fallback tab '${tab}'`, e);
-      return { matches: [], headerRowIndex: 0, header: [], valuesCount: 0, valuesRaw: [], col: defaultCol };
+      // 1. Fetch only the first 15 rows of columns A to AZ to detect schemas and map columns rapidly
+      const sample = await getSheetValues(NEW_REFUND_SHEET_ID, `${tab}!A1:AZ15`, token);
+      if (sample && sample.length > 0) {
+        // Detect header row index from the sample
+        let maxHeaderScore = -1;
+
+        for (let i = 0; i < Math.min(sample.length, 15); i++) {
+          const row = sample[i];
+          if (!row || row.length === 0) continue;
+
+          let score = 0;
+          for (const cell of row) {
+            if (!cell) continue;
+            const cellVal = String(cell).trim().toLowerCase();
+
+            // 1. Order Number Key Matching
+            if (
+              ["order#", "order #", "order number", "order number #", "order id", "order_id", "orderid"].includes(cellVal) ||
+              (cellVal.includes("order") && !cellVal.includes("type") && !cellVal.includes("class") && !cellVal.includes("amount") && !cellVal.includes("status") && !cellVal.includes("date"))
+            ) {
+              score += 15;
+            }
+            // 2. Client Profile Name Key Matching
+            else if (
+              ["client profile", "customer name", "client", "customer", "customer_name"].includes(cellVal) ||
+              (cellVal.includes("name") && !cellVal.includes("class") && !cellVal.includes("type") && !cellVal.includes("status") && !cellVal.includes("date") && !cellVal.includes("amount") && !cellVal.includes("order"))
+            ) {
+              score += 15;
+            }
+            // 3. Refund Class/Type Key Matching
+            else if (
+              ["refund class", "refund type", "refund class (col z)", "class", "type", "refund category", "refund_class"].includes(cellVal) ||
+              (cellVal.includes("refund") && (cellVal.includes("class") || cellVal.includes("type") || cellVal.includes("category")))
+            ) {
+              score += 10;
+            }
+            // 4. Amount Refunded Key Matching
+            else if (
+              ["amount refunded", "amount refunded (col ab)", "refunded amount", "amount", "refund amount"].includes(cellVal) ||
+              (cellVal.includes("amount") && !cellVal.includes("date") && !cellVal.includes("status"))
+            ) {
+              score += 10;
+            }
+            // 5. Stage Status Key Matching
+            else if (
+              ["stage status", "stage", "status", "refund status", "stage status (col ac)"].includes(cellVal) ||
+              (cellVal.includes("status") && !cellVal.includes("date") && !cellVal.includes("amount"))
+            ) {
+              score += 10;
+            }
+            // 6. Request Date Key Matching
+            else if (
+              ["requested date", "request date", "date requested", "requested", "request date (col ad)"].includes(cellVal) ||
+              ((cellVal.includes("request") || cellVal.includes("requested")) && cellVal.includes("date"))
+            ) {
+              score += 10;
+            }
+            // 7. Sent Date Key Matching
+            else if (
+              ["sent date", "date sent", "sent", "date processed", "sent date (col ae)"].includes(cellVal) ||
+              ((cellVal.includes("sent") || cellVal.includes("process")) && cellVal.includes("date"))
+            ) {
+              score += 10;
+            }
+            // 8. ETA Key Matching
+            else if (
+              ["eta", "eta date", "estimated", "estimated arrival", "eta date (col ah)"].includes(cellVal) ||
+              cellVal.includes("eta") || cellVal.includes("estimated")
+            ) {
+              score += 5;
+            }
+            // 9. Comment/Notes Key Matching
+            else if (
+              ["comments", "comment", "notes", "description", "comments (col q)", "comments/alternative numbers"].includes(cellVal) ||
+              cellVal.includes("comment") || cellVal.includes("note")
+            ) {
+              score += 5;
+            }
+          }
+
+          if (score > maxHeaderScore && score >= 20) {
+            maxHeaderScore = score;
+            headerRowIndex = i;
+          }
+        }
+
+        if (maxHeaderScore === -1) {
+          for (let i = 0; i < Math.min(sample.length, 5); i++) {
+            if (sample[i] && sample[i].some(v => String(v).trim().length > 0)) {
+              headerRowIndex = i;
+              break;
+            }
+          }
+        }
+
+        header = (sample[headerRowIndex] || []).map(h => String(h).trim().toLowerCase());
+
+        for (let j = 0; j < header.length; j++) {
+          const cellVal = header[j];
+          if (!cellVal) continue;
+          if (
+            ["order#", "order #", "order number", "order number #", "order id", "order_id", "orderid"].includes(cellVal) ||
+            (cellVal.includes("order") && !cellVal.includes("type") && !cellVal.includes("class") && !cellVal.includes("amount") && !cellVal.includes("status") && !cellVal.includes("date") && !cellVal.includes("alternative"))
+          ) {
+            col.order = j;
+          } else if (
+            ["client profile", "customer name", "client", "customer"].includes(cellVal) ||
+            (cellVal.includes("name") && !cellVal.includes("class") && !cellVal.includes("type") && !cellVal.includes("status") && !cellVal.includes("date") && !cellVal.includes("amount"))
+          ) {
+            col.name = j;
+          } else if (
+            ["refund class", "refund type", "refund class (col z)", "class", "type", "refund category", "refund_class"].includes(cellVal) ||
+            (cellVal.includes("refund") && (cellVal.includes("class") || cellVal.includes("type") || cellVal.includes("category")))
+          ) {
+            col.refundType = j;
+          } else if (
+            ["amount refunded", "amount refunded (col ab)", "refunded amount", "amount", "refund amount"].includes(cellVal) ||
+            (cellVal.includes("amount") && !cellVal.includes("date") && !cellVal.includes("status") && !cellVal.includes("order") && !cellVal.includes("name") && !cellVal.includes("type") && !cellVal.includes("class"))
+          ) {
+            col.amount = j;
+          } else if (
+            ["stage status", "stage", "status", "refund status", "stage status (col ac)"].includes(cellVal) ||
+            (cellVal.includes("status") && !cellVal.includes("date"))
+          ) {
+            col.status = j;
+          } else if (
+            ["requested date", "request date", "date requested", "requested", "request date (col ad)"].includes(cellVal) ||
+            (((cellVal.includes("request") || cellVal.includes("requested")) && cellVal.includes("date")) && !cellVal.includes("sent"))
+          ) {
+            col.requestedDate = j;
+          } else if (
+            ["sent date", "date sent", "sent", "date processed", "sent date (col ae)"].includes(cellVal) ||
+            (((cellVal.includes("sent") || cellVal.includes("process")) && cellVal.includes("date")) && !cellVal.includes("request"))
+          ) {
+            col.sentDate = j;
+          } else if (
+            ["eta", "eta date", "estimated", "estimated arrival", "eta date (col ah)"].includes(cellVal) ||
+            cellVal.includes("eta") || cellVal.includes("estimated")
+          ) {
+            col.eta = j;
+          } else if (
+            ["comments", "comment", "notes", "description", "comments (col q)", "comments/alternative numbers"].includes(cellVal) ||
+            cellVal.includes("comment") || cellVal.includes("note")
+          ) {
+            col.comment = j;
+          }
+        }
+
+        // Determine max required column index to build a highly tight bounding range
+        const maxMappedColIndex = Math.max(
+          col.name,
+          col.order,
+          col.refundType,
+          col.amount,
+          col.status,
+          col.requestedDate,
+          col.sentDate,
+          col.eta,
+          col.comment,
+          35 // absolute fallback of AJ (index 35)
+        );
+
+        // Convert index to column letter (A to ZZ)
+        const getColumnLetterLocal = (colIndex: number): string => {
+          let temp = colIndex;
+          let letter = "";
+          while (temp >= 0) {
+            letter = String.fromCharCode((temp % 26) + 65) + letter;
+            temp = Math.floor(temp / 26) - 1;
+          }
+          return letter;
+        };
+
+        const targetLetter = getColumnLetterLocal(maxMappedColIndex);
+        console.log(`Dynamic Column Mapping complete! Maximum column needed: ${targetLetter} (Index ${maxMappedColIndex}). Requesting range: A:${targetLetter}`);
+
+        // Fetch just columns A to targetLetter! This saves massive memory & bandwidth on large sheets, perfectly scale support 100,500+ rows
+        const responseData = await getSheetValues(NEW_REFUND_SHEET_ID, `${tab}!A:${targetLetter}`, token);
+        if (responseData) {
+          values = responseData;
+          isSampled = true;
+        }
+      }
+    } catch (sampleErr) {
+      console.warn("Failed dynamic sampling fetch, falling back to full sheet fetch:", sampleErr);
+    }
+
+    if (!isSampled) {
+      try {
+        // Fallback to traditional full block fetch if dynamic sample fails (e.g. Empty sheet tabs)
+        values = await getSheetValues(NEW_REFUND_SHEET_ID, `${tab}!A:AZ`, token) || [];
+      } catch (e) {
+        console.warn(`Failed to retrieve values for fallback tab '${tab}'`, e);
+        return { matches: [], headerRowIndex: 0, header: [], valuesCount: 0, valuesRaw: [], col: defaultCol };
+      }
     }
 
     if (!values || values.length < 1) {
       return { matches: [], headerRowIndex: 0, header: [], valuesCount: 0, valuesRaw: [], col: defaultCol };
     }
 
-    // Use an advanced scoring metric to perfectly detect which row constitutes the actual table header.
-    let headerRowIndex = 0;
-    let maxHeaderScore = -1;
+    // If we fell back to the full sheet range, run full range headers mapping
+    if (!isSampled) {
+      let maxHeaderScore = -1;
+      for (let i = 0; i < Math.min(values.length, 15); i++) {
+        const row = values[i];
+        if (!row || row.length === 0) continue;
 
-    for (let i = 0; i < Math.min(values.length, 15); i++) {
-      const row = values[i];
-      if (!row || row.length === 0) continue;
+        let score = 0;
+        for (const cell of row) {
+          if (!cell) continue;
+          const cellVal = String(cell).trim().toLowerCase();
 
-      let score = 0;
-      for (const cell of row) {
-        if (!cell) continue;
-        const cellVal = String(cell).trim().toLowerCase();
+          if (
+            ["order#", "order #", "order number", "order number #", "order id", "order_id", "orderid"].includes(cellVal) ||
+            (cellVal.includes("order") && !cellVal.includes("type") && !cellVal.includes("class") && !cellVal.includes("amount") && !cellVal.includes("status") && !cellVal.includes("date"))
+          ) {
+            score += 15;
+          }
+          else if (
+            ["client profile", "customer name", "client", "customer", "customer_name"].includes(cellVal) ||
+            (cellVal.includes("name") && !cellVal.includes("class") && !cellVal.includes("type") && !cellVal.includes("status") && !cellVal.includes("date") && !cellVal.includes("amount") && !cellVal.includes("order"))
+          ) {
+            score += 15;
+          }
+          else if (
+            ["refund class", "refund type", "refund class (col z)", "class", "type", "refund category", "refund_class"].includes(cellVal) ||
+            (cellVal.includes("refund") && (cellVal.includes("class") || cellVal.includes("type") || cellVal.includes("category")))
+          ) {
+            score += 10;
+          }
+          else if (
+            ["amount refunded", "amount refunded (col ab)", "refunded amount", "amount", "refund amount"].includes(cellVal) ||
+            (cellVal.includes("amount") && !cellVal.includes("date") && !cellVal.includes("status"))
+          ) {
+            score += 10;
+          }
+          else if (
+            ["stage status", "stage", "status", "refund status", "stage status (col ac)"].includes(cellVal) ||
+            (cellVal.includes("status") && !cellVal.includes("date") && !cellVal.includes("amount"))
+          ) {
+            score += 10;
+          }
+          else if (
+            ["requested date", "request date", "date requested", "requested", "request date (col ad)"].includes(cellVal) ||
+            ((cellVal.includes("request") || cellVal.includes("requested")) && cellVal.includes("date"))
+          ) {
+            score += 10;
+          }
+          else if (
+            ["sent date", "date sent", "sent", "date processed", "sent date (col ae)"].includes(cellVal) ||
+            ((cellVal.includes("sent") || cellVal.includes("process")) && cellVal.includes("date"))
+          ) {
+            score += 10;
+          }
+          else if (
+            ["eta", "eta date", "estimated", "estimated arrival", "eta date (col ah)"].includes(cellVal) ||
+            cellVal.includes("eta") || cellVal.includes("estimated")
+          ) {
+            score += 5;
+          }
+          else if (
+            ["comments", "comment", "notes", "description", "comments (col q)", "comments/alternative numbers"].includes(cellVal) ||
+            cellVal.includes("comment") || cellVal.includes("note")
+          ) {
+            score += 5;
+          }
+        }
 
-        // 1. Order Number Key Matching
+        if (score > maxHeaderScore && score >= 20) {
+          maxHeaderScore = score;
+          headerRowIndex = i;
+        }
+      }
+
+      if (maxHeaderScore === -1) {
+        for (let i = 0; i < Math.min(values.length, 5); i++) {
+          if (values[i] && values[i].some(v => String(v).trim().length > 0)) {
+            headerRowIndex = i;
+            break;
+          }
+        }
+      }
+
+      header = (values[headerRowIndex] || []).map(h => String(h).trim().toLowerCase());
+
+      for (let j = 0; j < header.length; j++) {
+        const cellVal = header[j];
+        if (!cellVal) continue;
+        
         if (
           ["order#", "order #", "order number", "order number #", "order id", "order_id", "orderid"].includes(cellVal) ||
-          (cellVal.includes("order") && !cellVal.includes("type") && !cellVal.includes("class") && !cellVal.includes("amount") && !cellVal.includes("status") && !cellVal.includes("date"))
+          (cellVal.includes("order") && !cellVal.includes("type") && !cellVal.includes("class") && !cellVal.includes("amount") && !cellVal.includes("status") && !cellVal.includes("date") && !cellVal.includes("alternative"))
         ) {
-          score += 15;
+          col.order = j;
         }
-        // 2. Client Profile Name Key Matching
         else if (
-          ["client profile", "customer name", "client", "customer", "customer_name"].includes(cellVal) ||
-          (cellVal.includes("name") && !cellVal.includes("class") && !cellVal.includes("type") && !cellVal.includes("status") && !cellVal.includes("date") && !cellVal.includes("amount") && !cellVal.includes("order"))
+          ["client profile", "customer name", "client", "customer"].includes(cellVal) ||
+          (cellVal.includes("name") && !cellVal.includes("class") && !cellVal.includes("type") && !cellVal.includes("status") && !cellVal.includes("date") && !cellVal.includes("amount"))
         ) {
-          score += 15;
+          col.name = j;
         }
-        // 3. Refund Class/Type Key Matching
         else if (
           ["refund class", "refund type", "refund class (col z)", "class", "type", "refund category", "refund_class"].includes(cellVal) ||
           (cellVal.includes("refund") && (cellVal.includes("class") || cellVal.includes("type") || cellVal.includes("category")))
         ) {
-          score += 10;
+          col.refundType = j;
         }
-        // 4. Amount Refunded Key Matching
         else if (
           ["amount refunded", "amount refunded (col ab)", "refunded amount", "amount", "refund amount"].includes(cellVal) ||
-          (cellVal.includes("amount") && !cellVal.includes("date") && !cellVal.includes("status"))
+          (cellVal.includes("amount") && !cellVal.includes("date") && !cellVal.includes("status") && !cellVal.includes("order") && !cellVal.includes("name") && !cellVal.includes("type") && !cellVal.includes("class"))
         ) {
-          score += 10;
+          col.amount = j;
         }
-        // 5. Stage Status Key Matching
         else if (
           ["stage status", "stage", "status", "refund status", "stage status (col ac)"].includes(cellVal) ||
-          (cellVal.includes("status") && !cellVal.includes("date") && !cellVal.includes("amount"))
+          (cellVal.includes("status") && !cellVal.includes("date"))
         ) {
-          score += 10;
+          col.status = j;
         }
-        // 6. Request Date Key Matching
         else if (
           ["requested date", "request date", "date requested", "requested", "request date (col ad)"].includes(cellVal) ||
-          ((cellVal.includes("request") || cellVal.includes("requested")) && cellVal.includes("date"))
+          (((cellVal.includes("request") || cellVal.includes("requested")) && cellVal.includes("date")) && !cellVal.includes("sent"))
         ) {
-          score += 10;
+          col.requestedDate = j;
         }
-        // 7. Sent Date Key Matching
         else if (
           ["sent date", "date sent", "sent", "date processed", "sent date (col ae)"].includes(cellVal) ||
-          ((cellVal.includes("sent") || cellVal.includes("process")) && cellVal.includes("date"))
+          (((cellVal.includes("sent") || cellVal.includes("process")) && cellVal.includes("date")) && !cellVal.includes("request"))
         ) {
-          score += 10;
+          col.sentDate = j;
         }
-        // 8. ETA Key Matching
         else if (
           ["eta", "eta date", "estimated", "estimated arrival", "eta date (col ah)"].includes(cellVal) ||
           cellVal.includes("eta") || cellVal.includes("estimated")
         ) {
-          score += 5;
+          col.eta = j;
         }
-        // 9. Comment/Notes Key Matching
         else if (
           ["comments", "comment", "notes", "description", "comments (col q)", "comments/alternative numbers"].includes(cellVal) ||
           cellVal.includes("comment") || cellVal.includes("note")
         ) {
-          score += 5;
+          col.comment = j;
         }
-      }
-
-      // Check if this row is the best match (minimum criteria is matching at least 2 distinct headers, scoring >= 20)
-      if (score > maxHeaderScore && score >= 20) {
-        maxHeaderScore = score;
-        headerRowIndex = i;
-      }
-    }
-
-    // Default to first non-empty block if no row meets the multi-column schema scoring criteria
-    if (maxHeaderScore === -1) {
-      for (let i = 0; i < Math.min(values.length, 5); i++) {
-        if (values[i] && values[i].some(v => String(v).trim().length > 0)) {
-          headerRowIndex = i;
-          break;
-        }
-      }
-    }
-
-    const header = (values[headerRowIndex] || []).map(h => String(h).trim().toLowerCase());
-    
-    // Perform dynamic mapping calculations with mutual-exclusion checks to prevent cross-column mapping pollution
-    const col = { ...defaultCol };
-    
-    for (let j = 0; j < header.length; j++) {
-      const cellVal = header[j];
-      if (!cellVal) continue;
-      
-      // Order Number (Slot Y = 24)
-      if (
-        ["order#", "order #", "order number", "order number #", "order id", "order_id", "orderid"].includes(cellVal) ||
-        (cellVal.includes("order") && !cellVal.includes("type") && !cellVal.includes("class") && !cellVal.includes("amount") && !cellVal.includes("status") && !cellVal.includes("date") && !cellVal.includes("alternative"))
-      ) {
-        col.order = j;
-      }
-      // Client Profile Name (Slot W = 22)
-      else if (
-        ["client profile", "customer name", "client", "customer"].includes(cellVal) ||
-        (cellVal.includes("name") && !cellVal.includes("class") && !cellVal.includes("type") && !cellVal.includes("status") && !cellVal.includes("date") && !cellVal.includes("amount"))
-      ) {
-        col.name = j;
-      }
-      // Refund Class (Slot Z = 25)
-      else if (
-        ["refund class", "refund type", "refund class (col z)", "class", "type", "refund category", "refund_class"].includes(cellVal) ||
-        (cellVal.includes("refund") && (cellVal.includes("class") || cellVal.includes("type") || cellVal.includes("category")))
-      ) {
-        col.refundType = j;
-      }
-      // Amount Refunded (Slot AB = 27)
-      else if (
-        ["amount refunded", "amount refunded (col ab)", "refunded amount", "amount", "refund amount"].includes(cellVal) ||
-        (cellVal.includes("amount") && !cellVal.includes("date") && !cellVal.includes("status") && !cellVal.includes("order") && !cellVal.includes("name") && !cellVal.includes("type") && !cellVal.includes("class"))
-      ) {
-        col.amount = j;
-      }
-      // Stage Status (Slot AC = 28)
-      else if (
-        ["stage status", "stage", "status", "refund status", "stage status (col ac)"].includes(cellVal) ||
-        (cellVal.includes("status") && !cellVal.includes("date"))
-      ) {
-        col.status = j;
-      }
-      // Request Date (Slot AD = 29)
-      else if (
-        ["requested date", "request date", "date requested", "requested", "request date (col ad)"].includes(cellVal) ||
-        (((cellVal.includes("request") || cellVal.includes("requested")) && cellVal.includes("date")) && !cellVal.includes("sent"))
-      ) {
-        col.requestedDate = j;
-      }
-      // Sent Date (Slot AE = 30)
-      else if (
-        ["sent date", "date sent", "sent", "date processed", "sent date (col ae)"].includes(cellVal) ||
-        (((cellVal.includes("sent") || cellVal.includes("process")) && cellVal.includes("date")) && !cellVal.includes("request"))
-      ) {
-        col.sentDate = j;
-      }
-      // ETA (Slot AH = 33)
-      else if (
-        ["eta", "eta date", "estimated", "estimated arrival", "eta date (col ah)"].includes(cellVal) ||
-        cellVal.includes("eta") || cellVal.includes("estimated")
-      ) {
-        col.eta = j;
-      }
-      // Comments (Slot Q = 16)
-      else if (
-        ["comments", "comment", "notes", "description", "comments (col q)", "comments/alternative numbers"].includes(cellVal) ||
-        cellVal.includes("comment") || cellVal.includes("note")
-      ) {
-        col.comment = j;
       }
     }
     
@@ -1509,7 +1681,13 @@ function buildMimeMultipart(
 }
 
 function getColumnLetter(colIndex: number): string {
-  return String.fromCharCode(65 + colIndex);
+  let temp = colIndex;
+  let letter = "";
+  while (temp >= 0) {
+    letter = String.fromCharCode((temp % 26) + 65) + letter;
+    temp = Math.floor(temp / 26) - 1;
+  }
+  return letter;
 }
 
 async function getSheetIdByName(spreadsheetId: string, sheetName: string, token: string): Promise<number> {
