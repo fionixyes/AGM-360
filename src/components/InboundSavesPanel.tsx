@@ -256,7 +256,7 @@ export default function InboundSavesPanel({ token, onAlert }: InboundSavesPanelP
         const s_linear = Math.pow(Math.max(0, s_lms), 3);
 
         const r_linear = 4.0767416621 * l_linear - 3.3077115913 * m_linear + 0.2309699292 * s_linear;
-        const g_linear = -1.2684380046 * l_linear + 2.6097574011 * m_linear - 0.3413193965 * s_linear;
+        const g_linear = -1.2684380046 * l_linear + 2.6097574011 * m_linear - 0.3413193951 * s_linear;
         const b_linear = -0.0041960863 * l_linear - 0.7034186147 * m_linear + 1.7076147010 * s_linear;
 
         const gamma = (coeff: number) => {
@@ -287,12 +287,6 @@ export default function InboundSavesPanel({ token, onAlert }: InboundSavesPanelP
       return cssString.replace(/oklch\([^)]+\)/gi, (match) => parseOklchAndConvertToRgb(match));
     };
 
-    // Keep backups of the main window overrides
-    const originalDescriptors: { [key: string]: PropertyDescriptor } = {};
-    let originalGetPropertyValueRef: any = null;
-    let originalCssTextDescriptor: PropertyDescriptor | null = null;
-    let originalRuleCssTextDescriptor: PropertyDescriptor | null = null;
-
     const styleElements = Array.from(document.querySelectorAll("style"));
     const originalStyleTexts = styleElements.map(el => el.textContent || "");
 
@@ -304,6 +298,12 @@ export default function InboundSavesPanel({ token, onAlert }: InboundSavesPanelP
 
     onAlert("Rendering high-quality image preview via html2canvas...", "info");
 
+    // Backup original global APIs
+    const originalGetComputedStyle = window.getComputedStyle;
+    const originalGetPropertyValue = CSSStyleDeclaration.prototype.getPropertyValue;
+    const originalCssTextDescriptor = Object.getOwnPropertyDescriptor(CSSStyleDeclaration.prototype, "cssText");
+    const originalRuleCssTextDescriptor = Object.getOwnPropertyDescriptor(CSSRule.prototype, "cssText");
+
     // Dynamic style elements replacement (non-destructive fallback)
     try {
       styleElements.forEach(styleEl => {
@@ -313,121 +313,100 @@ export default function InboundSavesPanel({ token, onAlert }: InboundSavesPanelP
       });
     } catch (_) {}
 
-    // Apply the proxies and prototypes to a Window context
-    const patchContext = (winContext: any) => {
+    // Method to patch window object APIs safely
+    const patchWindowContext = (win: any) => {
       try {
-        if (!winContext.CSSStyleDeclaration || !winContext.CSSStyleDeclaration.prototype) return;
-        const proto = winContext.CSSStyleDeclaration.prototype;
+        if (!win) return;
 
-        // 1. Patch getPropertyValue
-        const origGetPropValue = proto.getPropertyValue;
-        if (origGetPropValue && !(origGetPropValue as any).__patched) {
-          const patched = function(this: any, prop: string) {
-            const val = origGetPropValue.call(this, prop);
-            return convertOklchStringToRgb(val);
+        // 1. Patch getComputedStyle with a secure proxy
+        if (win.getComputedStyle) {
+          const origGetComp = win.getComputedStyle;
+          win.getComputedStyle = function(el: Element, pseudoElt?: string | null) {
+            const style = origGetComp(el, pseudoElt);
+            if (!style) return style;
+
+            return new Proxy(style, {
+              get(target, prop) {
+                if (prop === "getPropertyValue") {
+                  return function(this: any, name: string) {
+                    const originalVal = target.getPropertyValue(name);
+                    return convertOklchStringToRgb(originalVal);
+                  };
+                }
+                if (prop === "cssText") {
+                  return convertOklchStringToRgb(target.cssText);
+                }
+                const val = target[prop as any];
+                if (typeof val === "function") {
+                  return val.bind(target);
+                }
+                if (typeof val === "string" && val.includes("oklch")) {
+                  return convertOklchStringToRgb(val);
+                }
+                return val;
+              }
+            });
           };
-          (patched as any).__patched = true;
-          proto.getPropertyValue = patched;
-          if (winContext === window) {
-            originalGetPropertyValueRef = origGetPropValue;
-          }
         }
 
-        // 2. Patch CSSStyleDeclaration.prototype properties dynamically!
-        // This covers element.style.color, element.style.backgroundColor etc. of BOTH inline and computed styles!
-        const propertyNames = Object.getOwnPropertyNames(proto);
-        propertyNames.forEach(propName => {
-          // Skip methods, length, etc.
-          if (typeof proto[propName] === 'function' || propName === 'length' || propName === 'parentRule') {
-            return;
+        // 2. Patch prototype getPropertyValue securely
+        if (win.CSSStyleDeclaration && win.CSSStyleDeclaration.prototype) {
+          const proto = win.CSSStyleDeclaration.prototype;
+          const origGetProp = proto.getPropertyValue;
+          if (origGetProp) {
+            proto.getPropertyValue = function(this: any, name: string) {
+              const val = origGetProp.call(this, name);
+              return convertOklchStringToRgb(val);
+            };
           }
-          try {
-            const desc = Object.getOwnPropertyDescriptor(proto, propName);
-            if (desc && desc.get && !(desc.get as any).__patched) {
-              const origGet = desc.get;
-              const origSet = desc.set;
-              const patchedGet = function(this: any) {
-                try {
-                  const val = origGet.call(this);
-                  return convertOklchStringToRgb(val);
-                } catch (_) {
-                  return "";
+
+          // 3. Patch cssText on prototype
+          const styleDesc = Object.getOwnPropertyDescriptor(proto, "cssText");
+          if (styleDesc && styleDesc.get) {
+            const origGetText = styleDesc.get;
+            const origSetText = styleDesc.set;
+            Object.defineProperty(proto, "cssText", {
+              get() {
+                return convertOklchStringToRgb(origGetText.call(this));
+              },
+              set(val) {
+                if (origSetText) {
+                  origSetText.call(this, convertOklchStringToRgb(val));
                 }
-              };
-              (patchedGet as any).__patched = true;
-              
-              Object.defineProperty(proto, propName, {
-                get: patchedGet,
-                set: origSet ? function(this: any, val: any) {
-                  try {
-                    origSet.call(this, convertOklchStringToRgb(val));
-                  } catch (_) {}
-                } : undefined,
-                configurable: true,
-                enumerable: desc.enumerable
-              });
-
-              if (winContext === window) {
-                originalDescriptors[propName] = desc;
-              }
-            }
-          } catch (_) {}
-        });
-
-        // 3. Patch cssText on CSSStyleDeclaration prototype
-        const styleDesc = Object.getOwnPropertyDescriptor(proto, "cssText");
-        if (styleDesc && styleDesc.get && !(styleDesc.get as any).__patched) {
-          const origGetText = styleDesc.get;
-          const origSetText = styleDesc.set;
-          const patchedGetText = function(this: any) {
-            const val = origGetText.call(this);
-            return convertOklchStringToRgb(val);
-          };
-          (patchedGetText as any).__patched = true;
-          Object.defineProperty(proto, "cssText", {
-            get: patchedGetText,
-            set: origSetText ? function(this: any, val: any) {
-              origSetText.call(this, convertOklchStringToRgb(val));
-            } : undefined,
-            configurable: true,
-            enumerable: true
-          });
-          if (winContext === window) {
-            originalCssTextDescriptor = styleDesc;
+              },
+              configurable: true,
+              enumerable: true
+            });
           }
         }
 
         // 4. Patch cssText on CSSRule prototype
-        if (winContext.CSSRule && winContext.CSSRule.prototype) {
-          const ruleDesc = Object.getOwnPropertyDescriptor(winContext.CSSRule.prototype, "cssText");
-          if (ruleDesc && ruleDesc.get && !(ruleDesc.get as any).__patched) {
+        if (win.CSSRule && win.CSSRule.prototype) {
+          const ruleDesc = Object.getOwnPropertyDescriptor(win.CSSRule.prototype, "cssText");
+          if (ruleDesc && ruleDesc.get) {
             const origGetRule = ruleDesc.get;
             const origSetRule = ruleDesc.set;
-            const patchedGetRule = function(this: any) {
-              const val = origGetRule.call(this);
-              return convertOklchStringToRgb(val);
-            };
-            (patchedGetRule as any).__patched = true;
-            Object.defineProperty(winContext.CSSRule.prototype, "cssText", {
-              get: patchedGetRule,
-              set: origSetRule ? function(this: any, val: any) {
-                origSetRule.call(this, convertOklchStringToRgb(val));
-              } : undefined,
+            Object.defineProperty(win.CSSRule.prototype, "cssText", {
+              get() {
+                return convertOklchStringToRgb(origGetRule.call(this));
+              },
+              set(val) {
+                if (origSetRule) {
+                  origSetRule.call(this, convertOklchStringToRgb(val));
+                }
+              },
               configurable: true,
               enumerable: true
             });
-            if (winContext === window) {
-              originalRuleCssTextDescriptor = ruleDesc;
-            }
           }
         }
       } catch (err) {
-        console.warn("Failed patching context:", err);
+        console.warn("Failed to patch window context:", err);
       }
     };
 
-    // Apply patches to the master parent window/document
-    patchContext(window);
+    // Apply patch on main window to intercept styles from initial DOM tree queries
+    patchWindowContext(window);
 
     try {
       const isDark = document.documentElement.classList.contains("dark");
@@ -439,14 +418,29 @@ export default function InboundSavesPanel({ token, onAlert }: InboundSavesPanelP
         onclone: (clonedDoc) => {
           const win = clonedDoc.defaultView;
           if (win) {
-            // Apply equal patches inside the dynamic iframe execution scope
-            patchContext(win);
+            // Patch the iframe's distinct window context to capture everything inside the render loop
+            patchWindowContext(win);
 
-            // Directly clean style tag text content in the iframe
+            // Clean any dynamic style elements cloned into the iframe
             const clonedStyles = clonedDoc.querySelectorAll("style");
             clonedStyles.forEach(styleEl => {
               if (styleEl.textContent && styleEl.textContent.includes("oklch")) {
                 styleEl.textContent = convertOklchStringToRgb(styleEl.textContent);
+              }
+            });
+
+            // Clean any inline styles inside the cloned document structure
+            const clonedElements = clonedDoc.querySelectorAll("*");
+            clonedElements.forEach(item => {
+              const htmlEl = item as HTMLElement;
+              if (htmlEl && htmlEl.style) {
+                for (let i = 0; i < htmlEl.style.length; i++) {
+                  const key = htmlEl.style[i];
+                  const val = htmlEl.style.getPropertyValue(key);
+                  if (val && val.includes("oklch")) {
+                    htmlEl.style.setProperty(key, convertOklchStringToRgb(val));
+                  }
+                }
               }
             });
           }
@@ -459,33 +453,20 @@ export default function InboundSavesPanel({ token, onAlert }: InboundSavesPanelP
       console.error("Screenshot error:", err);
       onAlert("Failed to capture image: " + err.message, "error");
     } finally {
-      // Restore style elements text contents
+      // Clean up / Restore style elements on the main document
       styleElements.forEach((styleEl, index) => {
         styleEl.textContent = originalStyleTexts[index];
       });
 
-      const proto = CSSStyleDeclaration.prototype;
+      // Restore main window globals
+      window.getComputedStyle = originalGetComputedStyle;
+      CSSStyleDeclaration.prototype.getPropertyValue = originalGetPropertyValue;
 
-      // Restore CSSStyleDeclaration getters
-      Object.keys(originalDescriptors).forEach(propName => {
-        try {
-          Object.defineProperty(proto, propName, originalDescriptors[propName]);
-        } catch (_) {}
-      });
-
-      // Restore getPropertyValue
-      if (originalGetPropertyValueRef) {
-        proto.getPropertyValue = originalGetPropertyValueRef;
-      }
-
-      // Restore cssText descriptor
       if (originalCssTextDescriptor) {
         try {
-          Object.defineProperty(proto, "cssText", originalCssTextDescriptor);
+          Object.defineProperty(CSSStyleDeclaration.prototype, "cssText", originalCssTextDescriptor);
         } catch (_) {}
       }
-
-      // Restore CSSRule prototype
       if (originalRuleCssTextDescriptor && CSSRule && CSSRule.prototype) {
         try {
           Object.defineProperty(CSSRule.prototype, "cssText", originalRuleCssTextDescriptor);
