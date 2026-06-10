@@ -81,6 +81,52 @@ const handleSupervisorWebhook = async (req: express.Request, res: express.Respon
 app.post("/api/supervisor-webhook", handleSupervisorWebhook);
 app.post("/api/supervisor-webhooks", handleSupervisorWebhook);
 
+// API Route: Gmail Proxy to bypass browser CORS limits on Gmail REST API
+app.post("/api/gmail-proxy", async (req, res) => {
+  try {
+    const { endpoint, method, body } = req.body;
+    const authHeader = req.headers.authorization;
+
+    if (!endpoint) {
+      return res.status(400).json({ success: false, error: "Endpoint is required" });
+    }
+
+    if (!endpoint.startsWith("https://gmail.googleapis.com/")) {
+      return res.status(400).json({ success: false, error: "Only gmail.googleapis.com requests can be proxied." });
+    }
+
+    const headers: Record<string, string> = {
+      "Content-Type": "application/json",
+    };
+    if (authHeader) {
+      headers["Authorization"] = authHeader;
+    }
+
+    const response = await fetch(endpoint, {
+      method: method || "POST",
+      headers,
+      body: body ? JSON.stringify(body) : undefined,
+    });
+
+    const responseStatus = response.status;
+    const responseText = await response.text();
+
+    if (responseStatus === 204 || !responseText) {
+      return res.status(responseStatus).end();
+    }
+
+    try {
+      const json = JSON.parse(responseText);
+      res.status(responseStatus).json(json);
+    } catch {
+      res.status(responseStatus).send(responseText);
+    }
+  } catch (error: any) {
+    console.error("Error in Gmail API proxy:", error);
+    res.status(500).json({ success: false, error: error.toString() });
+  }
+});
+
 // Health check endpoint
 app.get("/api/health", (req, res) => {
   res.json({ status: "ok" });

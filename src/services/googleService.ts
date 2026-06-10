@@ -62,12 +62,36 @@ export interface InboundSaveRow {
 // === GENERIC GOOGLE API REQUESTS ===
 
 async function callGoogleAPI(endpoint: string, options: RequestInit, token: string): Promise<any> {
-  const headers = {
-    ...options.headers,
-    Authorization: `Bearer ${token}`,
-  };
+  let targetUrl = endpoint;
+  let fetchOptions = { ...options };
 
-  const response = await fetch(endpoint, { ...options, headers });
+  // Since Gmail API blocks CORS requests from standard browsers, we proxy all Google Gmail API requests through our NodeJS server backend.
+  if (endpoint.includes("gmail.googleapis.com")) {
+    targetUrl = "/api/gmail-proxy";
+    
+    // We decode and bundle the request parameters safely into a JSON body payload
+    const bodyObj = options.body ? JSON.parse(options.body as string) : undefined;
+    
+    fetchOptions = {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "Authorization": `Bearer ${token}`
+      },
+      body: JSON.stringify({
+        endpoint: endpoint,
+        method: options.method || "POST",
+        body: bodyObj
+      })
+    };
+  } else {
+    fetchOptions.headers = {
+      ...options.headers,
+      Authorization: `Bearer ${token}`
+    };
+  }
+
+  const response = await fetch(targetUrl, fetchOptions);
   if (!response.ok) {
     const errorBody = await response.text();
     if (response.status === 401) {
