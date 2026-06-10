@@ -201,22 +201,22 @@ export default function ApprovalEmailForm({ token, senderEmail, onAlert }: Appro
     } else if (activeSubTab === "law") {
       return `
         <div style="font-family:'Inter', Arial, sans-serif; max-width:800px; margin:0 auto; color:#0f172a; padding:10px;">
-          <h2 style="color:#1d4ed8; font-size:20px; font-weight:800; letter-spacing:0.5px; border-bottom:2px solid #1d4ed8; padding-bottom:12px; margin:0 0 25px 0; text-transform:uppercase;">LAW ENFORCEMENT NOTIFICATION</h2>
+          <h2 style="color:#dc2626; font-size:20px; font-weight:800; letter-spacing:0.5px; border-bottom:2px solid #dc2626; padding-bottom:12px; margin:0 0 25px 0; text-transform:uppercase;">LAW ENFORCEMENT NOTIFICATION</h2>
           <p style="margin:0 0 20px 0; font-size:14px; line-height:1.6; color:#334155;">Team,</p>
           <p style="margin:0 0 20px 0; font-size:14px; line-height:1.6; color:#334155;">I am reporting an interaction involving a law enforcement agency regarding one of our customers, in accordance with the required procedure.</p>
           
-          <div style="margin:20px 0; padding:20px; background-color:#f8fafc; border-radius:8px; border:1px solid #e2e8f0; border-left:4px solid #1d4ed8;">
+          <div style="margin:20px 0; padding:20px; background-color:#f8fafc; border-radius:8px; border:1px solid #e2e8f0; border-left:4px solid #dc2626;">
             <h3 style="margin:0 0 15px 0; color:#0f172a; font-size:14px; font-weight:800; text-transform:uppercase; letter-spacing:0.5px;">1. CUSTOMER INFORMATION</h3>
             <table style="width:100%; border-collapse:collapse; font-size:14px;">
               <tr><td style="padding:8px 0; color:#475569; width:180px; font-weight:500;">Customer Name:</td><td style="padding:8px 0; font-weight:700; color:#0f172a; text-transform:uppercase;">${customerName || "N/A"}</td></tr>
               <tr><td style="padding:8px 0; color:#475569; font-weight:500;">Phone Number:</td><td style="padding:8px 0; font-weight:700; color:#0f172a;">${lawPhone || "N/A"}</td></tr>
               <tr><td style="padding:8px 0; color:#475569; font-weight:500;">Email:</td><td style="padding:8px 0; font-weight:700; color:#0f172a;">${lawEmail || "N/A"}</td></tr>
               <tr><td style="padding:8px 0; color:#475569; font-weight:500;">Order #:</td><td style="padding:8px 0; font-weight:700; color:#0f172a; text-transform:uppercase;">${orderNumbers || "N/A"}</td></tr>
-              <tr><td style="padding:8px 0; color:#475569; font-weight:500;">Lead ID:</td><td style="padding:8px 0; font-weight:700; color:#0f172a;">${lawLeadId || "N/A"}</td></tr>
+              ${lawLeadId ? `<tr><td style="padding:8px 0; color:#475569; font-weight:500; vertical-align:top;">Lead ID URL:</td><td style="padding:8px 0; vertical-align:top;">${formatLeadIdUrls(lawLeadId)}</td></tr>` : ""}
             </table>
           </div>
 
-          <div style="margin:20px 0; padding:20px; background-color:#fef2f2; border-radius:8px; border:1px solid #fee2e2; border-left:4px solid #ef4444;">
+          <div style="margin:20px 0; padding:20px; background-color:#fef2f2; border-radius:8px; border:1px solid #fee2e2; border-left:4px solid #dc2626;">
             <h3 style="margin:0 0 15px 0; color:#0f172a; font-size:14px; font-weight:800; text-transform:uppercase; letter-spacing:0.5px;">2. LAW ENFORCEMENT INFORMATION</h3>
             <table style="width:100%; border-collapse:collapse; font-size:14px;">
               <tr><td style="padding:8px 0; color:#475569; width:180px; font-weight:500;">Agency Name:</td><td style="padding:8px 0; font-weight:700; color:#0f172a; text-transform:uppercase;">${lawAgency || "N/A"}</td></tr>
@@ -241,30 +241,30 @@ export default function ApprovalEmailForm({ token, senderEmail, onAlert }: Appro
             ${sigLine}
           </div>
           <div style="margin-top:35px; padding-top:20px; border-top:1px solid #e2e8f0; color:#94a3b8; font-size:11px; text-align:center; font-family:monospace;">
-            Sent via AGM Refund Approval Email Tool<br>${timeDisplay}
+            Sent via AGM Law Enforcement Contacts Tool<br>${timeDisplay}
           </div>
         </div>
       `;
     } else {
       return `
         <div style="font-family:'Inter', Arial, sans-serif; max-width:800px; margin:0 auto; color:#0f172a; padding:10px;">
-          <h2 style="color:#1d4ed8; font-size:20px; font-weight:800; letter-spacing:0.5px; border-bottom:2px solid #1d4ed8; padding-bottom:12px; margin:0 0 25px 0; text-transform:uppercase;">CALL RECORDING REQUEST</h2>
+          <h2 style="color:#b45309; font-size:20px; font-weight:800; letter-spacing:0.5px; border-bottom:2px solid #b45309; padding-bottom:12px; margin:0 0 25px 0; text-transform:uppercase;">CALL RECORDING REQUEST</h2>
           <p style="margin-bottom:20px; font-size:14px; color:#334155;">Hello System Operations,</p>
           <p style="margin-bottom:20px; font-size:14px; color:#334155;">Please assist with retrieving the call recording for the following customer based on their request.</p>
 
-          <div style="margin:20px 0; padding:20px; background-color:#f1f5f9; border-radius:8px; border:1px solid #e2e8f0; border-left:4px solid #64748b;">
+          <div style="margin:20px 0; padding:20px; background-color:#f8fafc; border-radius:8px; border:1px solid #e2e8f0; border-left:4px solid #b45309;">
             <h3 style="margin:0 0 15px 0; color:#0f172a; font-size:14px; font-weight:800; text-transform:uppercase; letter-spacing:0.5px;">Customer Profile Data Coordinates</h3>
             <table style="width:100%; border-collapse:collapse; font-size:14px;">
               <tr><td style="padding:6px 0; width:150px; color:#475569;">Customer Name:</td><td style="font-weight:700; color:#0f172a; text-transform:uppercase;">${customerName || "N/A"}</td></tr>
               <tr><td style="padding:6px 0; color:#475569;">Phone Number:</td><td style="font-weight:700; color:#0f172a;">${recPhone || "N/A"}</td></tr>
               <tr><td style="padding:6px 0; color:#475569;">Email:</td><td style="font-weight:700; color:#0f172a;">${recEmail || "N/A"}</td></tr>
               <tr><td style="padding:6px 0; color:#475569;">Order #:</td><td style="font-weight:700; color:#0f172a; text-transform:uppercase;">${orderNumbers || "N/A"}</td></tr>
-              <tr><td style="padding:6px 0; color:#475569;">Lead ID:</td><td style="font-weight:700; color:#0f172a;">${recLeadId || "N/A"}</td></tr>
+              ${recLeadId ? `<tr><td style="padding:6px 0; color:#475569; vertical-align:top;">Lead ID URL:</td><td style="vertical-align:top;">${formatLeadIdUrls(recLeadId)}</td></tr>` : ""}
             </table>
           </div>
 
-          <div style="margin:20px 0; padding:20px; background-color:#fffdf5; border-radius:8px; border:1px solid #fef3c7; border-left:4px solid #f59e0b;">
-            <h4 style="margin:0 0 8px 0; color:#92400e; font-size:14px; font-weight:800; text-transform:uppercase;">Reason for Recording Request</h4>
+          <div style="margin:20px 0; padding:20px; background-color:#fffdf5; border-radius:8px; border:1px solid #fef3c7; border-left:4px solid #b45309;">
+            <h4 style="margin:0 0 8px 0; color:#b45309; font-size:14px; font-weight:800; text-transform:uppercase;">Reason for Recording Request</h4>
             <p style="margin:0; font-size:14px; color:#334155; line-height:1.5; white-space:pre-wrap;">${recReason || "No context reason defined."}</p>
           </div>
 
@@ -277,7 +277,7 @@ export default function ApprovalEmailForm({ token, senderEmail, onAlert }: Appro
             ${sigLine}
           </div>
           <div style="margin-top:35px; padding-top:20px; border-top:1px solid #e2e8f0; color:#94a3b8; font-size:11px; text-align:center; font-family:monospace;">
-            Sent via AGM Refund Approval Email Tool<br>${timeDisplay}
+            Sent via AGM Call Recording Request Tool<br>${timeDisplay}
           </div>
         </div>
       `;
@@ -379,6 +379,18 @@ export default function ApprovalEmailForm({ token, senderEmail, onAlert }: Appro
     setCallSummary("");
     setRefundAmount("");
     setManagerReview("");
+    setLawPhone("");
+    setLawEmail("");
+    setLawLeadId("");
+    setLawAgency("");
+    setLawOfficer("");
+    setLawOfficerContact("");
+    setLawSummary("");
+    setLawActionTaken("");
+    setRecPhone("");
+    setRecEmail("");
+    setRecLeadId("");
+    setRecReason("");
     setSignatureImage(null);
     setAttachments([]);
     setSelectedTo([]);

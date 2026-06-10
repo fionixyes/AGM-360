@@ -1703,11 +1703,10 @@ function buildMimeMultipart(
     cc ? `Cc: ${cc}` : "",
     `Subject: =?utf-8?B?${utf8ToBase64(subject)}?=`,
     "MIME-Version: 1.0",
-    `Content-Type: multipart/mixed; boundary="${boundaryMixed}"`,
-    ""
+    `Content-Type: multipart/mixed; boundary="${boundaryMixed}"`
   ].filter(h => h !== "").join("\r\n");
 
-  const mimeLines: string[] = [headers];
+  const mimeLines: string[] = [headers, ""];
 
   // Start multipart mixed division
   mimeLines.push(`--${boundaryMixed}`);
@@ -1723,7 +1722,7 @@ function buildMimeMultipart(
   // If inline image signature has been provided, inject in HTML
   let processedHtml = htmlBody;
   if (signatureBase64) {
-    processedHtml = processedHtml.replace(/cid:signature/g, "signature_emb");
+    processedHtml = processedHtml.replace(/cid:signature/g, "cid:signature_emb");
   }
 
   const base64Html = utf8ToBase64(processedHtml);
