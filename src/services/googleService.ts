@@ -1645,7 +1645,7 @@ export async function sendGmailHTML(
   const base64UrlSafe = utf8ToBase64Url(rawMime);
 
   return await callGoogleAPI(
-    "https://gmail.googleapis.com/v1/users/me/messages/send",
+    "https://gmail.googleapis.com/gmail/v1/users/me/messages/send",
     {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -1672,7 +1672,7 @@ export async function createGmailDraft(
   const base64UrlSafe = utf8ToBase64Url(rawMime);
 
   return await callGoogleAPI(
-    "https://gmail.googleapis.com/v1/users/me/drafts",
+    "https://gmail.googleapis.com/gmail/v1/users/me/drafts",
     {
       method: "POST",
       headers: { "Content-Type": "application/json" },
