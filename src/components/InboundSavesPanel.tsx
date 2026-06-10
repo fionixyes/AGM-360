@@ -288,11 +288,10 @@ export default function InboundSavesPanel({ token, onAlert }: InboundSavesPanelP
     };
 
     // Keep backups of the main window overrides
-    const ruleDescriptor = Object.getOwnPropertyDescriptor(CSSRule.prototype, "cssText");
-    const styleDescriptor = Object.getOwnPropertyDescriptor(CSSStyleDeclaration.prototype, "cssText");
-    const originalGetPropertyValue = CSSStyleDeclaration.prototype.getPropertyValue;
-    const originalGetComputedStyle = window.getComputedStyle;
-    const originalStyleSheetsDescriptor = Object.getOwnPropertyDescriptor(Document.prototype, "styleSheets");
+    const originalDescriptors: { [key: string]: PropertyDescriptor } = {};
+    let originalGetPropertyValueRef: any = null;
+    let originalCssTextDescriptor: PropertyDescriptor | null = null;
+    let originalRuleCssTextDescriptor: PropertyDescriptor | null = null;
 
     const styleElements = Array.from(document.querySelectorAll("style"));
     const originalStyleTexts = styleElements.map(el => el.textContent || "");
@@ -314,221 +313,121 @@ export default function InboundSavesPanel({ token, onAlert }: InboundSavesPanelP
       });
     } catch (_) {}
 
-    // A system to proxy stylesheets and block oklch values from leaking to html2canvas parser
-    const setupStyleSheetsProxyOnDoc = (targetDoc: any) => {
+    // Apply the proxies and prototypes to a Window context
+    const patchContext = (winContext: any) => {
       try {
-        const proxyStyleDecl = (styleDecl: CSSStyleDeclaration) => {
-          return new Proxy(styleDecl, {
-            get(target, prop, receiver) {
-              if (prop === "getPropertyValue") {
-                return function(this: any, name: string) {
-                  const originalVal = target.getPropertyValue(name);
-                  return convertOklchStringToRgb(originalVal);
-                };
-              }
-              if (prop === "cssText") {
-                return convertOklchStringToRgb(target.cssText);
-              }
-              const val = Reflect.get(target, prop, receiver);
-              if (typeof val === "string" && val.includes("oklch")) {
-                return convertOklchStringToRgb(val);
-              }
-              return val;
-            }
-          });
-        };
+        if (!winContext.CSSStyleDeclaration || !winContext.CSSStyleDeclaration.prototype) return;
+        const proto = winContext.CSSStyleDeclaration.prototype;
 
-        const proxyRule = (rule: CSSRule): CSSRule => {
-          return new Proxy(rule, {
-            get(target, prop, receiver) {
-              if (prop === "cssText") {
-                return convertOklchStringToRgb(target.cssText);
-              }
-              if (prop === "style" && "style" in target) {
-                return proxyStyleDecl((target as any).style);
-              }
-              return Reflect.get(target, prop, receiver);
-            }
-          });
-        };
-
-        const proxyRuleList = (ruleList: CSSRuleList): CSSRuleList => {
-          return new Proxy(ruleList, {
-            get(target, prop, receiver) {
-              if (prop === "length") {
-                return target.length;
-              }
-              if (prop === "item") {
-                return function(index: number) {
-                  const rule = target.item(index);
-                  return rule ? proxyRule(rule) : null;
-                };
-              }
-              const index = Number(prop);
-              if (!isNaN(index)) {
-                const rule = target[index];
-                return rule ? proxyRule(rule) : undefined;
-              }
-              return Reflect.get(target, prop, receiver);
-            }
-          });
-        };
-
-        const proxyStyleSheet = (sheet: CSSStyleSheet): CSSStyleSheet => {
-          return new Proxy(sheet, {
-            get(target, prop, receiver) {
-              if (prop === "cssRules" || prop === "rules") {
-                try {
-                  const rules = target.cssRules;
-                  return proxyRuleList(rules);
-                } catch (e) {
-                  // CORS fallback
-                }
-              }
-              return Reflect.get(target, prop, receiver);
-            }
-          });
-        };
-
-        // Cache the original getter descriptor on Document prototype if not already done
-        const origDesc = Object.getOwnPropertyDescriptor(Document.prototype, "styleSheets");
-        Object.defineProperty(targetDoc, "styleSheets", {
-          get() {
-            const originalList = origDesc?.get?.call(this) || (this as any).__originalStyleSheets;
-            if (!originalList) return originalList;
-
-            return new Proxy(originalList, {
-              get(target, prop, receiver) {
-                if (prop === "length") {
-                  return target.length;
-                }
-                if (prop === "item") {
-                  return function(index: number) {
-                    const sheet = target.item(index);
-                    return sheet ? proxyStyleSheet(sheet as CSSStyleSheet) : null;
-                  };
-                }
-                const index = Number(prop);
-                if (!isNaN(index)) {
-                  const sheet = target[index];
-                  return sheet ? proxyStyleSheet(sheet as CSSStyleSheet) : undefined;
-                }
-                return Reflect.get(target, prop, receiver);
-              }
-            });
-          },
-          configurable: true,
-          enumerable: true
-        });
-      } catch (err) {
-        console.warn("Failed styleSheets proxy setup on doc:", err);
-      }
-    };
-
-    // Apply the proxies and prototypes to a Window and Document context
-    const patchContext = (winContext: any, docContext: any) => {
-      try {
         // 1. Patch getPropertyValue
-        if (winContext.CSSStyleDeclaration && winContext.CSSStyleDeclaration.prototype) {
-          const originalGetPropertyValue = winContext.CSSStyleDeclaration.prototype.getPropertyValue;
-          if (originalGetPropertyValue && !originalGetPropertyValue.__patched) {
-            const patched = function(this: any, prop: string) {
-              const val = originalGetPropertyValue.call(this, prop);
-              return convertOklchStringToRgb(val);
-            };
-            (patched as any).__patched = true;
-            winContext.CSSStyleDeclaration.prototype.getPropertyValue = patched;
+        const origGetPropValue = proto.getPropertyValue;
+        if (origGetPropValue && !(origGetPropValue as any).__patched) {
+          const patched = function(this: any, prop: string) {
+            const val = origGetPropValue.call(this, prop);
+            return convertOklchStringToRgb(val);
+          };
+          (patched as any).__patched = true;
+          proto.getPropertyValue = patched;
+          if (winContext === window) {
+            originalGetPropertyValueRef = origGetPropValue;
           }
         }
 
-        // 2. Patch cssText on CSSStyleDeclaration prototype
-        if (winContext.CSSStyleDeclaration && winContext.CSSStyleDeclaration.prototype) {
-          const styleDesc = Object.getOwnPropertyDescriptor(winContext.CSSStyleDeclaration.prototype, "cssText");
-          if (styleDesc && styleDesc.get) {
-            Object.defineProperty(winContext.CSSStyleDeclaration.prototype, "cssText", {
-              get() {
-                const val = styleDesc.get!.call(this);
-                return convertOklchStringToRgb(val);
-              },
-              set(val) {
-                if (styleDesc.set) {
-                  styleDesc.set.call(this, convertOklchStringToRgb(val));
+        // 2. Patch CSSStyleDeclaration.prototype properties dynamically!
+        // This covers element.style.color, element.style.backgroundColor etc. of BOTH inline and computed styles!
+        const propertyNames = Object.getOwnPropertyNames(proto);
+        propertyNames.forEach(propName => {
+          // Skip methods, length, etc.
+          if (typeof proto[propName] === 'function' || propName === 'length' || propName === 'parentRule') {
+            return;
+          }
+          try {
+            const desc = Object.getOwnPropertyDescriptor(proto, propName);
+            if (desc && desc.get && !(desc.get as any).__patched) {
+              const origGet = desc.get;
+              const origSet = desc.set;
+              const patchedGet = function(this: any) {
+                try {
+                  const val = origGet.call(this);
+                  return convertOklchStringToRgb(val);
+                } catch (_) {
+                  return "";
                 }
-              },
-              configurable: true,
-              enumerable: true
-            });
+              };
+              (patchedGet as any).__patched = true;
+              
+              Object.defineProperty(proto, propName, {
+                get: patchedGet,
+                set: origSet ? function(this: any, val: any) {
+                  try {
+                    origSet.call(this, convertOklchStringToRgb(val));
+                  } catch (_) {}
+                } : undefined,
+                configurable: true,
+                enumerable: desc.enumerable
+              });
+
+              if (winContext === window) {
+                originalDescriptors[propName] = desc;
+              }
+            }
+          } catch (_) {}
+        });
+
+        // 3. Patch cssText on CSSStyleDeclaration prototype
+        const styleDesc = Object.getOwnPropertyDescriptor(proto, "cssText");
+        if (styleDesc && styleDesc.get && !(styleDesc.get as any).__patched) {
+          const origGetText = styleDesc.get;
+          const origSetText = styleDesc.set;
+          const patchedGetText = function(this: any) {
+            const val = origGetText.call(this);
+            return convertOklchStringToRgb(val);
+          };
+          (patchedGetText as any).__patched = true;
+          Object.defineProperty(proto, "cssText", {
+            get: patchedGetText,
+            set: origSetText ? function(this: any, val: any) {
+              origSetText.call(this, convertOklchStringToRgb(val));
+            } : undefined,
+            configurable: true,
+            enumerable: true
+          });
+          if (winContext === window) {
+            originalCssTextDescriptor = styleDesc;
           }
         }
 
-        // 3. Patch cssText on CSSRule prototype
+        // 4. Patch cssText on CSSRule prototype
         if (winContext.CSSRule && winContext.CSSRule.prototype) {
           const ruleDesc = Object.getOwnPropertyDescriptor(winContext.CSSRule.prototype, "cssText");
-          if (ruleDesc && ruleDesc.get) {
+          if (ruleDesc && ruleDesc.get && !(ruleDesc.get as any).__patched) {
+            const origGetRule = ruleDesc.get;
+            const origSetRule = ruleDesc.set;
+            const patchedGetRule = function(this: any) {
+              const val = origGetRule.call(this);
+              return convertOklchStringToRgb(val);
+            };
+            (patchedGetRule as any).__patched = true;
             Object.defineProperty(winContext.CSSRule.prototype, "cssText", {
-              get() {
-                const val = ruleDesc.get!.call(this);
-                return convertOklchStringToRgb(val);
-              },
-              set(val) {
-                if (ruleDesc.set) {
-                  ruleDesc.set.call(this, convertOklchStringToRgb(val));
-                }
-              },
+              get: patchedGetRule,
+              set: origSetRule ? function(this: any, val: any) {
+                origSetRule.call(this, convertOklchStringToRgb(val));
+              } : undefined,
               configurable: true,
               enumerable: true
             });
+            if (winContext === window) {
+              originalRuleCssTextDescriptor = ruleDesc;
+            }
           }
         }
-
-        // 4. Patch getComputedStyle
-        if (winContext.getComputedStyle) {
-          const origGetComp = winContext.getComputedStyle;
-          if (!origGetComp.__patched) {
-            const patchedGetComputedStyle = function(el: Element, pseudoElt?: string | null) {
-              const style = origGetComp(el, pseudoElt);
-              return new Proxy(style, {
-                get(target, prop, receiver) {
-                  if (prop === "getPropertyValue") {
-                    return function(this: any, name: string) {
-                      const originalVal = target.getPropertyValue(name);
-                      return convertOklchStringToRgb(originalVal);
-                    };
-                  }
-                  if (prop === "cssText") {
-                    return convertOklchStringToRgb(target.cssText);
-                  }
-                  const val = Reflect.get(target, prop, receiver);
-                  if (typeof val === "function") {
-                    return function(...args: any[]) {
-                      const result = val.apply(target, args);
-                      if (typeof result === "string" && result.includes("oklch")) {
-                        return convertOklchStringToRgb(result);
-                      }
-                      return result;
-                    };
-                  }
-                  if (typeof val === "string" && val.includes("oklch")) {
-                    return convertOklchStringToRgb(val);
-                  }
-                  return val;
-                }
-              });
-            };
-            (patchedGetComputedStyle as any).__patched = true;
-            winContext.getComputedStyle = patchedGetComputedStyle;
-          }
-        }
-
-        // 5. Setup styleSheets proxy on document
-        setupStyleSheetsProxyOnDoc(docContext);
       } catch (err) {
         console.warn("Failed patching context:", err);
       }
     };
 
     // Apply patches to the master parent window/document
-    patchContext(window, document);
+    patchContext(window);
 
     try {
       const isDark = document.documentElement.classList.contains("dark");
@@ -540,8 +439,8 @@ export default function InboundSavesPanel({ token, onAlert }: InboundSavesPanelP
         onclone: (clonedDoc) => {
           const win = clonedDoc.defaultView;
           if (win) {
-            // Apply equal comprehensive patches inside the dynamic iframe execution scope
-            patchContext(win, clonedDoc);
+            // Apply equal patches inside the dynamic iframe execution scope
+            patchContext(win);
 
             // Directly clean style tag text content in the iframe
             const clonedStyles = clonedDoc.querySelectorAll("style");
@@ -560,31 +459,38 @@ export default function InboundSavesPanel({ token, onAlert }: InboundSavesPanelP
       console.error("Screenshot error:", err);
       onAlert("Failed to capture image: " + err.message, "error");
     } finally {
-      // Restore styles elements text content
+      // Restore style elements text contents
       styleElements.forEach((styleEl, index) => {
         styleEl.textContent = originalStyleTexts[index];
       });
 
-      // Restore window.getComputedStyle
-      window.getComputedStyle = originalGetComputedStyle;
+      const proto = CSSStyleDeclaration.prototype;
 
-      // Safely restore global prototype getters
-      if (ruleDescriptor) {
-        Object.defineProperty(CSSRule.prototype, "cssText", ruleDescriptor);
-      }
-      if (styleDescriptor) {
-        Object.defineProperty(CSSStyleDeclaration.prototype, "cssText", styleDescriptor);
-      }
-      CSSStyleDeclaration.prototype.getPropertyValue = originalGetPropertyValue;
+      // Restore CSSStyleDeclaration getters
+      Object.keys(originalDescriptors).forEach(propName => {
+        try {
+          Object.defineProperty(proto, propName, originalDescriptors[propName]);
+        } catch (_) {}
+      });
 
-      // Restore original styleSheets descriptor on main document object
-      try {
-        if (originalStyleSheetsDescriptor) {
-          Object.defineProperty(document, "styleSheets", originalStyleSheetsDescriptor);
-        } else {
-          delete (document as any).styleSheets;
-        }
-      } catch (_) {}
+      // Restore getPropertyValue
+      if (originalGetPropertyValueRef) {
+        proto.getPropertyValue = originalGetPropertyValueRef;
+      }
+
+      // Restore cssText descriptor
+      if (originalCssTextDescriptor) {
+        try {
+          Object.defineProperty(proto, "cssText", originalCssTextDescriptor);
+        } catch (_) {}
+      }
+
+      // Restore CSSRule prototype
+      if (originalRuleCssTextDescriptor && CSSRule && CSSRule.prototype) {
+        try {
+          Object.defineProperty(CSSRule.prototype, "cssText", originalRuleCssTextDescriptor);
+        } catch (_) {}
+      }
     }
   };
 
