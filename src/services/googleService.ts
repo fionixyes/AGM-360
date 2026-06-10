@@ -8,7 +8,7 @@ export const REPS_LIST_SHEET_ID = "1odCSRWr56zJKOPMjJSDzimOKXpmjbsV7_-fhb3Xw0yw"
 export const REFUND_ESCALATION_SHEET_ID = "1BMrFqjehyon1-mDZe5hFZHSXdK6qnlRzkGu8Ecvr3pI";
 export const INBOUND_SAVES_SHEET_ID = "1FnKTs3YzOaehdfqh-aCGat3ri_Ti8QYQZPEfawvpGMs";
 export const ROSTER_SHEET_ID = "1Z7hXglpOcxld0M8ibcBNTupLFJbnzNNaoc-ALsKebaU";
-export const NEW_REFUND_SHEET_ID = "1T1Mg_EJLh2wbW12YiQcis_Ff0oVpf9YtboonqsuHQw4";
+export const NEW_REFUND_SHEET_ID = "1SZBKU-QsROHrqCuUNtvWrslt2XX6JqaAZDJyX3c7sVI";
 
 export interface RepUser {
   name: string;
@@ -572,7 +572,8 @@ export async function searchRefundStatus(orderNumber: string, name: string, toke
     console.log(`Querying Sheet Tab '${tab}' in spreadsheet: ${NEW_REFUND_SHEET_ID}`);
     let values: any[] = [];
     try {
-      values = await getSheetValues(NEW_REFUND_SHEET_ID, `${tab}!A1:AZ3000`, token);
+      // Query A:AZ without a hardcoded row limit to dynamically load all rows in real time
+      values = await getSheetValues(NEW_REFUND_SHEET_ID, `${tab}!A:AZ`, token);
     } catch (e) {
       console.warn(`Failed to retrieve values for fallback tab '${tab}'`, e);
       return { matches: [], headerRowIndex: 0, header: [], valuesCount: 0, valuesRaw: [], col: defaultCol };
@@ -583,8 +584,6 @@ export async function searchRefundStatus(orderNumber: string, name: string, toke
     }
 
     // Use an advanced scoring metric to perfectly detect which row constitutes the actual table header.
-    // Unlike basic substring checks which can mistakenly select data rows containing comments or names,
-    // this weights matching for standard refund headers to locate the single row of optimal schema alignment.
     let headerRowIndex = 0;
     let maxHeaderScore = -1;
 
@@ -761,117 +760,151 @@ export async function searchRefundStatus(orderNumber: string, name: string, toke
       const row = values[i];
       if (!row || row.length === 0) continue;
 
-      // Retrieve cell values safely
-      const rowW = String(row[col.name] || "").trim();
-      const rowY = String(row[col.order] || "").trim();
-      const rowQ = String(row[col.comment] || "").trim();
+      // Extract values from BOTH dynamically mapped indices AND original hardcoded default indices
+      // This forms a robust dual-probing strategy that completely bypasses mapping corruption while
+      // preserving flexibility if columns are physically moved!
+      const rowW_mapped = String(row[col.name] || "").trim();
+      const rowW_default = String(row[defaultCol.name] || "").trim();
 
-      // Skip the actual header row or empty data row safely
+      const rowY_mapped = String(row[col.order] || "").trim();
+      const rowY_default = String(row[defaultCol.order] || "").trim();
+
+      const rowQ_mapped = String(row[col.comment] || "").trim();
+      const rowQ_default = String(row[defaultCol.comment] || "").trim();
+
+      // Skip actual headers or fully empty rows
       const isHeaderOrTitle = 
-        ["order#", "order #", "order number", "order number #", "order id", "order_id", "orderid", "order"].includes(rowY.toLowerCase()) || 
-        ["name", "customer name", "client profile", "customer", "client"].includes(rowW.toLowerCase()) || 
-        (!rowW && !rowY && !rowQ);
+        ["order#", "order #", "order number", "order number #", "order id", "order_id", "orderid", "order"].includes(rowY_mapped.toLowerCase()) || 
+        ["order#", "order #", "order number", "order number #", "order id", "order_id", "orderid", "order"].includes(rowY_default.toLowerCase()) ||
+        ["name", "customer name", "client profile", "customer", "client"].includes(rowW_mapped.toLowerCase()) || 
+        ["name", "customer name", "client profile", "customer", "client"].includes(rowW_default.toLowerCase()) || 
+        (!rowW_mapped && !rowY_mapped && !rowQ_mapped && !rowW_default && !rowY_default && !rowQ_default);
       if (isHeaderOrTitle) continue;
-
-      // Cleaned versions for matching
-      const rowYClean = rowY.replace(/\s+/g, "").toLowerCase();
-      const rowWClean = rowW.toLowerCase().replace(/\s+/g, " ");
-      const rowQClean = rowQ.toLowerCase();
 
       let orderMatched = false;
       let foundViaAlternative = false;
       let commentTextMatched = "";
-      let displayOrderNumber = rowY;
+      let displayOrderNumber = rowY_mapped || rowY_default;
 
       // 1. If searching by OrderNumber
       if (searchOrderVal) {
         const cleanSearchOrder = searchOrderVal.replace(/[^a-z0-9]/g, "");
-        const cleanRowY = rowYClean.replace(/[^a-z0-9]/g, "");
         
-        if (cleanRowY && cleanSearchOrder) {
-          // Check for exact match
-          if (rowYClean === searchOrderVal || cleanRowY === cleanSearchOrder) {
-            orderMatched = true;
+        const rowYClean_mapped = rowY_mapped.replace(/\s+/g, "").toLowerCase();
+        const cleanRowY_mapped = rowYClean_mapped.replace(/[^a-z0-9]/g, "");
+
+        const rowYClean_default = rowY_default.replace(/\s+/g, "").toLowerCase();
+        const cleanRowY_default = rowYClean_default.replace(/[^a-z0-9]/g, "");
+        
+        const checkOrderMatch = (cleanRow: string, rawRow: string) => {
+          if (!cleanRow) return false;
+          // Exact match
+          if (rawRow.toLowerCase() === searchOrderVal || cleanRow === cleanSearchOrder) {
+            return true;
           }
-          // Check if spreadsheet order number contains the search query as a subsequence (e.g. Row has "AGM-98765" and search query is "98765")
-          else if (cleanRowY.includes(cleanSearchOrder)) {
-            // Require search query to be substantial (at least 3 characters) to avoid false positives!
-            if (cleanSearchOrder.length >= 3) {
-              orderMatched = true;
-            }
+          // Subsequence contains (e.g. Row is "AGM-98765" and search query is "98765")
+          if (cleanRow.includes(cleanSearchOrder) && cleanSearchOrder.length >= 3) {
+            return true;
           }
-          // Check if search query contains the spreadsheet order number (e.g. search query is "AGM-98765" and Row has "98765")
-          else if (cleanSearchOrder.includes(cleanRowY)) {
-            // Safeguard: ONLY match if the spreadsheet order number is substantial (at least 4 characters) to avoid false positives!
-            if (cleanRowY.length >= 4) {
-              orderMatched = true;
-            }
+          // Query contains Row (e.g. search query is "AGM-98765" and Row is "98765")
+          if (cleanSearchOrder.includes(cleanRow) && cleanRow.length >= 4) {
+            return true;
           }
+          return false;
+        };
+
+        if (checkOrderMatch(cleanRowY_mapped, rowY_mapped)) {
+          orderMatched = true;
+          displayOrderNumber = rowY_mapped;
+        } else if (checkOrderMatch(cleanRowY_default, rowY_default)) {
+          orderMatched = true;
+          displayOrderNumber = rowY_default;
         }
         
-        // Comment Q match (Alternative Order Fallback Engine)
-        if (!orderMatched && rowQClean) {
-          // Find alternative order numbers cleanly: split by commas, spaces, semicolon, brackets, periods
-          const tokens = rowQ.split(/[^a-zA-Z0-9]+/).filter(Boolean);
-          for (const token of tokens) {
-            const cleanToken = token.replace(/[^a-zA-Z0-9]/g, "").toLowerCase();
-            const cleanSearch = searchOrderVal.replace(/[^a-zA-Z0-9]/g, "").toLowerCase();
-            
-            if (cleanToken && cleanSearch) {
-              if (cleanToken === cleanSearch) {
-                orderMatched = true;
-                foundViaAlternative = true;
-                commentTextMatched = token;
-                displayOrderNumber = token; // Return record under that alternative identifier 
-                break;
-              }
-              // If the token in comments contains the searched sequence
-              else if (cleanToken.includes(cleanSearch) && cleanSearch.length >= 4) {
-                orderMatched = true;
-                foundViaAlternative = true;
-                commentTextMatched = token;
-                displayOrderNumber = token;
-                break;
-              }
-              // If the searched sequence contains the comment token (only match if the token is substantial)
-              else if (cleanSearch.includes(cleanToken) && cleanToken.length >= 4) {
-                orderMatched = true;
-                foundViaAlternative = true;
-                commentTextMatched = token;
-                displayOrderNumber = token;
-                break;
+        // Comment matching (Alternative Order Fallback Engine)
+        if (!orderMatched) {
+          const checkCommentMatch = (rowQ: string) => {
+            if (!rowQ) return false;
+            const rowQClean = rowQ.toLowerCase();
+            const tokens = rowQ.split(/[^a-zA-Z0-9]+/).filter(Boolean);
+            for (const token of tokens) {
+              const cleanToken = token.replace(/[^a-zA-Z0-9]/g, "").toLowerCase();
+              if (cleanToken && cleanSearchOrder) {
+                if (cleanToken === cleanSearchOrder) {
+                  commentTextMatched = token;
+                  return true;
+                }
+                else if (cleanToken.includes(cleanSearchOrder) && cleanSearchOrder.length >= 4) {
+                  commentTextMatched = token;
+                  return true;
+                }
+                else if (cleanSearchOrder.includes(cleanToken) && cleanToken.length >= 4) {
+                  commentTextMatched = token;
+                  return true;
+                }
               }
             }
-          }
+            if (cleanSearchOrder.length >= 4) {
+              const cleanRowQ = rowQClean.replace(/[^a-z0-9]/g, "");
+              if (cleanRowQ && cleanRowQ.includes(cleanSearchOrder)) {
+                commentTextMatched = rowQ.length > 50 ? rowQ.substring(0, 50) + "..." : rowQ;
+                return true;
+              }
+            }
+            return false;
+          };
 
-          // Broad substring match fallback if tokenization didn't hit but the clean sequence exists
-          if (!orderMatched && cleanSearchOrder.length >= 4) {
-            const cleanRowQ = rowQClean.replace(/[^a-z0-9]/g, "");
-            if (cleanRowQ && cleanRowQ.includes(cleanSearchOrder)) {
-              orderMatched = true;
-              foundViaAlternative = true;
-              commentTextMatched = rowQ.length > 50 ? rowQ.substring(0, 50) + "..." : rowQ;
-              displayOrderNumber = searchOrderVal; // Return record under that alternative identifier
-            }
+          if (checkCommentMatch(rowQ_mapped)) {
+            orderMatched = true;
+            foundViaAlternative = true;
+            displayOrderNumber = commentTextMatched;
+          } else if (checkCommentMatch(rowQ_default)) {
+            orderMatched = true;
+            foundViaAlternative = true;
+            displayOrderNumber = commentTextMatched;
           }
         }
       }
 
       // 2. If searching by Name
       let nameMatched = false;
+      let displayName = rowW_mapped || rowW_default || "N/A";
       if (searchNameVal) {
-        const cleanRowW = rowWClean.replace(/[^a-z0-9]/g, "");
-        const cleanSearchName = searchNameVal.replace(/[^a-z0-9]/g, "");
-        const searchWords = searchNameVal.split(/\s+/).filter(w => w.length > 1);
+        const checkNameMatch = (rowW: string) => {
+          if (!rowW) return false;
+          const rowWClean = rowW.toLowerCase().replace(/\s+/g, " ");
+          const cleanRowW = rowWClean.replace(/[^a-z0-9]/g, "");
+          const cleanSearchName = searchNameVal.replace(/[^a-z0-9]/g, "");
+          const searchWords = searchNameVal.split(/\s+/).filter(w => w.length > 1);
 
-        if (cleanRowW && cleanSearchName) {
-          if (rowWClean.includes(searchNameVal) || cleanRowW.includes(cleanSearchName)) {
-            nameMatched = true;
-          } else if (cleanSearchName.includes(cleanRowW) && cleanRowW.length >= 4) {
-            nameMatched = true;
-          } else if (searchWords.length > 0 && searchWords.every(word => rowWClean.includes(word))) {
-            nameMatched = true;
+          if (cleanRowW && cleanSearchName) {
+            // Exact substring check
+            if (rowWClean.includes(searchNameVal) || cleanRowW.includes(cleanSearchName)) {
+              return true;
+            }
+            // Reverse substring
+            if (cleanSearchName.includes(cleanRowW) && cleanRowW.length >= 4) {
+              return true;
+            }
+            // Multi-keyword check (e.g. John Doe matches Doe, John)
+            if (searchWords.length > 0 && searchWords.every(word => rowWClean.includes(word))) {
+              return true;
+            }
+            // Symmetrical subset matching for first or last name
+            const rowWords = rowWClean.split(/\s+/).filter(w => w.length > 1);
+            if (rowWords.length > 0 && rowWords.some(rWord => searchNameVal.includes(rWord)) && cleanRowW.length >= 4) {
+              return true;
+            }
           }
+          return false;
+        };
+
+        if (checkNameMatch(rowW_mapped)) {
+          nameMatched = true;
+          displayName = rowW_mapped;
+        } else if (checkNameMatch(rowW_default)) {
+          nameMatched = true;
+          displayName = rowW_default;
         }
       }
 
@@ -897,8 +930,18 @@ export async function searchRefundStatus(orderNumber: string, name: string, toke
       }
 
       if (matchType !== "none") {
-        // Cell formatings
-        let amount = String(row[col.amount] || "").replace(/^-/, "").trim();
+        // Robust value extraction supporting mixed dynamic/hardcoded configurations
+        const getRowVal = (colId: number, defaultColId: number, fallbackStr: string = "") => {
+          if (row[colId] !== undefined && String(row[colId]).trim() !== "") {
+            return String(row[colId]).trim();
+          }
+          if (row[defaultColId] !== undefined && String(row[defaultColId]).trim() !== "") {
+            return String(row[defaultColId]).trim();
+          }
+          return fallbackStr;
+        };
+
+        let amount = getRowVal(col.amount, defaultCol.amount, "");
         if (amount && !amount.startsWith("$")) {
           const rawNum = parseFloat(amount.replace(/[$,]/g, ""));
           if (!isNaN(rawNum)) {
@@ -908,16 +951,22 @@ export async function searchRefundStatus(orderNumber: string, name: string, toke
           }
         }
 
+        const refundType = getRowVal(col.refundType, defaultCol.refundType, "N/A");
+        const status = getRowVal(col.status, defaultCol.status, "Pending");
+        const requestedDate = getRowVal(col.requestedDate, defaultCol.requestedDate, "N/A");
+        const sentDate = getRowVal(col.sentDate, defaultCol.sentDate, "N/A");
+        const eta = getRowVal(col.eta, defaultCol.eta, "N/A");
+
         tabMatches.push({
-          name: rowW || "N/A",
-          orderNumber: displayOrderNumber || rowY || "N/A",
-          originalOrderNumber: rowY || "N/A",
-          refundType: String(row[col.refundType] || "").trim() || "N/A",
+          name: displayName || "N/A",
+          orderNumber: displayOrderNumber || (rowY_mapped || rowY_default) || "N/A",
+          originalOrderNumber: (rowY_mapped || rowY_default) || "N/A",
+          refundType,
           amount: amount || "N/A",
-          status: String(row[col.status] || "Pending").trim() || "Pending",
-          requestedDate: String(row[col.requestedDate] || "").trim() || "N/A",
-          sentDate: String(row[col.sentDate] || "").trim() || "N/A",
-          eta: String(row[col.eta] || "").trim() || "N/A",
+          status,
+          requestedDate,
+          sentDate,
+          eta,
           foundViaAlternative,
           alternativeOrderNumber: foundViaAlternative ? commentTextMatched : "",
           matchType,
@@ -936,16 +985,16 @@ export async function searchRefundStatus(orderNumber: string, name: string, toke
     };
   }
 
-  // Helper to resolve preferred matches in list
+  // Helper to resolve preferred matches in list via sorting rather than absolute exclusion
   function filterBestMatches(matchesList: any[]) {
     if (searchOrderVal && searchNameVal && matchesList.length > 0) {
-      const perfects = matchesList.filter(m => m.matchType === "perfect");
-      const orderOnlies = matchesList.filter(m => m.matchType === "order_only");
-      const nameOnlies = matchesList.filter(m => m.matchType === "name_only");
-
-      if (perfects.length > 0) return { list: perfects, msg: "" };
-      if (orderOnlies.length > 0) return { list: orderOnlies, msg: "No exact record matched BOTH your Order Number and Customer Name. However, we found these matching Order Number entries." };
-      if (nameOnlies.length > 0) return { list: nameOnlies, msg: "No exact record matched BOTH your Order Number and Customer Name. However, we found these close Customer Name entries." };
+      // Sort matches so perfect matches are placed first, followed by order_only, and then name_only
+      // DO NOT erase / filter out other matches, allowing multi-fee/line-item transactions of the same order/customer to be read together!
+      const sorted = [...matchesList].sort((a, b) => {
+        const tierVal = { perfect: 3, order_only: 2, name_only: 1, none: 0 };
+        return tierVal[b.matchType as keyof typeof tierVal] - tierVal[a.matchType as keyof typeof tierVal];
+      });
+      return { list: sorted, msg: "" };
     }
     return { list: matchesList, msg: "" };
   }
