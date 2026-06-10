@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef } from "react";
+import React, { useState, useEffect, useRef, useMemo } from "react";
 import {
   saveSupervisorSignature,
   getRepsForSupervisor,
@@ -893,6 +893,135 @@ export default function HRToolsDashboard({ token, supervisorName, supervisorEmai
       loadHistory();
     }
   }, [activeTab, historyFilters]);
+
+  const calculatedStats = useMemo(() => {
+    let total = historyItems.length;
+    let warnings = 0;
+    let dismissals = 0;
+    let memos = 0;
+
+    historyItems.forEach(item => {
+      const type = (item.emailType || "").toLowerCase();
+      if (type.includes("warning") || type.includes("write") || type.includes("disciplinary")) {
+        warnings++;
+      } else if (type.includes("termination") || type.includes("dismiss") || type.includes("discharge")) {
+        dismissals++;
+      } else {
+        memos++;
+      }
+    });
+
+    return { total, warnings, dismissals, memos };
+  }, [historyItems]);
+
+  const exportToExcel = () => {
+    if (historyItems.length === 0) {
+      onAlert("No logs available to export.", "info");
+      return;
+    }
+    
+    const headers = [
+      "Timestamp",
+      "Supervisor",
+      "Employee Name",
+      "Warning Type",
+      "Offenses",
+      "Manager",
+      "Sent To",
+      "CC",
+      "Has Attachment"
+    ];
+
+    const rows = historyItems.map(item => [
+      item.timestamp ? new Date(item.timestamp).toLocaleString() : "N/A",
+      item.supervisor || "N/A",
+      item.repName || "N/A",
+      item.emailType || "N/A",
+      (item.subject || item.offenses || item.details || "N/A").replace(/\r?\n/g, " "),
+      item.manager || "N/A",
+      item.sentTo || item.repEmail || "N/A",
+      item.cc || "N/A",
+      item.hasAttachment || "No"
+    ]);
+
+    const csvContent = [
+      headers.join(","),
+      ...rows.map(row => 
+        row.map(cell => {
+          const escaped = String(cell).replace(/"/g, '""');
+          return `"${escaped}"`;
+        }).join(",")
+      )
+    ].join("\n");
+
+    const blob = new Blob([csvContent], { type: "text/csv;charset=utf-8;" });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.setAttribute("download", `disciplinary_log_export_${new Date().toISOString().slice(0,10)}.csv`);
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    onAlert("Disciplinary Log successfully exported to Excel (CSV) format!", "success");
+  };
+
+  const exportToPDF = () => {
+    if (historyItems.length === 0) {
+      onAlert("No logs available to print.", "info");
+      return;
+    }
+
+    const styleId = "print-override-style";
+    let style = document.getElementById(styleId) as HTMLStyleElement;
+    if (!style) {
+      style = document.createElement("style");
+      style.id = styleId;
+      style.innerHTML = `
+        @media print {
+          /* Hide everything except the print-section */
+          body * {
+            visibility: hidden;
+            background: none !important;
+          }
+          #print-section, #print-section * {
+            visibility: visible;
+          }
+          #print-section {
+            position: absolute;
+            left: 0;
+            top: 0;
+            width: 100%;
+            background: white !important;
+            color: black !important;
+          }
+          /* Hide non-printable elements */
+          .no-print, .no-print * {
+            display: none !important;
+          }
+          /* Custom styles for tables during printing */
+          table {
+            border-collapse: collapse !important;
+            width: 100% !important;
+            margin-top: 20px !important;
+          }
+          th, td {
+            border: 1px solid #000 !important;
+            padding: 8px !important;
+            font-size: 10px !important;
+            color: black !important;
+          }
+          th {
+            background-color: #f2f2f2 !important;
+            font-weight: bold !important;
+          }
+        }
+      `;
+      document.head.appendChild(style);
+    }
+    
+    window.print();
+    onAlert("PDF Print wizard launched. Select 'Save as PDF' to save your file.", "success");
+  };
 
   return (
     <div className="bg-slate-50 dark:bg-slate-900 border-2 border-indigo-650 p-6 rounded-3xl shadow-xl space-y-6 text-left">
@@ -1998,112 +2127,134 @@ export default function HRToolsDashboard({ token, supervisorName, supervisorEmai
       {/* TAB 8: MAIL AUDIT HISTORY LEDGER */}
       {activeTab === "history" && (
         <div className="space-y-6 animate-fadeIn">
-          {/* History count panels stats */}
-          {historySummary && (
-            <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
-              <div className="p-4 bg-blue-50 dark:bg-slate-905 border rounded-xl">
-                <span className="text-[10px] uppercase text-slate-405 font-bold">Total audit logs</span>
-                <strong className="text-2xl font-black block text-blue-900 dark:text-blue-400 mt-1">{historySummary.total || 0}</strong>
-              </div>
-              <div className="p-4 bg-red-50 dark:bg-slate-905 border rounded-xl">
-                <span className="text-[10px] uppercase text-slate-405 font-bold">Warnings File</span>
-                <strong className="text-2xl font-black block text-red-900 dark:text-red-400 mt-1">{historySummary.byType["Disciplinary"] || 0}</strong>
-              </div>
-              <div className="p-4 bg-gray-105 border rounded-xl dark:bg-slate-905">
-                <span className="text-[10px] uppercase text-slate-455 font-bold">Dismissals Letters</span>
-                <strong className="text-2xl font-black block text-slate-800 dark:text-slate-300 mt-1">{historySummary.byType["Termination"] || 0}</strong>
-              </div>
-              <div className="p-4 bg-indigo-50 border rounded-xl dark:bg-slate-905">
-                <span className="text-[10px] uppercase text-indigo-505 font-bold">Memos Bulletins</span>
-                <strong className="text-2xl font-black block text-indigo-905 dark:text-indigo-400 mt-1">
-                  {(historySummary.byType["Payslip"] || 0) + (historySummary.byType["Blank Email"] || 0)}
-                </strong>
-              </div>
+          {/* Export and Header Area */}
+          <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 bg-white dark:bg-slate-950 p-4 border rounded-2xl no-print">
+            <div>
+              <h4 className="text-sm font-black text-slate-800 dark:text-slate-200 uppercase tracking-wider flex items-center gap-2">
+                <i className="fas fa-history text-indigo-600" /> Disciplinary & Mail logs Directory
+              </h4>
+              <p className="text-[10px] text-slate-405 leading-normal mt-0.5">Filter on-the-fly and download official ledger reports instantly below.</p>
             </div>
-          )}
-
-          {/* Interactive Filters Grid */}
-          <div className="bg-slate-50 dark:bg-slate-950 p-4 border rounded-2xl grid grid-cols-1 md:grid-cols-3 gap-3 text-xs">
-            <div className="flex flex-col gap-1">
-              <label className="text-[10px] uppercase font-bold text-slate-400">Search text Query:</label>
-              <input type="text" value={historyFilters.search} onChange={e => setHistoryFilters({ ...historyFilters, search: e.target.value })} placeholder="Rep Name, Email, keywords..." className="p-2 border rounded-xl" />
-            </div>
-            <div className="flex flex-col gap-1">
-              <label className="text-[10px] uppercase font-bold text-slate-400">Filter Supervisor Oversight:</label>
-              <select value={historyFilters.supervisor} onChange={e => setHistoryFilters({ ...historyFilters, supervisor: e.target.value })} className="p-2 border rounded-xl font-bold">
-                <option value="all">All Supervisors whitelists</option>
-                {historyFilterOptions.supervisors.map(s => (
-                  <option key={s} value={s}>{s}</option>
-                ))}
-              </select>
-            </div>
-            <div className="flex flex-col gap-1">
-              <label className="text-[10px] uppercase font-bold text-slate-400">Filter email Type Category:</label>
-              <select value={historyFilters.emailType} onChange={e => setHistoryFilters({ ...historyFilters, emailType: e.target.value })} className="p-2 border rounded-xl font-bold">
-                <option value="all">All categories types</option>
-                {historyFilterOptions.emailTypes.map(t => (
-                  <option key={t} value={t}>{t}</option>
-                ))}
-              </select>
+            <div className="flex items-center gap-2.5 w-full sm:w-auto">
+              <button
+                onClick={exportToExcel}
+                className="flex-1 sm:flex-none py-2 px-4 bg-emerald-600 hover:bg-emerald-700 active:scale-98 transition-all text-white font-black text-xs uppercase tracking-wider rounded-xl shadow-sm flex items-center justify-center gap-2 cursor-pointer"
+              >
+                <i className="fas fa-file-excel" /> Export to Excel
+              </button>
+              <button
+                onClick={exportToPDF}
+                className="flex-1 sm:flex-none py-2 px-4 bg-indigo-600 hover:bg-indigo-700 active:scale-98 transition-all text-white font-black text-xs uppercase tracking-wider rounded-xl shadow-sm flex items-center justify-center gap-2 cursor-pointer"
+              >
+                <i className="fas fa-file-pdf" /> Export to PDF
+              </button>
             </div>
           </div>
 
-          {/* Logs Table */}
-          <div className="bg-white dark:bg-slate-910 border rounded-2xl overflow-hidden">
-            <div className="overflow-x-auto">
-              <table className="min-w-full text-xs text-left">
-                <thead className="bg-slate-100 text-slate-700 uppercase tracking-widest text-[9px] font-black border-b">
-                  <tr>
-                    <th className="p-3">Timestamp</th>
-                    <th className="p-3">Supervisor</th>
-                    <th className="p-3">Employee Name</th>
-                    <th className="p-3">Warning Type</th>
-                    <th className="p-3">Offenses</th>
-                    <th className="p-3">Manager</th>
-                    <th className="p-3">Sent To</th>
-                    <th className="p-3">CC</th>
-                    <th className="p-3 text-center">Has Attachment</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y font-semibold text-slate-650">
-                  {paginatedHistory().map((item, idx) => (
-                    <tr key={idx} className="hover:bg-slate-50 dark:hover:bg-slate-800 border-b cursor-pointer transition-colors" onClick={() => setSelectedHistoryItem(item)}>
-                      <td className="p-3 text-[10px] text-slate-405 font-mono">{item.timestamp ? new Date(item.timestamp).toLocaleString() : "N/A"}</td>
-                      <td className="p-3 font-bold text-slate-800 dark:text-slate-200">{item.supervisor || "N/A"}</td>
-                      <td className="p-3">
-                        <span className="font-bold block text-slate-900 dark:text-slate-100">{item.repName || "N/A"}</span>
-                      </td>
-                      <td className="p-3">
-                        <span className={`inline-block px-2 py-0.5 rounded-full text-[9px] font-bold ${item.emailType && item.emailType.includes("Written") ? "bg-red-50 text-red-700 dark:bg-red-950/40 dark:text-red-400" : item.emailType && item.emailType.includes("Termination") ? "bg-slate-900 text-white dark:bg-slate-800" : "bg-blue-50 text-blue-800 dark:bg-blue-950/40 dark:text-blue-400"}`}>
-                          {item.emailType || "N/A"}
-                        </span>
-                      </td>
-                      <td className="p-3 truncate max-w-xs" title={item.subject || item.offenses || item.details}>{item.subject || item.offenses || item.details || "N/A"}</td>
-                      <td className="p-3 text-slate-700 dark:text-slate-300">{item.manager || "N/A"}</td>
-                      <td className="p-3 font-mono text-slate-600 dark:text-slate-400">{item.sentTo || item.repEmail || "N/A"}</td>
-                      <td className="p-3 font-mono text-[10px] text-slate-500 max-w-xs truncate" title={item.cc}>{item.cc || "N/A"}</td>
-                      <td className="p-3 text-center">
-                        <span className={`inline-block px-2 py-0.5 rounded-full text-[10px] font-bold ${item.hasAttachment && item.hasAttachment.toLowerCase() === "yes" ? "bg-green-100 text-green-800 dark:bg-green-950/40 dark:text-green-300" : "bg-slate-100 text-slate-500"}`}>
-                          {item.hasAttachment || "No"}
-                        </span>
-                      </td>
-                    </tr>
-                  ))}
-                  {historyItems.length === 0 && (
-                    <tr><td colSpan={9} className="text-center py-12 text-slate-400">No disciplinary log entries match requested filters. Verify parameters.</td></tr>
-                  )}
-                </tbody>
-              </table>
+          <div id="print-section" className="space-y-6">
+            {/* History count panels stats */}
+            <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
+              <div className="p-4 bg-blue-50 dark:bg-slate-905 border rounded-xl shadow-xs">
+                <span className="text-[10px] uppercase text-slate-405 font-bold">Total audit logs</span>
+                <strong className="text-2xl font-black block text-blue-900 dark:text-blue-400 mt-1">{calculatedStats.total}</strong>
+              </div>
+              <div className="p-4 bg-red-50 dark:bg-slate-905 border rounded-xl shadow-xs">
+                <span className="text-[10px] uppercase text-slate-405 font-bold">Warnings File</span>
+                <strong className="text-2xl font-black block text-red-900 dark:text-red-400 mt-1">{calculatedStats.warnings}</strong>
+              </div>
+              <div className="p-4 bg-gray-105 border rounded-xl dark:bg-slate-905 shadow-xs">
+                <span className="text-[10px] uppercase text-slate-455 font-bold">Dismissals Letters</span>
+                <strong className="text-2xl font-black block text-slate-800 dark:text-slate-300 mt-1">{calculatedStats.dismissals}</strong>
+              </div>
+              <div className="p-4 bg-indigo-50 border rounded-xl dark:bg-slate-905 shadow-xs">
+                <span className="text-[10px] uppercase text-indigo-505 font-bold">Memos Bulletins</span>
+                <strong className="text-2xl font-black block text-indigo-905 dark:text-indigo-400 mt-1">{calculatedStats.memos}</strong>
+              </div>
             </div>
 
-            {/* Pagination */}
-            {historyItems.length > historyPageSize && (
-              <div className="flex justify-between items-center p-3 bg-slate-50 border-t">
-                <button disabled={historyPage === 1} onClick={() => setHistoryPage(p => p - 1)} className="px-3 py-1 bg-white hover:bg-slate-100 rounded-lg border text-[11px] font-bold disabled:opacity-50">Previous</button>
-                <span className="text-[10px] font-bold text-slate-500">Page {historyPage} of {Math.ceil(historyItems.length / historyPageSize)}</span>
-                <button disabled={historyPage >= Math.ceil(historyItems.length / historyPageSize)} onClick={() => setHistoryPage(p => p + 1)} className="px-3 py-1 bg-white hover:bg-slate-100 rounded-lg border text-[11px] font-bold disabled:opacity-50 font-sans">Next</button>
+            {/* Interactive Filters Grid */}
+            <div className="bg-slate-50 dark:bg-slate-950 p-4 border rounded-2xl grid grid-cols-1 md:grid-cols-3 gap-3 text-xs no-print">
+              <div className="flex flex-col gap-1">
+                <label className="text-[10px] uppercase font-bold text-slate-400">Search text Query:</label>
+                <input type="text" value={historyFilters.search} onChange={e => setHistoryFilters({ ...historyFilters, search: e.target.value })} placeholder="Rep Name, Email, keywords..." className="p-2 border rounded-xl" />
               </div>
-            )}
+              <div className="flex flex-col gap-1">
+                <label className="text-[10px] uppercase font-bold text-slate-400">Filter Supervisor Oversight:</label>
+                <select value={historyFilters.supervisor} onChange={e => setHistoryFilters({ ...historyFilters, supervisor: e.target.value })} className="p-2 border rounded-xl font-bold">
+                  <option value="all">All Supervisors whitelists</option>
+                  {historyFilterOptions.supervisors.map(s => (
+                    <option key={s} value={s}>{s}</option>
+                  ))}
+                </select>
+              </div>
+              <div className="flex flex-col gap-1">
+                <label className="text-[10px] uppercase font-bold text-slate-400">Filter email Type Category:</label>
+                <select value={historyFilters.emailType} onChange={e => setHistoryFilters({ ...historyFilters, emailType: e.target.value })} className="p-2 border rounded-xl font-bold">
+                  <option value="all">All categories types</option>
+                  {historyFilterOptions.emailTypes.map(t => (
+                    <option key={t} value={t}>{t}</option>
+                  ))}
+                </select>
+              </div>
+            </div>
+
+            {/* Logs Table */}
+            <div className="bg-white dark:bg-slate-910 border rounded-2xl overflow-hidden">
+              <div className="overflow-x-auto">
+                <table className="min-w-full text-xs text-left font-sans">
+                  <thead className="bg-slate-100 text-slate-700 uppercase tracking-widest text-[9px] font-black border-b">
+                    <tr>
+                      <th className="p-3">Timestamp</th>
+                      <th className="p-3">Supervisor</th>
+                      <th className="p-3">Employee Name</th>
+                      <th className="p-3">Warning Type</th>
+                      <th className="p-3">Offenses</th>
+                      <th className="p-3">Manager</th>
+                      <th className="p-3">Sent To</th>
+                      <th className="p-3">CC</th>
+                      <th className="p-3 text-center">Has Attachment</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y font-semibold text-slate-650">
+                    {paginatedHistory().map((item, idx) => (
+                      <tr key={idx} className="hover:bg-slate-50 dark:hover:bg-slate-800 border-b cursor-pointer transition-colors" onClick={() => setSelectedHistoryItem(item)}>
+                        <td className="p-3 text-[10px] text-slate-405 font-mono">{item.timestamp ? new Date(item.timestamp).toLocaleString() : "N/A"}</td>
+                        <td className="p-3 font-bold text-slate-800 dark:text-slate-200">{item.supervisor || "N/A"}</td>
+                        <td className="p-3">
+                          <span className="font-bold block text-slate-900 dark:text-slate-100">{item.repName || "N/A"}</span>
+                        </td>
+                        <td className="p-3">
+                          <span className={`inline-block px-2 py-0.5 rounded-full text-[9px] font-bold ${item.emailType && item.emailType.includes("Written") ? "bg-red-50 text-red-700 dark:bg-red-950/40 dark:text-red-400" : item.emailType && item.emailType.includes("Termination") ? "bg-slate-900 text-white dark:bg-slate-800" : "bg-blue-50 text-blue-800 dark:bg-blue-950/40 dark:text-blue-400"}`}>
+                            {item.emailType || "N/A"}
+                          </span>
+                        </td>
+                        <td className="p-3 truncate max-w-xs text-slate-705" title={item.subject || item.offenses || item.details}>{item.subject || item.offenses || item.details || "N/A"}</td>
+                        <td className="p-3 text-slate-700 dark:text-slate-300">{item.manager || "N/A"}</td>
+                        <td className="p-3 font-mono text-slate-600 dark:text-slate-400">{item.sentTo || item.repEmail || "N/A"}</td>
+                        <td className="p-3 font-mono text-[10px] text-slate-500 max-w-xs truncate" title={item.cc}>{item.cc || "N/A"}</td>
+                        <td className="p-3 text-center">
+                          <span className={`inline-block px-2 py-0.5 rounded-full text-[10px] font-bold ${item.hasAttachment && item.hasAttachment.toLowerCase() === "yes" ? "bg-green-100 text-green-800 dark:bg-green-950/40 dark:text-green-300" : "bg-slate-100 text-slate-500"}`}>
+                            {item.hasAttachment || "No"}
+                          </span>
+                        </td>
+                      </tr>
+                    ))}
+                    {historyItems.length === 0 && (
+                      <tr><td colSpan={9} className="text-center py-12 text-slate-400">No disciplinary log entries match requested filters. Verify parameters.</td></tr>
+                    )}
+                  </tbody>
+                </table>
+              </div>
+
+              {/* Pagination */}
+              {historyItems.length > historyPageSize && (
+                <div className="flex justify-between items-center p-3 bg-slate-50 border-t no-print">
+                  <button disabled={historyPage === 1} onClick={() => setHistoryPage(p => p - 1)} className="px-3 py-1 bg-white hover:bg-slate-100 rounded-lg border text-[11px] font-bold disabled:opacity-50">Previous</button>
+                  <span className="text-[10px] font-bold text-slate-500">Page {historyPage} of {Math.ceil(historyItems.length / historyPageSize)}</span>
+                  <button disabled={historyPage >= Math.ceil(historyItems.length / historyPageSize)} onClick={() => setHistoryPage(p => p + 1)} className="px-3 py-1 bg-white hover:bg-slate-100 rounded-lg border text-[11px] font-bold disabled:opacity-50 font-sans">Next</button>
+                </div>
+              )}
+            </div>
           </div>
         </div>
       )}
