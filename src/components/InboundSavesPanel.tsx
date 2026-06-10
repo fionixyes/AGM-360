@@ -214,115 +214,325 @@ export default function InboundSavesPanel({ token, onAlert }: InboundSavesPanelP
       return;
     }
 
+    // Pure JavaScript OKLCH to sRGB math converter.
+    // This resolves OKLCH values directly into accurate standard compatible RGB colors.
+    const parseOklchAndConvertToRgb = (oklchStr: string): string => {
+      try {
+        const regex = /oklch\(\s*([\d.]+%?)\s+([\d.]+%?)\s+([\d.]+(?:deg|rad|turn)?)(?:\s*[\/]\s*([\d.]+%?))?\s*\)/i;
+        const match = oklchStr.match(regex);
+        if (!match) return oklchStr;
+
+        const L_val = match[1];
+        const C_val = match[2];
+        const H_val = match[3];
+        const A_val = match[4] !== undefined ? match[4] : "1";
+
+        const L = L_val.endsWith("%") ? parseFloat(L_val) / 100 : parseFloat(L_val);
+        const C = C_val.endsWith("%") ? (parseFloat(C_val) / 100) * 0.4 : parseFloat(C_val);
+        
+        let H = 0;
+        if (H_val.endsWith("deg")) {
+          H = parseFloat(H_val);
+        } else if (H_val.endsWith("rad")) {
+          H = parseFloat(H_val) * (180 / Math.PI);
+        } else if (H_val.endsWith("turn")) {
+          H = parseFloat(H_val) * 360;
+        } else {
+          H = parseFloat(H_val);
+        }
+        
+        const A = A_val.endsWith("%") ? parseFloat(A_val) / 100 : parseFloat(A_val);
+
+        const hRad = (H * Math.PI) / 180;
+        const aCoord = C * Math.cos(hRad);
+        const bCoord = C * Math.sin(hRad);
+
+        const l_lms = L + 0.3963377774 * aCoord + 0.2158037573 * bCoord;
+        const m_lms = L - 0.1055613458 * aCoord - 0.0638541728 * bCoord;
+        const s_lms = L - 0.0894841775 * aCoord - 1.2914855414 * bCoord;
+
+        const l_linear = Math.pow(Math.max(0, l_lms), 3);
+        const m_linear = Math.pow(Math.max(0, m_lms), 3);
+        const s_linear = Math.pow(Math.max(0, s_lms), 3);
+
+        const r_linear = 4.0767416621 * l_linear - 3.3077115913 * m_linear + 0.2309699292 * s_linear;
+        const g_linear = -1.2684380046 * l_linear + 2.6097574011 * m_linear - 0.3413193965 * s_linear;
+        const b_linear = -0.0041960863 * l_linear - 0.7034186147 * m_linear + 1.7076147010 * s_linear;
+
+        const gamma = (coeff: number) => {
+          if (coeff > 0.0031308) {
+            return 1.055 * Math.pow(coeff, 1 / 2.4) - 0.055;
+          }
+          return 12.92 * coeff;
+        };
+
+        const r = Math.min(255, Math.max(0, Math.round(gamma(r_linear) * 255)));
+        const g = Math.min(255, Math.max(0, Math.round(gamma(g_linear) * 255)));
+        const b = Math.min(255, Math.max(0, Math.round(gamma(b_linear) * 255)));
+
+        if (A === 1) {
+          return `rgb(${r}, ${g}, ${b})`;
+        } else {
+          return `rgba(${r}, ${g}, ${b}, ${A})`;
+        }
+      } catch (err) {
+        return "rgb(79, 70, 229)"; // Indigo fallback
+      }
+    };
+
+    const convertOklchStringToRgb = (cssString: string): string => {
+      if (!cssString || typeof cssString !== "string" || !cssString.includes("oklch")) {
+        return cssString;
+      }
+      return cssString.replace(/oklch\([^)]+\)/gi, (match) => parseOklchAndConvertToRgb(match));
+    };
+
+    // Keep backups of the main window overrides
     const ruleDescriptor = Object.getOwnPropertyDescriptor(CSSRule.prototype, "cssText");
     const styleDescriptor = Object.getOwnPropertyDescriptor(CSSStyleDeclaration.prototype, "cssText");
     const originalGetPropertyValue = CSSStyleDeclaration.prototype.getPropertyValue;
     const originalGetComputedStyle = window.getComputedStyle;
+    const originalStyleSheetsDescriptor = Object.getOwnPropertyDescriptor(Document.prototype, "styleSheets");
 
     const styleElements = Array.from(document.querySelectorAll("style"));
     const originalStyleTexts = styleElements.map(el => el.textContent || "");
 
+    const element = document.getElementById("isv1-table");
+    if (!element) {
+      onAlert("Element table container was not found.", "error");
+      return;
+    }
+
+    onAlert("Rendering high-quality image preview via html2canvas...", "info");
+
+    // Dynamic style elements replacement (non-destructive fallback)
     try {
-      // Find the relative visual report container element
-      const element = document.getElementById("isv1-table");
-      if (!element) {
-        onAlert("Element table container was not found.", "error");
-        return;
-      }
-
-      onAlert("Rendering high-quality image preview via html2canvas...", "info");
-
-      // Replace oklch in all style tags on the page temporarily
       styleElements.forEach(styleEl => {
         if (styleEl.textContent && styleEl.textContent.includes("oklch")) {
-          styleEl.textContent = styleEl.textContent.replace(/oklch\([^)]+\)/g, "rgb(79, 70, 229)");
+          styleEl.textContent = convertOklchStringToRgb(styleEl.textContent);
         }
       });
+    } catch (_) {}
 
-      const tempCanvas = document.createElement("canvas");
-      tempCanvas.width = 1;
-      tempCanvas.height = 1;
-      const tempCtx = tempCanvas.getContext("2d");
-
-      const resolveOklch = (val: string): string => {
-        if (!val || typeof val !== "string" || !val.includes("oklch")) return val;
-        try {
-          if (tempCtx) {
-            tempCtx.fillStyle = "rgba(0,0,0,0)";
-            tempCtx.fillStyle = val;
-            const resolved = tempCtx.fillStyle;
-            if (resolved !== "rgba(0, 0, 0, 0)") {
-              return resolved;
+    // A system to proxy stylesheets and block oklch values from leaking to html2canvas parser
+    const setupStyleSheetsProxyOnDoc = (targetDoc: any) => {
+      try {
+        const proxyStyleDecl = (styleDecl: CSSStyleDeclaration) => {
+          return new Proxy(styleDecl, {
+            get(target, prop, receiver) {
+              if (prop === "getPropertyValue") {
+                return function(this: any, name: string) {
+                  const originalVal = target.getPropertyValue(name);
+                  return convertOklchStringToRgb(originalVal);
+                };
+              }
+              if (prop === "cssText") {
+                return convertOklchStringToRgb(target.cssText);
+              }
+              const val = Reflect.get(target, prop, receiver);
+              if (typeof val === "string" && val.includes("oklch")) {
+                return convertOklchStringToRgb(val);
+              }
+              return val;
             }
-          }
-        } catch (e) {
-          // ignore
-        }
-        return "rgb(79, 70, 229)";
-      };
+          });
+        };
 
-      // Override getComputedStyle globally on the original window
-      window.getComputedStyle = function (el, pseudoElt) {
-        const style = originalGetComputedStyle(el, pseudoElt);
-        return new Proxy(style, {
-          get(target, prop, receiver) {
-            const val = Reflect.get(target, prop, receiver);
-            if (typeof val === "function") {
-              return function (...args: any[]) {
-                const result = val.apply(target, args);
-                if (typeof result === "string" && result.includes("oklch")) {
-                  return resolveOklch(result);
+        const proxyRule = (rule: CSSRule): CSSRule => {
+          return new Proxy(rule, {
+            get(target, prop, receiver) {
+              if (prop === "cssText") {
+                return convertOklchStringToRgb(target.cssText);
+              }
+              if (prop === "style" && "style" in target) {
+                return proxyStyleDecl((target as any).style);
+              }
+              return Reflect.get(target, prop, receiver);
+            }
+          });
+        };
+
+        const proxyRuleList = (ruleList: CSSRuleList): CSSRuleList => {
+          return new Proxy(ruleList, {
+            get(target, prop, receiver) {
+              if (prop === "length") {
+                return target.length;
+              }
+              if (prop === "item") {
+                return function(index: number) {
+                  const rule = target.item(index);
+                  return rule ? proxyRule(rule) : null;
+                };
+              }
+              const index = Number(prop);
+              if (!isNaN(index)) {
+                const rule = target[index];
+                return rule ? proxyRule(rule) : undefined;
+              }
+              return Reflect.get(target, prop, receiver);
+            }
+          });
+        };
+
+        const proxyStyleSheet = (sheet: CSSStyleSheet): CSSStyleSheet => {
+          return new Proxy(sheet, {
+            get(target, prop, receiver) {
+              if (prop === "cssRules" || prop === "rules") {
+                try {
+                  const rules = target.cssRules;
+                  return proxyRuleList(rules);
+                } catch (e) {
+                  // CORS fallback
                 }
-                return result;
-              };
+              }
+              return Reflect.get(target, prop, receiver);
             }
-            if (typeof val === "string" && val.includes("oklch")) {
-              return resolveOklch(val);
-            }
-            return val;
+          });
+        };
+
+        // Cache the original getter descriptor on Document prototype if not already done
+        const origDesc = Object.getOwnPropertyDescriptor(Document.prototype, "styleSheets");
+        Object.defineProperty(targetDoc, "styleSheets", {
+          get() {
+            const originalList = origDesc?.get?.call(this) || (this as any).__originalStyleSheets;
+            if (!originalList) return originalList;
+
+            return new Proxy(originalList, {
+              get(target, prop, receiver) {
+                if (prop === "length") {
+                  return target.length;
+                }
+                if (prop === "item") {
+                  return function(index: number) {
+                    const sheet = target.item(index);
+                    return sheet ? proxyStyleSheet(sheet as CSSStyleSheet) : null;
+                  };
+                }
+                const index = Number(prop);
+                if (!isNaN(index)) {
+                  const sheet = target[index];
+                  return sheet ? proxyStyleSheet(sheet as CSSStyleSheet) : undefined;
+                }
+                return Reflect.get(target, prop, receiver);
+              }
+            });
+          },
+          configurable: true,
+          enumerable: true
+        });
+      } catch (err) {
+        console.warn("Failed styleSheets proxy setup on doc:", err);
+      }
+    };
+
+    // Apply the proxies and prototypes to a Window and Document context
+    const patchContext = (winContext: any, docContext: any) => {
+      try {
+        // 1. Patch getPropertyValue
+        if (winContext.CSSStyleDeclaration && winContext.CSSStyleDeclaration.prototype) {
+          const originalGetPropertyValue = winContext.CSSStyleDeclaration.prototype.getPropertyValue;
+          if (originalGetPropertyValue && !originalGetPropertyValue.__patched) {
+            const patched = function(this: any, prop: string) {
+              const val = originalGetPropertyValue.call(this, prop);
+              return convertOklchStringToRgb(val);
+            };
+            (patched as any).__patched = true;
+            winContext.CSSStyleDeclaration.prototype.getPropertyValue = patched;
           }
-        });
-      };
-
-      // Also override global prototype of getPropertyValue
-      CSSStyleDeclaration.prototype.getPropertyValue = function (prop) {
-        const val = originalGetPropertyValue.call(this, prop);
-        if (typeof val === "string" && val.includes("oklch")) {
-          return resolveOklch(val);
         }
-        return val;
-      };
 
-      // Dynamically override CSSRule.prototype.cssText and CSSStyleDeclaration.prototype.cssText
-      if (ruleDescriptor && ruleDescriptor.get) {
-        Object.defineProperty(CSSRule.prototype, "cssText", {
-          get() {
-            const val = ruleDescriptor.get!.call(this);
-            if (typeof val === "string" && val.includes("oklch")) {
-              return val.replace(/oklch\([^)]+\)/g, "rgb(79, 70, 229)");
-            }
-            return val;
-          },
-          configurable: true,
-          enumerable: true
-        });
+        // 2. Patch cssText on CSSStyleDeclaration prototype
+        if (winContext.CSSStyleDeclaration && winContext.CSSStyleDeclaration.prototype) {
+          const styleDesc = Object.getOwnPropertyDescriptor(winContext.CSSStyleDeclaration.prototype, "cssText");
+          if (styleDesc && styleDesc.get) {
+            Object.defineProperty(winContext.CSSStyleDeclaration.prototype, "cssText", {
+              get() {
+                const val = styleDesc.get!.call(this);
+                return convertOklchStringToRgb(val);
+              },
+              set(val) {
+                if (styleDesc.set) {
+                  styleDesc.set.call(this, convertOklchStringToRgb(val));
+                }
+              },
+              configurable: true,
+              enumerable: true
+            });
+          }
+        }
+
+        // 3. Patch cssText on CSSRule prototype
+        if (winContext.CSSRule && winContext.CSSRule.prototype) {
+          const ruleDesc = Object.getOwnPropertyDescriptor(winContext.CSSRule.prototype, "cssText");
+          if (ruleDesc && ruleDesc.get) {
+            Object.defineProperty(winContext.CSSRule.prototype, "cssText", {
+              get() {
+                const val = ruleDesc.get!.call(this);
+                return convertOklchStringToRgb(val);
+              },
+              set(val) {
+                if (ruleDesc.set) {
+                  ruleDesc.set.call(this, convertOklchStringToRgb(val));
+                }
+              },
+              configurable: true,
+              enumerable: true
+            });
+          }
+        }
+
+        // 4. Patch getComputedStyle
+        if (winContext.getComputedStyle) {
+          const origGetComp = winContext.getComputedStyle;
+          if (!origGetComp.__patched) {
+            const patchedGetComputedStyle = function(el: Element, pseudoElt?: string | null) {
+              const style = origGetComp(el, pseudoElt);
+              return new Proxy(style, {
+                get(target, prop, receiver) {
+                  if (prop === "getPropertyValue") {
+                    return function(this: any, name: string) {
+                      const originalVal = target.getPropertyValue(name);
+                      return convertOklchStringToRgb(originalVal);
+                    };
+                  }
+                  if (prop === "cssText") {
+                    return convertOklchStringToRgb(target.cssText);
+                  }
+                  const val = Reflect.get(target, prop, receiver);
+                  if (typeof val === "function") {
+                    return function(...args: any[]) {
+                      const result = val.apply(target, args);
+                      if (typeof result === "string" && result.includes("oklch")) {
+                        return convertOklchStringToRgb(result);
+                      }
+                      return result;
+                    };
+                  }
+                  if (typeof val === "string" && val.includes("oklch")) {
+                    return convertOklchStringToRgb(val);
+                  }
+                  return val;
+                }
+              });
+            };
+            (patchedGetComputedStyle as any).__patched = true;
+            winContext.getComputedStyle = patchedGetComputedStyle;
+          }
+        }
+
+        // 5. Setup styleSheets proxy on document
+        setupStyleSheetsProxyOnDoc(docContext);
+      } catch (err) {
+        console.warn("Failed patching context:", err);
       }
+    };
 
-      if (styleDescriptor && styleDescriptor.get) {
-        Object.defineProperty(CSSStyleDeclaration.prototype, "cssText", {
-          get() {
-            const val = styleDescriptor.get!.call(this);
-            if (typeof val === "string" && val.includes("oklch")) {
-              return val.replace(/oklch\([^)]+\)/g, "rgb(79, 70, 229)");
-            }
-            return val;
-          },
-          configurable: true,
-          enumerable: true
-        });
-      }
+    // Apply patches to the master parent window/document
+    patchContext(window, document);
 
+    try {
       const isDark = document.documentElement.classList.contains("dark");
+      
       const canvas = await html2canvas(element, {
         scale: 2,
         useCORS: true,
@@ -330,54 +540,14 @@ export default function InboundSavesPanel({ token, onAlert }: InboundSavesPanelP
         onclone: (clonedDoc) => {
           const win = clonedDoc.defaultView;
           if (win) {
-            const originalWinGetComputedStyle = win.getComputedStyle;
-            const clonedTempCanvas = clonedDoc.createElement("canvas");
-            clonedTempCanvas.width = 1;
-            clonedTempCanvas.height = 1;
-            const clonedTempCtx = clonedTempCanvas.getContext("2d");
+            // Apply equal comprehensive patches inside the dynamic iframe execution scope
+            patchContext(win, clonedDoc);
 
-            const resolveClonedOklch = (val: string): string => {
-              if (!val || typeof val !== "string" || !val.includes("oklch")) return val;
-              try {
-                if (clonedTempCtx) {
-                  clonedTempCtx.fillStyle = "rgba(0,0,0,0)";
-                  clonedTempCtx.fillStyle = val;
-                  const resolved = clonedTempCtx.fillStyle;
-                  if (resolved !== "rgba(0, 0, 0, 0)") {
-                    return resolved;
-                  }
-                }
-              } catch (e) {}
-              return "rgb(79, 70, 229)";
-            };
-
-            win.getComputedStyle = function (el, pseudoElt) {
-              const style = originalWinGetComputedStyle(el, pseudoElt);
-              return new Proxy(style, {
-                get(target, prop, receiver) {
-                  const val = Reflect.get(target, prop, receiver);
-                  if (typeof val === "function") {
-                    return function (...args: any[]) {
-                      const result = val.apply(target, args);
-                      if (typeof result === "string" && result.includes("oklch")) {
-                        return resolveClonedOklch(result);
-                      }
-                      return result;
-                    };
-                  }
-                  if (typeof val === "string" && val.includes("oklch")) {
-                    return resolveClonedOklch(val);
-                  }
-                  return val;
-                }
-              });
-            };
-
-            // Clean any style elements inside the cloned frame as well
+            // Directly clean style tag text content in the iframe
             const clonedStyles = clonedDoc.querySelectorAll("style");
             clonedStyles.forEach(styleEl => {
               if (styleEl.textContent && styleEl.textContent.includes("oklch")) {
-                styleEl.textContent = styleEl.textContent.replace(/oklch\([^)]+\)/g, "rgb(79, 70, 229)");
+                styleEl.textContent = convertOklchStringToRgb(styleEl.textContent);
               }
             });
           }
@@ -406,6 +576,15 @@ export default function InboundSavesPanel({ token, onAlert }: InboundSavesPanelP
         Object.defineProperty(CSSStyleDeclaration.prototype, "cssText", styleDescriptor);
       }
       CSSStyleDeclaration.prototype.getPropertyValue = originalGetPropertyValue;
+
+      // Restore original styleSheets descriptor on main document object
+      try {
+        if (originalStyleSheetsDescriptor) {
+          Object.defineProperty(document, "styleSheets", originalStyleSheetsDescriptor);
+        } else {
+          delete (document as any).styleSheets;
+        }
+      } catch (_) {}
     }
   };
 
