@@ -492,15 +492,15 @@ export async function repLogin(repName: string, repEmail: string, password: stri
 // === SUPERVISOR LOGIN & SYSTEM DATA ===
 
 export async function getSupervisors(token: string): Promise<{ name: string; email: string; signature?: string }[]> {
-  const hardcoded: { name: string; email: string; signature?: string }[] = [
-    { name: "Carlos Garcia", email: "carlos@agmarketingflorida.com" },
-    { name: "Gabriela Sequeira", email: "gabriela.sequeira@agmarketingflorida.com" },
-    { name: "Jennifer Norris", email: "jen@agmarketingflorida.com" },
-    { name: "Luis Centeno", email: "lcenteno@agmarketingflorida.com" },
-    { name: "Maria Cano", email: "mcano@agmarketingflorida.com" },
-    { name: "Mari Lacayo", email: "mari.lacayo@agmarketingflorida.com" },
-    { name: "Sergio Larios", email: "slarios@agmarketingflorida.com" },
-    { name: "Yenesome Samuel", email: "yenesome.samuel@agmarketingflorida.com" }
+  const hardcoded: { name: string; email: string; password?: string; signature?: string }[] = [
+    { name: "Carlos Garcia", email: "carlos@agmarketingflorida.com", password: "agm360", signature: "" },
+    { name: "Gabriela Sequeira", email: "gabriela.sequeira@agmarketingflorida.com", password: "agm360", signature: "" },
+    { name: "Jennifer Norris", email: "jen@agmarketingflorida.com", password: "agm360", signature: "" },
+    { name: "Luis Centeno", email: "lcenteno@agmarketingflorida.com", password: "agm360", signature: "" },
+    { name: "Maria Cano", email: "mcano@agmarketingflorida.com", password: "agm360", signature: "" },
+    { name: "Mari Lacayo", email: "mari.lacayo@agmarketingflorida.com", password: "agm360", signature: "" },
+    { name: "Sergio Larios", email: "slarios@agmarketingflorida.com", password: "agm360", signature: "" },
+    { name: "Yenesome Samuel", email: "yenesome.samuel@agmarketingflorida.com", password: "agm360", signature: "" }
   ];
 
   try {
@@ -511,34 +511,116 @@ export async function getSupervisors(token: string): Promise<{ name: string; ema
       token
     );
 
-    const data = await getSheetValues(REFUND_ESCALATION_SHEET_ID, "SUPERVISORS!A1:D100", token);
+    let data = await getSheetValues(REFUND_ESCALATION_SHEET_ID, "SUPERVISORS!A1:D100", token);
+    
+    // Seed the sheet if it's empty
     if (!data || data.length < 2) {
-      return hardcoded;
+      const rows = hardcoded.map(h => [h.name, h.email, h.password || "agm360", h.signature || ""]);
+      await updateSheetRange(REFUND_ESCALATION_SHEET_ID, `SUPERVISORS!A2:D${rows.length + 1}`, rows, token);
+      // Fetch again to have correct indices
+      data = await getSheetValues(REFUND_ESCALATION_SHEET_ID, "SUPERVISORS!A1:D100", token);
     }
 
-    const supervisors = [...hardcoded];
-    for (let i = 1; i < data.length; i++) {
-      if (data[i][0] && data[i][1]) {
-        const rowName = String(data[i][0]).trim();
-        const rowEmail = String(data[i][1]).trim().toLowerCase();
+    const supervisors: { name: string; email: string; signature?: string }[] = [];
+    if (data && data.length > 1) {
+      for (let i = 1; i < data.length; i++) {
+        const rowName = data[i][0] ? String(data[i][0]).trim() : "";
+        const rowEmail = data[i][1] ? String(data[i][1]).trim().toLowerCase() : "";
         const rowSignature = data[i][3] ? String(data[i][3]).trim() : "";
 
         if (rowName && rowEmail) {
-          // Avoid duplicating if they are already in the list
-          if (!supervisors.some(s => s.email.toLowerCase().trim() === rowEmail)) {
-            supervisors.push({
-              name: rowName,
-              email: rowEmail,
-              signature: rowSignature
-            });
-          }
+          supervisors.push({
+            name: rowName,
+            email: rowEmail,
+            signature: rowSignature
+          });
         }
       }
     }
     return supervisors;
   } catch (err) {
     console.warn("Failed to retrieve supervisors sheet, using static whitelist fallback", err);
-    return hardcoded;
+    return hardcoded.map(h => ({ name: h.name, email: h.email, signature: h.signature }));
+  }
+}
+
+export async function getSupervisorsDetailed(token: string): Promise<{ name: string; email: string; password?: string; signature?: string }[]> {
+  try {
+    await ensureSheetAndHeaders(
+      REFUND_ESCALATION_SHEET_ID,
+      "SUPERVISORS",
+      ["Name", "Email", "Password", "Signature"],
+      token
+    );
+
+    const data = await getSheetValues(REFUND_ESCALATION_SHEET_ID, "SUPERVISORS!A1:D100", token);
+    if (!data || data.length < 2) {
+      // Return hardcoded standard list with initial password state
+      return [
+        { name: "Carlos Garcia", email: "carlos@agmarketingflorida.com", password: "agm360", signature: "" },
+        { name: "Gabriela Sequeira", email: "gabriela.sequeira@agmarketingflorida.com", password: "agm360", signature: "" },
+        { name: "Jennifer Norris", email: "jen@agmarketingflorida.com", password: "agm360", signature: "" },
+        { name: "Luis Centeno", email: "lcenteno@agmarketingflorida.com", password: "agm360", signature: "" },
+        { name: "Maria Cano", email: "mcano@agmarketingflorida.com", password: "agm360", signature: "" },
+        { name: "Mari Lacayo", email: "mari.lacayo@agmarketingflorida.com", password: "agm360", signature: "" },
+        { name: "Sergio Larios", email: "slarios@agmarketingflorida.com", password: "agm360", signature: "" },
+        { name: "Yenesome Samuel", email: "yenesome.samuel@agmarketingflorida.com", password: "agm360", signature: "" }
+      ];
+    }
+
+    const supervisors: { name: string; email: string; password?: string; signature?: string }[] = [];
+    for (let i = 1; i < data.length; i++) {
+      const rowName = data[i][0] ? String(data[i][0]).trim() : "";
+      const rowEmail = data[i][1] ? String(data[i][1]).trim().toLowerCase() : "";
+      const rowPassword = data[i][2] ? String(data[i][2]).trim() : "agm360";
+      const rowSignature = data[i][3] ? String(data[i][3]).trim() : "";
+
+      if (rowName && rowEmail) {
+        supervisors.push({
+          name: rowName,
+          email: rowEmail,
+          password: rowPassword,
+          signature: rowSignature
+        });
+      }
+    }
+    return supervisors;
+  } catch (err) {
+    console.error("Failed to load supervisors detailed: ", err);
+    throw err;
+  }
+}
+
+export async function saveSupervisorsList(
+  list: { name: string; email: string; password?: string; signature?: string }[],
+  token: string
+): Promise<void> {
+  try {
+    await ensureSheetAndHeaders(
+      REFUND_ESCALATION_SHEET_ID,
+      "SUPERVISORS",
+      ["Name", "Email", "Password", "Signature"],
+      token
+    );
+
+    // Clear range first, let's clear up to row 110
+    const blankRows = Array.from({ length: 110 }, () => ["", "", "", ""]);
+    await updateSheetRange(REFUND_ESCALATION_SHEET_ID, "SUPERVISORS!A2:D111", blankRows, token);
+
+    // Write new values
+    const rows = list.map(item => [
+      item.name.trim(),
+      item.email.toLowerCase().trim(),
+      item.password ? item.password.trim() : "agm360",
+      item.signature ? item.signature.trim() : ""
+    ]);
+
+    if (rows.length > 0) {
+      await updateSheetRange(REFUND_ESCALATION_SHEET_ID, `SUPERVISORS!A2:D${rows.length + 1}`, rows, token);
+    }
+  } catch (err: any) {
+    console.error("Failed to save supervisors list: ", err);
+    throw err;
   }
 }
 

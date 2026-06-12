@@ -33,6 +33,7 @@ export default function App() {
 
   // App Layout States
   const [currentSection, setCurrentSection] = useState<"calculator" | "extensions" | "status" | "formatter" | "admin" | "survey">("calculator");
+  const [selectedSurvey, setSelectedSurvey] = useState<"refund" | "save">("refund");
   const [darkMode, setDarkMode] = useState(() => {
     return localStorage.getItem("darkMode") === "true";
   });
@@ -482,26 +483,82 @@ export default function App() {
               <PhoneFormatter onAlert={triggerAlert} />
             )}
 
-            {/* SURVEY GOOGLE FORM REDIRECT SCREEN PANEL */}
+            {/* SURVEY GOOGLE FORM EMBEDDED DASHBOARD SCREEN PANEL */}
             {currentSection === "survey" && (
-              <div className="bg-white dark:bg-slate-900 border-2 border-indigo-500 rounded-3xl p-8 shadow-xl max-w-lg mx-auto text-center font-sans">
-                <div className="w-20 h-20 bg-gradient-to-tr from-amber-400 to-amber-600 text-white rounded-full flex items-center justify-center text-4xl mx-auto mb-6 shadow-md">
-                  <i className="fas fa-clipboard-list" />
+              <div id="survey-embedded-panel" className="bg-white dark:bg-slate-900 border-2 border-indigo-500 rounded-3xl p-6 shadow-xl w-full mx-auto font-sans flex flex-col gap-6 animate-fadeIn">
+                <div className="flex flex-col md:flex-row justify-between items-start md:items-center border-b dark:border-slate-800 pb-4 gap-4">
+                  <div>
+                    <h3 className="text-xl font-bold text-slate-850 dark:text-slate-150 flex items-center gap-2">
+                      <i className="fas fa-clipboard-list text-indigo-505" /> Corporate Survey Dashboard
+                    </h3>
+                    <p className="text-xs text-slate-400 mt-0.5 font-bold">
+                      Complete corporate tracking questionnaires directly within the workspace.
+                    </p>
+                  </div>
+                  
+                  {/* Tab Swappers */}
+                  <div className="flex bg-slate-100 dark:bg-slate-950 p-1.5 rounded-2xl border border-slate-200 dark:border-slate-800 self-stretch md:self-auto justify-stretch">
+                    <button
+                      onClick={() => setSelectedSurvey("refund")}
+                      className={`flex-1 md:flex-initial py-2 px-4 rounded-xl text-xs font-black transition-all cursor-pointer flex items-center justify-center gap-1.5 ${
+                        selectedSurvey === "refund"
+                          ? "bg-white dark:bg-slate-900 text-indigo-600 dark:text-indigo-400 shadow-sm"
+                          : "text-slate-500 hover:text-slate-800 dark:hover:text-slate-300"
+                      }`}
+                    >
+                      <i className="fas fa-undo-alt text-amber-500" /> Refund Survey
+                    </button>
+                    <button
+                      onClick={() => setSelectedSurvey("save")}
+                      className={`flex-1 md:flex-initial py-2 px-4 rounded-xl text-xs font-black transition-all cursor-pointer flex items-center justify-center gap-1.5 ${
+                        selectedSurvey === "save"
+                          ? "bg-white dark:bg-slate-900 text-indigo-600 dark:text-indigo-400 shadow-sm"
+                          : "text-slate-500 hover:text-slate-800 dark:hover:text-slate-300"
+                      }`}
+                    >
+                      <i className="fas fa-piggy-bank text-emerald-500" /> Save Survey
+                    </button>
+                  </div>
                 </div>
-                <h3 className="font-bold text-slate-800 dark:text-slate-100 text-xl mb-3">
-                  AGM Refund Request Survey
-                </h3>
-                <p className="text-sm text-slate-500 mb-8 max-w-xs mx-auto">
-                  Click below to open the official, secure Google Forms survey relative to the program quality tracking metrics.
-                </p>
-                <a
-                  href="https://docs.google.com/forms/d/e/1FAIpQLSejU0WHBI5dgSiBehxyss5eX2-MhLu1CrL6RFQP01eu8Dh6Nw/viewform"
-                  target="_blank"
-                  rel="noreferrer"
-                  className="inline-flex w-full bg-gradient-to-r from-amber-500 to-amber-600 hover:from-amber-600 hover:to-amber-700 text-white font-bold py-4 rounded-2xl tracking-wide shadow-md items-center justify-center gap-2 border border-amber-600"
-                >
-                  <i className="fas fa-external-link-alt" /> Open Survey Form
-                </a>
+
+                {/* Info section with external link fallback */}
+                <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center bg-slate-50 dark:bg-slate-950 p-4 rounded-2xl border border-slate-150 dark:border-slate-850 gap-4">
+                  <div>
+                    <h4 className="text-sm font-extrabold text-slate-800 dark:text-slate-200">
+                      {selectedSurvey === "refund" ? "AGM Refund Request Survey" : "Saves Made Tracker Form"}
+                    </h4>
+                    <p className="text-xs text-slate-400 mt-1">
+                      {selectedSurvey === "refund"
+                        ? "Enter refund values and quality program metrics."
+                        : "Log every inbound Save made to update floor totals."}
+                    </p>
+                  </div>
+                  <a
+                    href={
+                      selectedSurvey === "refund"
+                        ? "https://docs.google.com/forms/d/e/1FAIpQLSejU0WHBI5dgSiBehxyss5eX2-MhLu1CrL6RFQP01eu8Dh6Nw/viewform"
+                        : "https://docs.google.com/forms/d/e/1FAIpQLScfF6hbKV1t74tzV_-zIaLDKAsn7qtBXBkgY4ErDHeJzmKFEQ/viewform"
+                    }
+                    target="_blank"
+                    rel="noreferrer"
+                    className="bg-indigo-50 dark:bg-slate-900 hover:bg-indigo-100 dark:hover:bg-slate-800 text-indigo-600 dark:text-indigo-400 font-extrabold text-xs px-4 py-2.5 rounded-xl border border-indigo-150 dark:border-slate-800 flex items-center gap-1.5 self-stretch sm:self-auto justify-center cursor-pointer transition-all"
+                  >
+                    <i className="fas fa-external-link-alt text-[10px]" /> Open in New Tab
+                  </a>
+                </div>
+
+                {/* Embedded Frame Panel Container */}
+                <div className="w-full bg-slate-50 dark:bg-slate-950 border-2 border-indigo-200 dark:border-slate-800 rounded-2xl overflow-hidden shadow-inner relative flex justify-center items-center min-h-[500px]">
+                  <iframe
+                    src={
+                      selectedSurvey === "refund"
+                        ? "https://docs.google.com/forms/d/e/1FAIpQLSejU0WHBI5dgSiBehxyss5eX2-MhLu1CrL6RFQP01eu8Dh6Nw/viewform?embedded=true"
+                        : "https://docs.google.com/forms/d/e/1FAIpQLScfF6hbKV1t74tzV_-zIaLDKAsn7qtBXBkgY4ErDHeJzmKFEQ/viewform?embedded=true"
+                    }
+                    className="w-full h-[750px] border-none bg-slate-100 dark:bg-slate-900"
+                    title={selectedSurvey === "refund" ? "Refund Request Survey" : "Save Survey"}
+                  />
+                </div>
               </div>
             )}
           </div>

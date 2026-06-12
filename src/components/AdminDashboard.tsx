@@ -6,6 +6,7 @@ import InboundSavesPanel from "./InboundSavesPanel";
 import RosterBoard from "./RosterBoard";
 import ApprovalEmailForm from "./ApprovalEmailForm";
 import HRToolsDashboard from "./HRToolsDashboard";
+import SupervisorsManagement from "./SupervisorsManagement";
 import { getAnnouncements, saveAnnouncements, AnnouncementMessage, getGloballyControlledSpeed, saveGloballyControlledSpeed } from "./ScrollingAnnouncements";
 
 interface AdminDashboardProps {
@@ -16,7 +17,7 @@ interface AdminDashboardProps {
 }
 
 export default function AdminDashboard({ token, supervisorName, supervisorEmail, onAlert }: AdminDashboardProps) {
-  const [adminTab, setAdminTab] = useState<"monitor" | "emails" | "saves" | "floor" | "users" | "messages" | "hrTools">("monitor");
+  const [adminTab, setAdminTab] = useState<"monitor" | "emails" | "saves" | "floor" | "users" | "messages" | "hrTools" | "admins">("monitor");
   const [loadingAlerts, setLoadingAlerts] = useState(false);
   const [alerts, setAlerts] = useState<HighRefundAlert[]>([]);
   const [processingIdx, setProcessingIdx] = useState<number | null>(null);
@@ -209,8 +210,13 @@ export default function AdminDashboard({ token, supervisorName, supervisorEmail,
         </div>
 
         {/* Global Nav Menu tabs for general corporate databases */}
-        <div className="flex flex-wrap gap-2 border-b border-gray-250 dark:border-slate-800 pb-2">
-          {["monitor", "emails", "hrTools", "saves", "floor", "users", "messages"].map((tab: any) => {
+        <div className="flex flex-wrap gap-2 border-b border-gray-250 dark:border-slate-800 pb-2 border-dashed">
+          {(() => {
+            const isOwner = supervisorEmail.toLowerCase().trim() === "yenesome.samuel@agmarketingflorida.com";
+            const tabsList = ["monitor", "emails", "hrTools", "saves", "floor", "users", "messages"];
+            if (isOwner) {
+              tabsList.push("admins");
+            }
             const labels = {
               monitor: "🎯 Escalated refunds log",
               emails: "📧 Ops email composers",
@@ -218,18 +224,23 @@ export default function AdminDashboard({ token, supervisorName, supervisorEmail,
               saves: "📊 Inbound saves report",
               floor: "🏢 Floor support schedules",
               users: "👥 Representatives register",
-              messages: "📢 Scrolling Banner Messages"
+              messages: "📢 Scrolling Banner Messages",
+              admins: "🔑 Admin Registry Control"
             };
-            return (
+            return tabsList.map((tab: any) => (
               <button
                 key={tab}
                 onClick={() => setAdminTab(tab)}
-                className={`py-2 px-4 rounded-xl text-xs font-bold capitalize transition-all ${adminTab === tab ? "bg-indigo-600 text-white shadow" : "text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-900 border border-transparent"}`}
+                className={`py-2 px-4 rounded-xl text-xs font-bold capitalize transition-all ${
+                  adminTab === tab 
+                    ? tab === "admins" ? "bg-rose-600 text-white shadow-md scale-102" : "bg-indigo-600 text-white shadow"
+                    : "text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-900 border border-transparent"
+                }`}
               >
                 {labels[tab as keyof typeof labels]}
               </button>
-            );
-          })}
+            ));
+          })()}
         </div>
 
         {/* TAB 1: HIGH REFUND MONITOR LIST PANEL */}
@@ -543,6 +554,10 @@ export default function AdminDashboard({ token, supervisorName, supervisorEmail,
               )}
             </div>
           </div>
+        )}
+        {/* TAB 8: ADMIN ACCESS CONTROL PANEL */}
+        {adminTab === "admins" && supervisorEmail.toLowerCase().trim() === "yenesome.samuel@agmarketingflorida.com" && (
+          <SupervisorsManagement token={token} onAlert={onAlert} />
         )}
       </div>
     </div>
