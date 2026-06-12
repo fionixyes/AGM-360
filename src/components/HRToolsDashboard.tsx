@@ -822,6 +822,35 @@ export default function HRToolsDashboard({ token, supervisorName, supervisorEmai
     }
   };
 
+  const handleEditQCConfig = (cfg: QCConfig) => {
+    setSelectedConfigSupEmail(cfg.supervisorEmail);
+    setSettingsQCDept(cfg.department as any);
+    setSettingsQCSheetID(cfg.sheetId);
+    setSettingsQCSheetName(cfg.sheetName || "");
+    onAlert(`Loaded settings: ${cfg.supervisorEmail} (${cfg.department}). You can now modify the fields and click "Save Registry" to apply edits.`, "info");
+  };
+
+  const handleDeleteQCConfig = async (email: string, dept: string) => {
+    if (!confirm(`Are you sure you want to remove the spreadsheet mapping for ${email} under ${dept}?`)) {
+      return;
+    }
+    setLoading(true);
+    try {
+      const copy = [...coachingConfigs].filter(
+        c => !(c.supervisorEmail.toLowerCase().trim() === email.toLowerCase().trim() &&
+               c.department.toLowerCase().replace(/\s+/g, "") === dept.toLowerCase().replace(/\s+/g, ""))
+      );
+      await saveQCConfigurations(copy, token);
+      const updated = await getQCConfigurations(token);
+      setCoachingConfigs(updated);
+      onAlert(`Spreadsheet mapping deleted successfully!`, "success");
+    } catch (err: any) {
+      onAlert(`Failed deleting config: ${err.message || String(err)}`, "error");
+    } finally {
+      setLoading(false);
+    }
+  };
+
   // REPS SYSTEM SERVICES COORD
   const handleAddNewRep = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -3472,6 +3501,7 @@ export default function HRToolsDashboard({ token, supervisorName, supervisorEmai
                         <th className="p-2.5">Spreadsheet ID Source Mapping</th>
                         <th className="p-2.5">Sheet Tab Name</th>
                         <th className="p-2.5 text-center">Status</th>
+                        <th className="p-2.5 text-center">Actions</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y font-semibold text-slate-705 dark:divide-slate-850">
@@ -3489,11 +3519,27 @@ export default function HRToolsDashboard({ token, supervisorName, supervisorEmai
                                 Active
                               </span>
                             </td>
+                            <td className="p-2.5 text-center space-x-1.5 whitespace-nowrap">
+                              <button
+                                onClick={() => handleEditQCConfig(cfg)}
+                                className="px-2 py-1 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 dark:bg-indigo-950 dark:text-indigo-400 rounded text-[10px] font-bold cursor-pointer inline-flex items-center gap-1"
+                                title="Edit mapping"
+                              >
+                                <i className="fas fa-edit text-[9px]" /> Edit
+                              </button>
+                              <button
+                                onClick={() => handleDeleteQCConfig(cfg.supervisorEmail, cfg.department)}
+                                className="px-2 py-1 bg-red-50 hover:bg-red-100 text-red-700 dark:bg-red-950 dark:text-red-405 rounded text-[10px] font-bold cursor-pointer inline-flex items-center gap-1"
+                                title="Delete mapping"
+                              >
+                                <i className="fas fa-trash-alt text-[9px]" /> Delete
+                              </button>
+                            </td>
                           </tr>
                         ))
                       ) : (
                         <tr>
-                          <td colSpan={5} className="p-6 text-center text-slate-400">
+                          <td colSpan={6} className="p-6 text-center text-slate-400">
                             No active QC spreadsheet coordinates mapped yet. Map the first channel above.
                           </td>
                         </tr>
