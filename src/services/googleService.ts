@@ -2439,22 +2439,105 @@ export interface HistoryRecord {
   manager?: string;
   sentTo?: string;
   offenses?: string;
+  rawRow?: string[];
 }
 
 export async function logEmailHistory(data: Partial<HistoryRecord>, token: string) {
   try {
-    const sheetName = "Disciplinary Log";
-    const defaultHeaders = [
-      "Timestamp",
-      "Supervisor",
-      "Employee Name",
-      "Warning Type",
-      "Offenses",
-      "Manager",
-      "Sent To",
-      "CC",
-      "Has Attachment"
-    ];
+    let sheetName = "Disciplinary Log";
+    if (data.emailType === "Disciplinary") {
+      sheetName = "Disciplinary Log";
+    } else if (data.emailType === "Termination") {
+      sheetName = "Termination Log";
+    } else if (data.emailType === "Payslip") {
+      sheetName = "Payslip Log";
+    } else if (data.emailType === "Coaching") {
+      sheetName = "Coaching Log";
+    } else if (
+      data.emailType &&
+      (data.emailType.startsWith("IT") ||
+        data.emailType === "User Creation" ||
+        data.emailType === "Script Modification")
+    ) {
+      sheetName = "IT Ticket Log";
+    }
+
+    const getDefaultsForSheet = (name: string): string[] => {
+      if (name === "Disciplinary Log") {
+        return [
+          "Timestamp",
+          "Supervisor",
+          "Employee Name",
+          "Warning Type",
+          "Offenses",
+          "Manager",
+          "Sent To",
+          "CC",
+          "Has Attachment"
+        ];
+      }
+      if (name === "Termination Log") {
+        return [
+          "Timestamp",
+          "Supervisor",
+          "Employee Name",
+          "Termination Reason",
+          "Sent To",
+          "CC",
+          "Has Attachment",
+          "Details"
+        ];
+      }
+      if (name === "Payslip Log") {
+        return [
+          "Timestamp",
+          "Supervisor",
+          "Employee Name",
+          "Sent To",
+          "Subject",
+          "Has Attachment",
+          "Details"
+        ];
+      }
+      if (name === "IT Ticket Log") {
+        return [
+          "Timestamp",
+          "Supervisor",
+          "Requester Name",
+          "Sent To",
+          "Ticket Type",
+          "Subject",
+          "CC",
+          "Has Attachment",
+          "Details"
+        ];
+      }
+      if (name === "Coaching Log") {
+        return [
+          "Timestamp",
+          "Supervisor",
+          "Employee Name",
+          "Coaching Topic",
+          "Details",
+          "Sent To",
+          "CC",
+          "Has Attachment"
+        ];
+      }
+      return [
+        "Timestamp",
+        "Supervisor",
+        "Employee Name",
+        "Warning Type",
+        "Offenses",
+        "Manager",
+        "Sent To",
+        "CC",
+        "Has Attachment"
+      ];
+    };
+
+    const defaultHeaders = getDefaultsForSheet(sheetName);
 
     await ensureSheetAndHeaders(
       REFUND_ESCALATION_SHEET_ID,
@@ -2471,83 +2554,124 @@ export async function logEmailHistory(data: Partial<HistoryRecord>, token: strin
         existingHeaders = headerData[0].map(h => String(h || "").trim());
       }
     } catch (e) {
-      console.warn("Could not fetch existing headers for Disciplinary Log, using defaults", e);
+      console.warn(`Could not fetch existing headers for ${sheetName}, using defaults`, e);
     }
 
     if (existingHeaders.length === 0) {
       existingHeaders = defaultHeaders;
     }
 
-    const findHeaderIdx = (headersList: string[], aliases: string[]) => {
-      for (const alias of aliases) {
-        const idx = headersList.map(h => h.toLowerCase().trim()).indexOf(alias.toLowerCase().trim());
-        if (idx !== -1) return idx;
-      }
-      return -1;
-    };
-
-    const timestampIdx = findHeaderIdx(existingHeaders, ["timestamp", "date & time", "date", "time", "date/time", "log date"]);
-    const supervisorIdx = findHeaderIdx(existingHeaders, ["supervisor", "supervisor name"]);
-    const employeeNameIdx = findHeaderIdx(existingHeaders, ["employee name", "rep", "rep name", "representative", "employee", "name"]);
-    const warningTypeIdx = findHeaderIdx(existingHeaders, ["warning type", "type", "email type", "log type"]);
-    const offensesIdx = findHeaderIdx(existingHeaders, ["offenses", "subject", "email subject", "details", "message", "body", "notes"]);
-    const managerIdx = findHeaderIdx(existingHeaders, ["manager", "supervisor manager"]);
-    const sentToIdx = findHeaderIdx(existingHeaders, ["sent to", "rep email", "representative email", "email", "to"]);
-    const ccIdx = findHeaderIdx(existingHeaders, ["cc", "cc emails"]);
-    const hasAttachmentIdx = findHeaderIdx(existingHeaders, ["has attachment", "attachments", "attachment"]);
-    const statusIdx = findHeaderIdx(existingHeaders, ["status"]);
-
     // Create a row with matching length, filled with empty string initially
     const row = new Array(existingHeaders.length).fill("");
 
-    // Combine any warningType or terminationReason into Offenses if they are provided
-    let offensesVal = data.subject || data.details || "";
-    if (data.emailType === "Disciplinary" && data.warningType) {
-      offensesVal = `[${data.warningType}] ${offensesVal}`;
-    } else if (data.emailType === "Termination" && data.terminationReason) {
-      offensesVal = `[Reason: ${data.terminationReason}] ${offensesVal}`;
-    }
-
-    // Format rep as Name
-    const repValue = data.repName || "";
-    const sentToOption = data.repEmail || "";
-
     // Populate the row cells at their proper indexes if those columns exist
-    const fieldMapping = [
-      { idx: timestampIdx, val: data.timestamp || new Date().toISOString() },
-      { idx: supervisorIdx, val: data.supervisor || "" },
-      { idx: employeeNameIdx, val: repValue },
-      { idx: warningTypeIdx, val: data.warningType || data.emailType || "" },
-      { idx: offensesIdx, val: offensesVal },
-      { idx: managerIdx, val: data.manager || "" },
-      { idx: sentToIdx, val: sentToOption },
-      { idx: ccIdx, val: data.cc || "" },
-      { idx: hasAttachmentIdx, val: data.hasAttachment || "No" },
-      { idx: statusIdx, val: data.status || "Sent" }
-    ];
-
-    for (const mapping of fieldMapping) {
-      if (mapping.idx !== -1 && mapping.idx < row.length) {
-        row[mapping.idx] = mapping.val;
+    for (let i = 0; i < existingHeaders.length; i++) {
+      const headerStr = existingHeaders[i].toLowerCase().trim();
+      if (["timestamp", "date & time", "date", "time", "date/time", "log date"].includes(headerStr)) {
+        row[i] = data.timestamp || new Date().toISOString();
+      } else if (["supervisor", "supervisor name"].includes(headerStr)) {
+        row[i] = data.supervisor || "";
+      } else if (["employee name", "rep", "rep name", "representative", "employee", "name", "requester name", "requestor name"].includes(headerStr)) {
+        row[i] = data.repName || "";
+      } else if (["warning type", "type", "email type", "log type", "ticket type"].includes(headerStr)) {
+        row[i] = data.warningType || data.emailType || "";
+      } else if (["coaching topic"].includes(headerStr)) {
+        row[i] = data.warningType || data.subject || "";
+      } else if (["termination reason"].includes(headerStr)) {
+        row[i] = data.terminationReason || "";
+      } else if (["subject", "email subject"].includes(headerStr)) {
+        row[i] = data.subject || "";
+      } else if (["offenses", "details", "message", "body", "notes"].includes(headerStr)) {
+        row[i] = data.details || data.subject || "";
+      } else if (["manager", "supervisor manager"].includes(headerStr)) {
+        row[i] = data.manager || "";
+      } else if (["sent to", "rep email", "representative email", "email", "to"].includes(headerStr)) {
+        row[i] = data.repEmail || data.sentTo || "";
+      } else if (["cc", "cc emails"].includes(headerStr)) {
+        row[i] = data.cc || "";
+      } else if (["has attachment", "attachments", "attachment"].includes(headerStr)) {
+        row[i] = data.hasAttachment || "No";
+      } else if (["status"].includes(headerStr)) {
+        row[i] = data.status || "Sent";
       }
     }
 
     await appendSheetRow(REFUND_ESCALATION_SHEET_ID, sheetName, row, token);
   } catch (err) {
-    console.error("Error logging email history to Disciplinary Log tab", err);
+    console.error("Error logging email history to sheets tab", err);
   }
 }
 
 export async function getEmailHistory(
   filters: any,
   token: string
-): Promise<{ success: boolean; history: HistoryRecord[]; summary?: any; error?: string }> {
+): Promise<{ success: boolean; history: HistoryRecord[]; headers: string[]; summary?: any; error?: string }> {
   try {
-    const sheetName = "Disciplinary Log";
-    await ensureSheetAndHeaders(
-      REFUND_ESCALATION_SHEET_ID,
-      sheetName,
-      [
+    const sheetName = filters.logSheet || "Disciplinary Log";
+
+    const getDefaultsForSheet = (name: string): string[] => {
+      if (name === "Disciplinary Log") {
+        return [
+          "Timestamp",
+          "Supervisor",
+          "Employee Name",
+          "Warning Type",
+          "Offenses",
+          "Manager",
+          "Sent To",
+          "CC",
+          "Has Attachment"
+        ];
+      }
+      if (name === "Termination Log") {
+        return [
+          "Timestamp",
+          "Supervisor",
+          "Employee Name",
+          "Termination Reason",
+          "Sent To",
+          "CC",
+          "Has Attachment",
+          "Details"
+        ];
+      }
+      if (name === "Payslip Log") {
+        return [
+          "Timestamp",
+          "Supervisor",
+          "Employee Name",
+          "Sent To",
+          "Subject",
+          "Has Attachment",
+          "Details"
+        ];
+      }
+      if (name === "IT Ticket Log") {
+        return [
+          "Timestamp",
+          "Supervisor",
+          "Requester Name",
+          "Sent To",
+          "Ticket Type",
+          "Subject",
+          "CC",
+          "Has Attachment",
+          "Details"
+        ];
+      }
+      if (name === "Coaching Log") {
+        return [
+          "Timestamp",
+          "Supervisor",
+          "Employee Name",
+          "Coaching Topic",
+          "Details",
+          "Sent To",
+          "CC",
+          "Has Attachment"
+        ];
+      }
+      return [
         "Timestamp",
         "Supervisor",
         "Employee Name",
@@ -2557,17 +2681,25 @@ export async function getEmailHistory(
         "Sent To",
         "CC",
         "Has Attachment"
-      ],
+      ];
+    };
+
+    const defaultHeaders = getDefaultsForSheet(sheetName);
+
+    await ensureSheetAndHeaders(
+      REFUND_ESCALATION_SHEET_ID,
+      sheetName,
+      defaultHeaders,
       token
     );
 
     const data = await getSheetValues(REFUND_ESCALATION_SHEET_ID, `${sheetName}!A1:AZ2000`, token);
     if (!data || data.length < 2) {
-      return { success: true, history: [], summary: { total: 0, byType: {}, bySupervisor: {}, byRep: {} } };
+      return { success: true, history: [], headers: defaultHeaders, summary: { total: 0, byType: {}, bySupervisor: {}, byRep: {} } };
     }
 
-    const records: HistoryRecord[] = [];
-    const headers = data[0].map(h => String(h || "").trim().toLowerCase());
+    const rawHeaders = data[0].map(h => String(h || "").trim());
+    const headersLower = rawHeaders.map(h => h.toLowerCase());
 
     const findHeaderIdx = (headersList: string[], aliases: string[]) => {
       for (const alias of aliases) {
@@ -2577,16 +2709,18 @@ export async function getEmailHistory(
       return -1;
     };
 
-    const timestampIdx = findHeaderIdx(headers, ["timestamp", "date & time", "date", "time", "date/time", "log date"]);
-    const supervisorIdx = findHeaderIdx(headers, ["supervisor", "supervisor name"]);
-    const employeeNameIdx = findHeaderIdx(headers, ["employee name", "rep", "rep name", "representative", "employee", "name"]);
-    const warningTypeIdx = findHeaderIdx(headers, ["warning type", "type", "email type", "log type"]);
-    const offensesIdx = findHeaderIdx(headers, ["offenses", "subject", "email subject", "details", "message", "body", "notes"]);
-    const managerIdx = findHeaderIdx(headers, ["manager", "supervisor manager"]);
-    const sentToIdx = findHeaderIdx(headers, ["sent to", "rep email", "representative email", "email", "to"]);
-    const ccIdx = findHeaderIdx(headers, ["cc", "cc emails"]);
-    const hasAttachmentIdx = findHeaderIdx(headers, ["has attachment", "attachments", "attachment"]);
-    const statusIdx = findHeaderIdx(headers, ["status"]);
+    const timestampIdx = findHeaderIdx(headersLower, ["timestamp", "date & time", "date", "time", "date/time", "log date"]);
+    const supervisorIdx = findHeaderIdx(headersLower, ["supervisor", "supervisor name"]);
+    const employeeNameIdx = findHeaderIdx(headersLower, ["employee name", "rep", "rep name", "representative", "employee", "name", "requester name", "requestor name"]);
+    const warningTypeIdx = findHeaderIdx(headersLower, ["warning type", "type", "email type", "log type", "ticket type", "coaching topic"]);
+    const offensesIdx = findHeaderIdx(headersLower, ["offenses", "subject", "email subject", "details", "message", "body", "notes"]);
+    const managerIdx = findHeaderIdx(headersLower, ["manager", "supervisor manager"]);
+    const sentToIdx = findHeaderIdx(headersLower, ["sent to", "rep email", "representative email", "email", "to"]);
+    const ccIdx = findHeaderIdx(headersLower, ["cc", "cc emails"]);
+    const hasAttachmentIdx = findHeaderIdx(headersLower, ["has attachment", "attachments", "attachment"]);
+    const statusIdx = findHeaderIdx(headersLower, ["status"]);
+
+    const records: HistoryRecord[] = [];
 
     for (let i = 1; i < data.length; i++) {
       const row = data[i];
@@ -2642,7 +2776,8 @@ export async function getEmailHistory(
         details: offensesVal,
         manager: managerVal,
         sentTo: rawSentTo || parsedRepEmail,
-        offenses: offensesVal
+        offenses: offensesVal,
+        rawRow: row
       };
 
       records.push(record);
@@ -2678,7 +2813,8 @@ export async function getEmailHistory(
           r.details.toLowerCase().includes(query) ||
           r.supervisor.toLowerCase().includes(query) ||
           (r.manager && r.manager.toLowerCase().includes(query)) ||
-          (r.sentTo && r.sentTo.toLowerCase().includes(query))
+          (r.sentTo && r.sentTo.toLowerCase().includes(query)) ||
+          (r.rawRow && r.rawRow.some(cell => String(cell || "").toLowerCase().includes(query)))
         );
       }
     }
@@ -2705,16 +2841,16 @@ export async function getEmailHistory(
       if (r.repName) summary.byRep[r.repName] = (summary.byRep[r.repName] || 0) + 1;
     });
 
-    return { success: true, history: filtered, summary };
+    return { success: true, history: filtered, headers: rawHeaders, summary };
 
   } catch (err: any) {
-    return { success: false, error: err.message || String(err), history: [] };
+    return { success: false, error: err.message || String(err), history: [], headers: getDefaultsForSheet(filters.logSheet || "Disciplinary Log") };
   }
 }
 
-export async function getEmailHistoryFilterOptions(token: string): Promise<{ success: boolean; supervisors: string[]; reps: string[]; emailTypes: string[]; error?: string }> {
+export async function getEmailHistoryFilterOptions(logSheet: string, token: string): Promise<{ success: boolean; supervisors: string[]; reps: string[]; emailTypes: string[]; error?: string }> {
   try {
-    const sheetName = "Disciplinary Log";
+    const sheetName = logSheet || "Disciplinary Log";
     const data = await getSheetValues(REFUND_ESCALATION_SHEET_ID, `${sheetName}!A1:AZ2000`, token);
     if (!data || data.length < 2) {
       return { success: true, supervisors: [], reps: [], emailTypes: [] };
@@ -2731,8 +2867,8 @@ export async function getEmailHistoryFilterOptions(token: string): Promise<{ suc
     };
 
     const supervisorIdx = findHeaderIdx(headers, ["supervisor", "supervisor name"]);
-    const repNameIdx = findHeaderIdx(headers, ["employee name", "rep name", "representative", "employee", "rep", "name"]);
-    const emailTypeIdx = findHeaderIdx(headers, ["warning type", "email type", "type", "log type"]);
+    const repNameIdx = findHeaderIdx(headers, ["employee name", "rep name", "representative", "employee", "rep", "name", "requester name", "requestor name"]);
+    const emailTypeIdx = findHeaderIdx(headers, ["warning type", "email type", "type", "log type", "ticket type", "coaching topic"]);
 
     const supervisors = new Set<string>();
     const reps = new Set<string>();

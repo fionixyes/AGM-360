@@ -19,6 +19,7 @@ export default function RosterBoard({ token, onAlert }: RosterBoardProps) {
   const [activeSlot, setActiveSlot] = useState<any | null>(null);
   const [nextSlot, setNextSlot] = useState<any | null>(null);
   const [timeLeftText, setTimeLeftText] = useState({ hours: "00", minutes: "00", seconds: "00" });
+  const [nextShiftTimeLeft, setNextShiftTimeLeft] = useState({ hours: "00", minutes: "00", seconds: "00" });
   const [progressPercent, setProgressPercent] = useState(0);
   const [rosterVisible, setRosterVisible] = useState(true);
 
@@ -115,7 +116,7 @@ export default function RosterBoard({ token, onAlert }: RosterBoardProps) {
       setActiveSlot(currentItem);
       setNextSlot(nextItem);
 
-      // Compute Countdown values
+      // Compute Countdown values for active shift (Shift Time Left)
       if (currentItem) {
         const totalRemainingSecs = (currentItem.endMin - currentMinOffset) * 60 - currentSecs;
         if (totalRemainingSecs > 0) {
@@ -138,6 +139,34 @@ export default function RosterBoard({ token, onAlert }: RosterBoardProps) {
       } else {
         resetCountdown();
       }
+
+      // Compute Countdown values for next shift (Time left for Next Shift to Start)
+      if (nextItem) {
+        let secsUntilNextStart = 0;
+        if (currentMinOffset < nextItem.startMin) {
+          // If we are before the next shift's start time
+          secsUntilNextStart = (nextItem.startMin - currentMinOffset) * 60 - currentSecs;
+        } else if (currentItem && currentMinOffset >= currentItem.startMin && currentMinOffset < currentItem.endMin) {
+          // If current shift is active, next shift starts at nextItem.startMin
+          secsUntilNextStart = (nextItem.startMin - currentMinOffset) * 60 - currentSecs;
+        }
+
+        if (secsUntilNextStart > 0) {
+          const hoursNext = Math.floor(secsUntilNextStart / 3600);
+          const minsNext = Math.floor((secsUntilNextStart % 3600) / 60);
+          const secsNext = secsUntilNextStart % 60;
+          setNextShiftTimeLeft({
+            hours: String(hoursNext).padStart(2, "0"),
+            minutes: String(minsNext).padStart(2, "0"),
+            seconds: String(secsNext).padStart(2, "0")
+          });
+        } else {
+          setNextShiftTimeLeft({ hours: "00", minutes: "00", seconds: "00" });
+        }
+      } else {
+        setNextShiftTimeLeft({ hours: "00", minutes: "00", seconds: "00" });
+      }
+
     }, 1000);
 
     return () => clearInterval(interval);
@@ -244,39 +273,69 @@ export default function RosterBoard({ token, onAlert }: RosterBoardProps) {
         </div>
 
         {/* TIME RETENTION BLOCKS COUNTER */}
-        <div className="flex flex-col justify-between items-center bg-black/35 backdrop-blur border border-white/10 p-4 rounded-xl min-w-[245px] text-center z-10 w-full lg:w-auto">
-          <div>
-            <span className="text-[10px] font-bold tracking-widest uppercase opacity-75 mb-2 block">Shift Time Left:</span>
-            <div className="flex items-center gap-1.5 justify-center font-mono">
-              <div className="text-center">
-                <span className="text-3xl font-bold font-mono text-white">{timeLeftText.hours}</span>
-                <div className="text-[9px] uppercase opacity-75">Hrs</div>
+        <div className="flex flex-col justify-between items-center bg-black/35 backdrop-blur border border-white/10 p-4 rounded-xl min-w-[280px] text-center z-10 w-full lg:w-auto divide-y divide-white/10 gap-3">
+          <div className="w-full pb-3 text-center">
+            <span className="text-[10px] font-black tracking-widest uppercase opacity-85 text-sky-200 mb-1.5 block">Shift Time Left (Expires):</span>
+            {activeSlot ? (
+              <div className="flex items-center gap-1.5 justify-center font-mono">
+                <div className="text-center">
+                  <span className="text-2xl font-bold font-mono text-white">{timeLeftText.hours}</span>
+                  <div className="text-[8px] uppercase tracking-wider opacity-65">Hrs</div>
+                </div>
+                <span className="text-xl font-light opacity-50">:</span>
+                <div className="text-center">
+                  <span className="text-2xl font-bold font-mono text-white">{timeLeftText.minutes}</span>
+                  <div className="text-[8px] uppercase tracking-wider opacity-65">Mins</div>
+                </div>
+                <span className="text-xl font-light opacity-50">:</span>
+                <div className="text-center">
+                  <span className="text-2xl font-bold font-mono text-white">{timeLeftText.seconds}</span>
+                  <div className="text-[8px] uppercase tracking-wider opacity-65">Secs</div>
+                </div>
               </div>
-              <span className="text-2xl font-light opacity-50">:</span>
-              <div className="text-center">
-                <span className="text-3xl font-bold font-mono text-white">{timeLeftText.minutes}</span>
-                <div className="text-[9px] uppercase opacity-75">Mins</div>
+            ) : (
+              <span className="text-[11px] text-slate-350 italic font-medium block mt-1">No active shift running</span>
+            )}
+
+            {activeSlot && (
+              <div className="w-full mt-2.5">
+                <div className="flex justify-between text-[9px] opacity-75 mb-1 font-bold">
+                  <span>Shift Progress:</span>
+                  <span>{progressPercent}%</span>
+                </div>
+                <div className="h-1.5 w-full bg-white/20 rounded-full overflow-hidden">
+                  <motion.div
+                    initial={{ width: 0 }}
+                    animate={{ width: `${progressPercent}%` }}
+                    className="h-full bg-gradient-to-r from-green-400 to-green-600 rounded-full transition-all duration-1000"
+                  />
+                </div>
               </div>
-              <span className="text-2xl font-light opacity-50">:</span>
-              <div className="text-center">
-                <span className="text-3xl font-bold font-mono text-white">{timeLeftText.seconds}</span>
-                <div className="text-[9px] uppercase opacity-75">Secs</div>
-              </div>
-            </div>
+            )}
           </div>
 
-          <div className="w-full mt-4">
-            <div className="flex justify-between text-[10px] opacity-75 mb-1 font-bold">
-              <span>Shift Progress:</span>
-              <span>{progressPercent}%</span>
-            </div>
-            <div className="h-2 w-full bg-white/20 rounded-full overflow-hidden">
-              <motion.div
-                initial={{ width: 0 }}
-                animate={{ width: `${progressPercent}%` }}
-                className="h-full bg-gradient-to-r from-green-400 to-green-600 rounded-full transition-all duration-1000"
-              />
-            </div>
+          <div className="w-full pt-2.5 text-center">
+            <span className="text-[10px] font-black tracking-widest uppercase opacity-85 text-amber-200 mb-1.5 block">Time Left to Start (Next Shift):</span>
+            {nextSlot ? (
+              <div className="flex items-center gap-1.5 justify-center font-mono">
+                <div className="text-center">
+                  <span className="text-2xl font-bold font-mono text-amber-300">{nextShiftTimeLeft.hours}</span>
+                  <div className="text-[8px] uppercase tracking-wider opacity-65 text-amber-200/75">Hrs</div>
+                </div>
+                <span className="text-xl font-light opacity-50 text-amber-300/50">:</span>
+                <div className="text-center">
+                  <span className="text-2xl font-bold font-mono text-amber-300">{nextShiftTimeLeft.minutes}</span>
+                  <div className="text-[8px] uppercase tracking-wider opacity-65 text-amber-200/75">Mins</div>
+                </div>
+                <span className="text-xl font-light opacity-50 text-amber-300/50">:</span>
+                <div className="text-center">
+                  <span className="text-2xl font-bold font-mono text-amber-300">{nextShiftTimeLeft.seconds}</span>
+                  <div className="text-[8px] uppercase tracking-wider opacity-65 text-amber-200/75">Secs</div>
+                </div>
+              </div>
+            ) : (
+              <span className="text-[11px] text-slate-350 italic font-medium block mt-1">End of schedule today</span>
+            )}
           </div>
         </div>
       </div>

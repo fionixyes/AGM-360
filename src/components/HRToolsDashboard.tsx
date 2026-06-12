@@ -171,6 +171,7 @@ export default function HRToolsDashboard({ token, supervisorName, supervisorEmai
 
   // CENTRAL EMAILS SORTS/FILTERS CENTRAL HISTORY
   const [historyItems, setHistoryItems] = useState<HistoryRecord[]>([]);
+  const [historyHeaders, setHistoryHeaders] = useState<string[]>([]);
   const [historySummary, setHistorySummary] = useState<any>(null);
   const [historyFilters, setHistoryFilters] = useState({
     search: "",
@@ -178,7 +179,8 @@ export default function HRToolsDashboard({ token, supervisorName, supervisorEmai
     repName: "all",
     emailType: "all",
     dateFrom: "",
-    dateTo: ""
+    dateTo: "",
+    logSheet: "Disciplinary Log"
   });
   const [historyFilterOptions, setHistoryFilterOptions] = useState<{ supervisors: string[]; reps: string[]; emailTypes: string[] }>({
     supervisors: [],
@@ -871,9 +873,10 @@ export default function HRToolsDashboard({ token, supervisorName, supervisorEmai
       const res = await getEmailHistory(historyFilters, token);
       if (res.success && res.history) {
         setHistoryItems(res.history);
+        setHistoryHeaders(res.headers || []);
         setHistorySummary(res.summary);
       }
-      const optionsRes = await getEmailHistoryFilterOptions(token);
+      const optionsRes = await getEmailHistoryFilterOptions(historyFilters.logSheet, token);
       if (optionsRes.success) {
         setHistoryFilterOptions({
           supervisors: optionsRes.supervisors,
@@ -920,7 +923,7 @@ export default function HRToolsDashboard({ token, supervisorName, supervisorEmai
       return;
     }
     
-    const headers = [
+    const headers = historyHeaders.length > 0 ? historyHeaders : [
       "Timestamp",
       "Supervisor",
       "Employee Name",
@@ -932,17 +935,27 @@ export default function HRToolsDashboard({ token, supervisorName, supervisorEmai
       "Has Attachment"
     ];
 
-    const rows = historyItems.map(item => [
-      item.timestamp ? new Date(item.timestamp).toLocaleString() : "N/A",
-      item.supervisor || "N/A",
-      item.repName || "N/A",
-      item.emailType || "N/A",
-      (item.subject || item.offenses || item.details || "N/A").replace(/\r?\n/g, " "),
-      item.manager || "N/A",
-      item.sentTo || item.repEmail || "N/A",
-      item.cc || "N/A",
-      item.hasAttachment || "No"
-    ]);
+    const rows = historyItems.map(item => {
+      if (item.rawRow && item.rawRow.length > 0) {
+        return headers.map((_, colIdx) => {
+          let cellVal = item.rawRow ? item.rawRow[colIdx] : "";
+          if (cellVal === undefined || cellVal === null) cellVal = "";
+          return String(cellVal).replace(/\r?\n/g, " ");
+        });
+      } else {
+        return [
+          item.timestamp ? new Date(item.timestamp).toLocaleString() : "N/A",
+          item.supervisor || "N/A",
+          item.repName || "N/A",
+          item.emailType || "N/A",
+          (item.subject || item.offenses || item.details || "N/A").replace(/\r?\n/g, " "),
+          item.manager || "N/A",
+          item.sentTo || item.repEmail || "N/A",
+          item.cc || "N/A",
+          item.hasAttachment || "No"
+        ];
+      }
+    });
 
     const csvContent = [
       headers.join(","),
@@ -958,11 +971,12 @@ export default function HRToolsDashboard({ token, supervisorName, supervisorEmai
     const url = URL.createObjectURL(blob);
     const link = document.createElement("a");
     link.href = url;
-    link.setAttribute("download", `disciplinary_log_export_${new Date().toISOString().slice(0,10)}.csv`);
+    const filename = `${historyFilters.logSheet.toLowerCase().replace(/\s+/g, "_")}_export_${new Date().toISOString().slice(0,10)}.csv`;
+    link.setAttribute("download", filename);
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
-    onAlert("Disciplinary Log successfully exported to Excel (CSV) format!", "success");
+    onAlert(`${historyFilters.logSheet} successfully exported to Excel (CSV) format!`, "success");
   };
 
   const exportToPDF = () => {
@@ -2151,6 +2165,41 @@ export default function HRToolsDashboard({ token, supervisorName, supervisorEmai
             </div>
           </div>
 
+          {/* Sheet Selector Tabs */}
+          <div className="flex flex-wrap gap-2 pb-2 border-b dark:border-slate-800 no-print">
+            {[
+              { id: "Disciplinary Log", label: "Disciplinary Log", icon: "fa-gavel", color: "hover:bg-red-50 hover:text-red-700 dark:hover:bg-red-950/40 text-red-650" },
+              { id: "IT Ticket Log", label: "IT Ticket Log", icon: "fa-ticket-alt", color: "hover:bg-amber-50 hover:text-amber-700 dark:hover:bg-amber-950/40 text-amber-650" },
+              { id: "Payslip Log", label: "Payslip Log", icon: "fa-receipt", color: "hover:bg-emerald-50 hover:text-emerald-700 dark:hover:bg-emerald-950/40 text-emerald-650" },
+              { id: "Coaching Log", label: "Coaching Log", icon: "fa-user-graduate", color: "hover:bg-purple-50 hover:text-purple-700 dark:hover:bg-purple-950/40 text-purple-650" },
+              { id: "Termination Log", label: "Termination Log", icon: "fa-user-times", color: "hover:bg-rose-50 hover:text-rose-700 dark:hover:bg-rose-950/40 text-rose-650" }
+            ].map(tab => {
+              const isActive = historyFilters.logSheet === tab.id;
+              return (
+                <button
+                  key={tab.id}
+                  onClick={() => {
+                    setHistoryPage(1);
+                    setHistoryFilters(prev => ({ 
+                      ...prev, 
+                      logSheet: tab.id, 
+                      supervisor: "all", 
+                      repName: "all", 
+                      emailType: "all" 
+                    }));
+                  }}
+                  className={`py-2 px-4 rounded-xl text-xs font-black uppercase tracking-wider transition-all flex items-center gap-2 cursor-pointer border ${
+                    isActive
+                      ? "bg-slate-900 border-slate-900 text-white dark:bg-slate-100 dark:border-slate-100 dark:text-slate-950 shadow-md"
+                      : `bg-white border-slate-200 dark:bg-slate-915 dark:border-slate-800 text-slate-600 ${tab.color}`
+                  }`}
+                >
+                  <i className={`fas ${tab.icon}`} /> {tab.label}
+                </button>
+              );
+            })}
+          </div>
+
           <div id="print-section" className="space-y-6">
             {/* History count panels stats */}
             <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
@@ -2188,7 +2237,7 @@ export default function HRToolsDashboard({ token, supervisorName, supervisorEmai
                 </select>
               </div>
               <div className="flex flex-col gap-1">
-                <label className="text-[10px] uppercase font-bold text-slate-400">Filter email Type Category:</label>
+                <label className="text-[10px] uppercase font-bold text-slate-400 font-sans">Filter Category Type:</label>
                 <select value={historyFilters.emailType} onChange={e => setHistoryFilters({ ...historyFilters, emailType: e.target.value })} className="p-2 border rounded-xl font-bold">
                   <option value="all">All categories types</option>
                   {historyFilterOptions.emailTypes.map(t => (
@@ -2204,43 +2253,87 @@ export default function HRToolsDashboard({ token, supervisorName, supervisorEmai
                 <table className="min-w-full text-xs text-left font-sans">
                   <thead className="bg-slate-100 text-slate-700 uppercase tracking-widest text-[9px] font-black border-b">
                     <tr>
-                      <th className="p-3">Timestamp</th>
-                      <th className="p-3">Supervisor</th>
-                      <th className="p-3">Employee Name</th>
-                      <th className="p-3">Warning Type</th>
-                      <th className="p-3">Offenses</th>
-                      <th className="p-3">Manager</th>
-                      <th className="p-3">Sent To</th>
-                      <th className="p-3">CC</th>
-                      <th className="p-3 text-center">Has Attachment</th>
+                      {historyHeaders.map((header, idx) => (
+                        <th key={idx} className="p-3">{header}</th>
+                      ))}
                     </tr>
                   </thead>
                   <tbody className="divide-y font-semibold text-slate-650">
                     {paginatedHistory().map((item, idx) => (
                       <tr key={idx} className="hover:bg-slate-50 dark:hover:bg-slate-800 border-b cursor-pointer transition-colors" onClick={() => setSelectedHistoryItem(item)}>
-                        <td className="p-3 text-[10px] text-slate-405 font-mono">{item.timestamp ? new Date(item.timestamp).toLocaleString() : "N/A"}</td>
-                        <td className="p-3 font-bold text-slate-800 dark:text-slate-200">{item.supervisor || "N/A"}</td>
-                        <td className="p-3">
-                          <span className="font-bold block text-slate-900 dark:text-slate-100">{item.repName || "N/A"}</span>
-                        </td>
-                        <td className="p-3">
-                          <span className={`inline-block px-2 py-0.5 rounded-full text-[9px] font-bold ${item.emailType && item.emailType.includes("Written") ? "bg-red-50 text-red-700 dark:bg-red-950/40 dark:text-red-400" : item.emailType && item.emailType.includes("Termination") ? "bg-slate-900 text-white dark:bg-slate-800" : "bg-blue-50 text-blue-800 dark:bg-blue-950/40 dark:text-blue-400"}`}>
-                            {item.emailType || "N/A"}
-                          </span>
-                        </td>
-                        <td className="p-3 truncate max-w-xs text-slate-705" title={item.subject || item.offenses || item.details}>{item.subject || item.offenses || item.details || "N/A"}</td>
-                        <td className="p-3 text-slate-700 dark:text-slate-300">{item.manager || "N/A"}</td>
-                        <td className="p-3 font-mono text-slate-600 dark:text-slate-400">{item.sentTo || item.repEmail || "N/A"}</td>
-                        <td className="p-3 font-mono text-[10px] text-slate-500 max-w-xs truncate" title={item.cc}>{item.cc || "N/A"}</td>
-                        <td className="p-3 text-center">
-                          <span className={`inline-block px-2 py-0.5 rounded-full text-[10px] font-bold ${item.hasAttachment && item.hasAttachment.toLowerCase() === "yes" ? "bg-green-100 text-green-800 dark:bg-green-950/40 dark:text-green-300" : "bg-slate-100 text-slate-500"}`}>
-                            {item.hasAttachment || "No"}
-                          </span>
-                        </td>
+                        {historyHeaders.map((header, colIdx) => {
+                          const cellVal = item.rawRow && item.rawRow[colIdx] !== undefined ? String(item.rawRow[colIdx]).trim() : "";
+                          const lowerHeader = header.toLowerCase().trim();
+
+                          if (["timestamp", "date & time", "date", "time", "date/time", "log date"].includes(lowerHeader)) {
+                            let displayTime = cellVal || "N/A";
+                            if (cellVal) {
+                              try {
+                                const parsed = new Date(cellVal);
+                                if (!isNaN(parsed.getTime())) {
+                                  displayTime = parsed.toLocaleString();
+                                }
+                              } catch {}
+                            }
+                            return (
+                              <td key={colIdx} className="p-3 text-[10px] text-slate-405 font-mono">
+                                {displayTime}
+                              </td>
+                            );
+                          }
+
+                          if (["warning type", "type", "email type", "log type", "ticket type", "coaching topic"].includes(lowerHeader)) {
+                            const valStr = cellVal || "N/A";
+                            const isWrite = valStr.includes("Written") || valStr.includes("Disciplinary") || valStr.includes("Warning");
+                            const isTerm = valStr.includes("Termination") || valStr.includes("Dismiss") || valStr.includes("Discharge");
+                            return (
+                              <td key={colIdx} className="p-3">
+                                <span className={`inline-block px-2 py-0.5 rounded-full text-[9px] font-bold ${
+                                  isWrite 
+                                    ? "bg-red-50 text-red-700 dark:bg-red-950/40 dark:text-red-400" 
+                                    : isTerm 
+                                      ? "bg-slate-900 text-white dark:bg-slate-800" 
+                                      : "bg-blue-50 text-blue-800 dark:bg-blue-950/40 dark:text-blue-400"
+                                }`}>
+                                  {valStr}
+                                </span>
+                              </td>
+                            );
+                          }
+
+                          if (["has attachment", "attachments", "attachment"].includes(lowerHeader)) {
+                            const hasAtt = cellVal.toLowerCase() === "yes";
+                            return (
+                              <td key={colIdx} className="p-3 text-center">
+                                <span className={`inline-block px-2 py-0.5 rounded-full text-[10px] font-bold ${
+                                  hasAtt 
+                                    ? "bg-green-100 text-green-800 dark:bg-green-950/40 dark:text-green-300" 
+                                    : "bg-slate-100 text-slate-500"
+                                }`}>
+                                  {cellVal || "No"}
+                                </span>
+                              </td>
+                            );
+                          }
+
+                          if (["employee name", "rep name", "representative", "employee", "name", "requestor name", "requester name"].includes(lowerHeader)) {
+                            return (
+                              <td key={colIdx} className="p-3">
+                                <span className="font-bold block text-slate-900 dark:text-slate-100">{cellVal || "N/A"}</span>
+                              </td>
+                            );
+                          }
+
+                          return (
+                            <td key={colIdx} className="p-3 truncate max-w-xs text-slate-705" title={cellVal}>
+                              {cellVal || "N/A"}
+                            </td>
+                          );
+                        })}
                       </tr>
                     ))}
                     {historyItems.length === 0 && (
-                      <tr><td colSpan={9} className="text-center py-12 text-slate-400">No disciplinary log entries match requested filters. Verify parameters.</td></tr>
+                      <tr><td colSpan={historyHeaders.length || 9} className="text-center py-12 text-slate-400 font-bold">No entries match requested filters.</td></tr>
                     )}
                   </tbody>
                 </table>
@@ -2293,72 +2386,64 @@ export default function HRToolsDashboard({ token, supervisorName, supervisorEmai
               <button type="button" onClick={() => setSelectedHistoryItem(null)} className="text-white/80 hover:text-white hover:scale-110 active:scale-95 transition-all text-lg font-bold cursor-pointer inline-flex items-center justify-center p-1 rounded-full hover:bg-white/10" title="Close">✕</button>
             </div>
             
-            <div className="p-6 space-y-4 text-xs">
-              <div className="grid grid-cols-2 gap-4">
-                <div className="space-y-1">
-                  <span className="text-[10px] uppercase font-bold text-slate-400">Timestamp</span>
-                  <div className="p-2.5 bg-slate-50 dark:bg-slate-950 rounded-xl border dark:border-slate-800 font-mono text-slate-800 dark:text-slate-200 font-bold">
-                    {selectedHistoryItem.timestamp ? new Date(selectedHistoryItem.timestamp).toLocaleString() : "N/A"}
-                  </div>
-                </div>
-                <div className="space-y-1">
-                  <span className="text-[10px] uppercase font-bold text-slate-400">Has Attachment</span>
-                  <div className="p-2.5 bg-slate-50 dark:bg-slate-950 rounded-xl border dark:border-slate-800 font-bold text-slate-800 dark:text-slate-200">
-                    {selectedHistoryItem.hasAttachment || "No"}
-                  </div>
-                </div>
-              </div>
+            <div className="p-6 space-y-4 text-xs overflow-y-auto max-h-[70vh]">
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                {(historyHeaders.length > 0 ? historyHeaders : [
+                  "Timestamp",
+                  "Supervisor",
+                  "Employee Name",
+                  "Warning Type",
+                  "Offenses",
+                  "Manager",
+                  "Sent To",
+                  "CC",
+                  "Has Attachment"
+                ]).map((header, colIdx) => {
+                  const cellVal = selectedHistoryItem.rawRow && selectedHistoryItem.rawRow[colIdx] !== undefined 
+                    ? String(selectedHistoryItem.rawRow[colIdx]).trim() 
+                    : "";
+                  
+                  let finalVal = cellVal;
+                  if (!selectedHistoryItem.rawRow || selectedHistoryItem.rawRow.length === 0) {
+                    const lowerHeader = header.toLowerCase().trim();
+                    if (lowerHeader.includes("timestamp") || lowerHeader.includes("date")) {
+                      finalVal = selectedHistoryItem.timestamp ? new Date(selectedHistoryItem.timestamp).toLocaleString() : "N/A";
+                    } else if (lowerHeader.includes("supervisor")) {
+                      finalVal = selectedHistoryItem.supervisor || "N/A";
+                    } else if (lowerHeader.includes("employee") || lowerHeader.includes("rep") || lowerHeader.includes("requester")) {
+                      finalVal = selectedHistoryItem.repName || "N/A";
+                    } else if (lowerHeader.includes("type") || lowerHeader.includes("warning") || lowerHeader.includes("topic")) {
+                      finalVal = selectedHistoryItem.emailType || selectedHistoryItem.warningType || "N/A";
+                    } else if (lowerHeader.includes("sent to") || lowerHeader.includes("email") || lowerHeader.includes("to")) {
+                      finalVal = selectedHistoryItem.sentTo || selectedHistoryItem.repEmail || "N/A";
+                    } else if (lowerHeader.includes("cc")) {
+                      finalVal = selectedHistoryItem.cc || "N/A";
+                    } else if (lowerHeader.includes("attachment")) {
+                      finalVal = selectedHistoryItem.hasAttachment || "No";
+                    } else if (lowerHeader.includes("manager")) {
+                      finalVal = selectedHistoryItem.manager || "N/A";
+                    } else {
+                      finalVal = selectedHistoryItem.subject || selectedHistoryItem.offenses || selectedHistoryItem.details || "N/A";
+                    }
+                  }
 
-              <div className="grid grid-cols-2 gap-4">
-                <div className="space-y-1">
-                  <span className="text-[10px] uppercase font-bold text-slate-400">Supervisor</span>
-                  <div className="p-2.5 bg-slate-50 dark:bg-slate-950 rounded-xl border dark:border-slate-800 font-bold text-slate-800 dark:text-slate-200">
-                    {selectedHistoryItem.supervisor || "N/A"}
-                  </div>
-                </div>
-                <div className="space-y-1">
-                  <span className="text-[10px] uppercase font-bold text-slate-400">Manager</span>
-                  <div className="p-2.5 bg-slate-50 dark:bg-slate-950 rounded-xl border dark:border-slate-800 font-bold text-slate-800 dark:text-slate-200">
-                    {selectedHistoryItem.manager || "N/A"}
-                  </div>
-                </div>
-              </div>
+                  const isLongField = header.toLowerCase().includes("offenses") || 
+                                     header.toLowerCase().includes("details") || 
+                                     header.toLowerCase().includes("reason") ||
+                                     header.toLowerCase().includes("message") || 
+                                     finalVal.length > 55;
 
-              <div className="grid grid-cols-2 gap-4">
-                <div className="space-y-1">
-                  <span className="text-[10px] uppercase font-bold text-slate-400">Employee Name</span>
-                  <div className="p-2.5 bg-slate-50 dark:bg-slate-950 rounded-xl border dark:border-slate-800 font-bold text-slate-800 dark:text-slate-200">
-                    {selectedHistoryItem.repName || "N/A"}
-                  </div>
-                </div>
-                <div className="space-y-1">
-                  <span className="text-[10px] uppercase font-bold text-slate-400">Warning Type</span>
-                  <div className="p-2.5 bg-slate-50 dark:bg-slate-950 rounded-xl border dark:border-slate-800 font-bold text-indigo-700 dark:text-indigo-400">
-                    {selectedHistoryItem.emailType || "N/A"}
-                  </div>
-                </div>
-              </div>
-
-              <div className="grid grid-cols-2 gap-4">
-                <div className="space-y-1">
-                  <span className="text-[10px] uppercase font-bold text-slate-400">Sent To</span>
-                  <div className="p-2.5 bg-slate-50 dark:bg-slate-950 rounded-xl border dark:border-slate-800 font-mono text-slate-800 dark:text-slate-200">
-                    {selectedHistoryItem.sentTo || selectedHistoryItem.repEmail || "N/A"}
-                  </div>
-                </div>
-                <div className="space-y-1">
-                  <span className="text-[10px] uppercase font-bold text-slate-400">CC</span>
-                  <div className="p-2.5 bg-slate-50 dark:bg-slate-950 rounded-xl border dark:border-slate-800 font-mono text-slate-800 dark:text-slate-200">
-                    {selectedHistoryItem.cc || "N/A"}
-                  </div>
-                </div>
-              </div>
-
-              <div className="space-y-1">
-                <span className="text-[10px] uppercase font-bold text-slate-400">Offenses</span>
-                <div className="p-3 bg-slate-50 dark:bg-slate-950 rounded-xl border dark:border-slate-800 text-slate-800 dark:text-slate-200 whitespace-pre-wrap max-h-40 overflow-y-auto leading-relaxed font-semibold">
-                  {selectedHistoryItem.subject || selectedHistoryItem.offenses || selectedHistoryItem.details || <span className="text-slate-300 italic text-[10px]">No offenses logged.</span>}
-                </div>
+                  return (
+                    <div key={header} className={`space-y-1 ${isLongField ? "col-span-1 md:col-span-2" : ""}`}>
+                      <span className="text-[10px] uppercase font-black text-slate-400 tracking-wider font-mono">{header}</span>
+                      <div className={`p-2.5 bg-slate-50 dark:bg-slate-950 rounded-xl border dark:border-slate-800 text-slate-800 dark:text-slate-200 font-bold ${
+                        isLongField ? "whitespace-pre-wrap leading-relaxed max-h-48 overflow-y-auto" : "truncate"
+                      }`}>
+                        {finalVal || <span className="text-slate-350 italic font-mono text-[10px]">empty</span>}
+                      </div>
+                    </div>
+                  );
+                })}
               </div>
             </div>
 
