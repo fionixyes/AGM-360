@@ -127,6 +127,50 @@ app.post("/api/gmail-proxy", async (req, res) => {
   }
 });
 
+// API Route: Proxy Call Recording Audio Streams to bypass Browser CORS blocks
+app.get("/api/proxy-recording", async (req, res) => {
+  try {
+    const { url } = req.query;
+    if (!url || typeof url !== "string") {
+      return res.status(400).json({ success: false, error: "Recording URL is required" });
+    }
+
+    // Sanitize any spaces, commas, or control characters appended by spreadsheet column parser
+    const cleanedUrl = url.trim()
+      .replace(/[.,;:!?)\]}"']+$/, "")
+      .replace(/\s+/g, "")
+      .replace(/\u00A0/g, "");
+
+    if (!cleanedUrl.startsWith("http://") && !cleanedUrl.startsWith("https://")) {
+      return res.status(400).json({ success: false, error: "Invalid protocol. Only HTTP/HTTPS URLs are supported." });
+    }
+
+    console.log(`[Audio Proxy] Streaming recording: ${cleanedUrl}`);
+
+    const response = await fetch(cleanedUrl, {
+      headers: {
+        "User-Agent": "Mozilla/5.0 (iPhone; CPU iPhone OS 16_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/16.0 Mobile/15E148 Safari/604.1",
+        "Accept": "audio/mpeg, audio/*, */*"
+      }
+    });
+
+    if (!response.ok) {
+      throw new Error(`Failed to fetch audio stream: ${response.status} ${response.statusText}`);
+    }
+
+    const contentType = response.headers.get("content-type") || "audio/mpeg";
+    res.setHeader("Content-Type", contentType);
+    res.setHeader("Cache-Control", "public, max-age=86450");
+
+    const arrayBuffer = await response.arrayBuffer();
+    const buffer = Buffer.from(arrayBuffer);
+    res.send(buffer);
+  } catch (error: any) {
+    console.error("[Audio Proxy] Error processing streaming request:", error);
+    res.status(500).json({ success: false, error: error.message || String(error) });
+  }
+});
+
 // Health check endpoint
 app.get("/api/health", (req, res) => {
   res.json({ status: "ok" });

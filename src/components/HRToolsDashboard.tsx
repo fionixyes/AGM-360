@@ -15,10 +15,18 @@ import {
   getEmailHistory,
   getEmailHistoryFilterOptions,
   sendGmailHTML,
+  createGmailDraft,
   Rep,
   TerminationReason,
   CcEmail,
-  HistoryRecord
+  HistoryRecord,
+  getQCSpreadsheetTabs,
+  getQCConfigurations,
+  saveQCConfigurations,
+  getFeedbackDataForRep,
+  createCoachingReportDoc,
+  QCConfig,
+  getSupervisorsDetailed
 } from "../services/googleService";
 import {
   buildDisciplinaryEmailHtml,
@@ -41,10 +49,10 @@ interface HRToolsDashboardProps {
 }
 
 export default function HRToolsDashboard({ token, supervisorName, supervisorEmail, onAlert }: HRToolsDashboardProps) {
-  const [activeTab, setActiveTab] = useState<"disciplinary" | "termination" | "payslip" | "itTicket" | "blank" | "manageReps" | "settings" | "history">("disciplinary");
+  const [activeTab, setActiveTab] = useState<"disciplinary" | "termination" | "payslip" | "itTicket" | "blank" | "coaching" | "manageReps" | "settings" | "history">("disciplinary");
   const [loading, setLoading] = useState(false);
   
-  // Back-end data
+  const audioRef = useRef<HTMLAudioElement | null>(null);
   const [reps, setReps] = useState<Rep[]>([]);
   const [terminationReasons, setTerminationReasons] = useState<TerminationReason[]>([]);
   const [signatureBase64, setSignatureBase64] = useState<string | null>(null);
@@ -166,6 +174,49 @@ export default function HRToolsDashboard({ token, supervisorName, supervisorEmai
   const [newReasonTemplate, setNewReasonTemplate] = useState("");
   const [isReasonManagerOpen, setIsReasonManagerOpen] = useState(false);
 
+  // === COACHING TOOL STATES ===
+  const [coachingConfigs, setCoachingConfigs] = useState<QCConfig[]>([]);
+  const [coachingRepIdx, setCoachingRepIdx] = useState<number | "">("");
+  const [coachingDepartment, setCoachingDepartment] = useState<"Customer Retention" | "Client Experience" | "Data Entry">("Customer Retention");
+  const [coachingStartDate, setCoachingStartDate] = useState(() => {
+    const d = new Date();
+    d.setDate(d.getDate() - 14); // default search past 2 weeks
+    return d.toISOString().split("T")[0];
+  });
+  const [coachingEndDate, setCoachingEndDate] = useState(() => new Date().toISOString().split("T")[0]);
+  const [coachingFeedbacks, setCoachingFeedbacks] = useState<any[]>([]);
+  const [activeQCSpreadsheetName, setActiveQCSpreadsheetName] = useState("None");
+  const [coachingSearchError, setCoachingSearchError] = useState<string | null>(null);
+  const [coachingSearchLoading, setCoachingSearchLoading] = useState(false);
+  const [selectedQCItems, setSelectedQCItems] = useState<number[]>([]);
+  const [activeAudioUrl, setActiveAudioUrl] = useState<string | null>(null);
+  const [audioPlaying, setAudioPlaying] = useState(false);
+  const [audioLoading, setAudioLoading] = useState(false);
+  const [audioProgress, setAudioProgress] = useState(0);
+  const [audioDuration, setAudioDuration] = useState(0);
+  const [audioVolume, setAudioVolume] = useState(0.8);
+  const [coachingStep, setCoachingStep] = useState<"search" | "form" | "sent">("search");
+
+  // Coaching Email Form States
+  const [coachingToEmail, setCoachingToEmail] = useState("");
+  const [coachingCcEmail, setCoachingCcEmail] = useState("");
+  const [coachingSubject, setCoachingSubject] = useState("QC Coaching Follow-Up - {{RepName}}");
+  const [coachingSaves, setCoachingSaves] = useState("");
+  const [coachingCancellations, setCoachingCancellations] = useState("");
+  const [coachingRefunds, setCoachingRefunds] = useState("");
+  const [coachingAction, setCoachingAction] = useState<"Improve" | "Replicate">("Improve");
+  const [coachingNotes, setCoachingNotes] = useState("");
+  const [coachingIncludeDoc, setCoachingIncludeDoc] = useState(true);
+  const [coachingDocUrl, setCoachingDocUrl] = useState<string | null>(null);
+  const [coachingResults, setCoachingResults] = useState<any | null>(null);
+
+  // Settings & Sysowner Spreadsheet Management States
+  const [selectedConfigSupEmail, setSelectedConfigSupEmail] = useState(supervisorEmail || "");
+  const [settingsQCSheetID, setSettingsQCSheetID] = useState("");
+  const [settingsQCSheetName, setSettingsQCSheetName] = useState("");
+  const [settingsQCDept, setSettingsQCDept] = useState<"Customer Retention" | "Client Experience" | "Data Entry">("Customer Retention");
+  const [supervisorsDetailed, setSupervisorsDetailed] = useState<{ name: string; email: string }[]>([]);
+
   // GENERAL SIGNATURE SETS
   const [settingsSenderName, setSettingsSenderName] = useState("");
 
@@ -238,6 +289,14 @@ export default function HRToolsDashboard({ token, supervisorName, supervisorEmai
 
       // Fetch default signature settings from supervisors table
       const meta = await getRepsForSupervisor(supervisorName, token); // gets reps
+
+      // Load QC Spreadsheet configurations
+      const qcConfigsRes = await getQCConfigurations(token);
+      setCoachingConfigs(qcConfigsRes);
+
+      // Load whitelisted supervisors for Sysowner dropdown configs
+      const detailedSups = await getSupervisorsDetailed(token);
+      setSupervisorsDetailed(detailedSups || []);
     } catch (err: any) {
       console.warn("Failed core bootstrapping of HR environment", err);
     } finally {
@@ -275,6 +334,491 @@ export default function HRToolsDashboard({ token, supervisorName, supervisorEmai
       } catch (err) {
         onAlert("Failed to compile file attachment.", "error");
       }
+    }
+  };
+
+  // === COACHING TOOL HANDLERS ===
+
+  const getCoachingSelectedRep = () => {
+    if (coachingRepIdx === "" || !reps[coachingRepIdx]) return null;
+    return reps[coachingRepIdx];
+  };
+
+  const handleSearchQC = async () => {
+    const rep = getCoachingSelectedRep();
+    if (!rep) {
+      onAlert("Please select a target representative first.", "error");
+      return;
+    }
+
+    setCoachingSearchLoading(true);
+    setCoachingSearchError(null);
+    setCoachingFeedbacks([]);
+    setSelectedQCItems([]);
+    
+    // Stop any playing audio on search
+    if (audioRef.current) {
+      audioRef.current.pause();
+    }
+    setAudioPlaying(false);
+    setActiveAudioUrl(null);
+
+    try {
+      const res = await getFeedbackDataForRep(
+        rep.name,
+        coachingStartDate,
+        coachingEndDate,
+        supervisorEmail,
+        coachingDepartment,
+        token
+      );
+
+      if (res.success) {
+        setCoachingFeedbacks(res.feedbacks || []);
+        setActiveQCSpreadsheetName(res.activeSheetName || "QC Sheet");
+        if (!res.feedbacks || res.feedbacks.length === 0) {
+          onAlert(`No QC evaluations found for ${rep.name} in selected dates.`, "info");
+        } else {
+          onAlert(`Loaded ${res.feedbacks.length} evaluations from connected spreadsheet!`, "success");
+          // Pre-select all items by default
+          setSelectedQCItems(res.feedbacks.map((_, i) => i));
+        }
+      } else {
+        setCoachingSearchError(res.error || "Failed to search QC spreadsheet.");
+        setActiveQCSpreadsheetName(res.activeSheetName || "Error");
+        onAlert(res.error || "QC spreadsheet query failed.", "error");
+      }
+    } catch (err: any) {
+      setCoachingSearchError(err.message || String(err));
+      onAlert("Error searching QC evaluations.", "error");
+    } finally {
+      setCoachingSearchLoading(false);
+    }
+  };
+
+  const handlePlayRecording = (recordingUrl: string) => {
+    if (!recordingUrl) return;
+
+    if (activeAudioUrl === recordingUrl) {
+      // Toggle play state
+      if (audioRef.current) {
+        if (audioPlaying) {
+          audioRef.current.pause();
+          setAudioPlaying(false);
+        } else {
+          setAudioLoading(true);
+          audioRef.current.play()
+            .then(() => {
+              setAudioPlaying(true);
+              setAudioLoading(false);
+            })
+            .catch(() => {
+              setAudioLoading(false);
+              onAlert("CORS Audio streaming block encountered. Playing fallback...", "info");
+            });
+        }
+      }
+      return;
+    }
+
+    // New url
+    setAudioLoading(true);
+    setActiveAudioUrl(recordingUrl);
+    setAudioProgress(0);
+    setAudioPlaying(false);
+
+    setTimeout(() => {
+      if (audioRef.current) {
+        audioRef.current.volume = audioVolume;
+        audioRef.current.play()
+          .then(() => {
+            setAudioPlaying(true);
+            setAudioLoading(false);
+          })
+          .catch(err => {
+            console.warn("Playback stream failed, retrying through proxy...", err);
+            // Fallback will stream via our Node proxy route directly!
+            if (audioRef.current) {
+              audioRef.current.src = `/api/proxy-recording?url=${encodeURIComponent(recordingUrl)}`;
+              audioRef.current.play()
+                .then(() => {
+                  setAudioPlaying(true);
+                  setAudioLoading(false);
+                })
+                .catch(() => {
+                  setAudioLoading(false);
+                  onAlert("Recording fetch source is currently offline or unreachable.", "error");
+                });
+            }
+          });
+      }
+    }, 100);
+  };
+
+  const handleAudioTimeUpdate = () => {
+    if (audioRef.current && audioRef.current.duration) {
+      setAudioProgress((audioRef.current.currentTime / audioRef.current.duration) * 100);
+    }
+  };
+
+  const handleAudioLoadedMetadata = () => {
+    if (audioRef.current) {
+      setAudioDuration(audioRef.current.duration || 0);
+    }
+  };
+
+  const handleAudioEnded = () => {
+    setAudioPlaying(false);
+    setAudioProgress(0);
+  };
+
+  const handleAudioVolumeChange = (v: number) => {
+    setAudioVolume(v);
+    if (audioRef.current) {
+      audioRef.current.volume = v;
+    }
+  };
+
+  const handleAudioSeek = (percentage: number) => {
+    if (audioRef.current && audioRef.current.duration) {
+      const time = (percentage / 100) * audioRef.current.duration;
+      audioRef.current.currentTime = time;
+      setAudioProgress(percentage);
+    }
+  };
+
+  const handleGoToCoachingForm = () => {
+    const rep = getCoachingSelectedRep();
+    if (!rep) {
+      onAlert("Please select a representative first.", "error");
+      return;
+    }
+    
+    // Check if the Selected rep has a corporate email, if not prompt
+    setCoachingToEmail(rep.corporateEmail || rep.email || "");
+    
+    // Pre-populate CC with logged-in supervisor email and custom QC cc defaults
+    const coachingCcs = ccLists.disciplinary.map(c => c.email).join(", ");
+    setCoachingCcEmail(coachingCcs ? `${supervisorEmail}, ${coachingCcs}` : supervisorEmail);
+    
+    let defaultSubject = `QC evaluations Coaching Follow-Up - ${rep.name}`;
+    setCoachingSubject(defaultSubject);
+    
+    // Clear rated forms
+    setCoachingSaves("");
+    setCoachingCancellations("");
+    setCoachingRefunds("");
+    setCoachingNotes("");
+    setCoachingDocUrl(null);
+    setCoachingResults(null);
+    setCoachingStep("form");
+  };
+
+  const generateCoachingHTMLBody = (
+    repName: string,
+    selectedFeedbacks: any[],
+    docUrl: string | null
+  ) => {
+    const isRetention = coachingDepartment === "Customer Retention";
+    const isCX = coachingDepartment === "Client Experience";
+    
+    // Styles
+    const headerBg = "#4f46e5"; // Indigo
+    const textDark = "#1e293b";
+    
+    let html = `
+      <div style="font-family: 'Inter', system-ui, -apple-system, sans-serif; max-width: 650px; margin: 0 auto; padding: 25px; border: 1px solid #e2e8f0; border-radius: 16px; color: ${textDark}; line-height: 1.6;">
+        <!-- Header -->
+        <div style="text-align: center; border-bottom: 2px solid ${headerBg}; padding-bottom: 15px; margin-bottom: 20px;">
+          <h2 style="color: ${headerBg}; margin: 0; font-size: 22px; font-weight: 800; text-transform: uppercase; letter-spacing: 0.5px;">AGM 360 Coaching Report</h2>
+          <p style="margin: 5px 0 0; color: #64748b; font-size: 13px;">Official Performance Evaluation & Coaching Sync Note</p>
+        </div>
+
+        <p style="font-size: 14px;">Hello <b>${repName}</b>,</p>
+        <p style="font-size: 14px;">We recently completed a comprehensive performance coaching session aligning with our recent QA/QC standards reviews. Please find below the summarized insights, rating metrics, and action directives discussed during the feedback session.</p>
+
+        <!-- General Info Table -->
+        <table style="width: 100%; border-collapse: collapse; margin-bottom: 20px; font-size: 13px;">
+          <tr>
+            <td style="padding: 6px 10px; font-weight: bold; background: #f8fafc; border: 1px solid #e2e8f0; width: 30%;">Supervisor Name:</td>
+            <td style="padding: 6px 10px; border: 1px solid #e2e8f0;">${supervisorName}</td>
+          </tr>
+          <tr>
+            <td style="padding: 6px 10px; font-weight: bold; background: #f8fafc; border: 1px solid #e2e8f0;">Coaching Date:</td>
+            <td style="padding: 6px 10px; border: 1px solid #e2e8f0;">${new Date().toLocaleDateString("en-US")}</td>
+          </tr>
+          <tr>
+            <td style="padding: 6px 10px; font-weight: bold; background: #f8fafc; border: 1px solid #e2e8f0;">Department:</td>
+            <td style="padding: 6px 10px; border: 1px solid #e2e8f0;">${coachingDepartment}</td>
+          </tr>
+          <tr>
+            <td style="padding: 6px 10px; font-weight: bold; background: #f8fafc; border: 1px solid #e2e8f0;">Action Focus:</td>
+            <td style="padding: 6px 10px; border: 1px solid #e2e8f0; font-weight: bold; color: ${coachingAction === "Improve" ? "#ef4444" : "#10b981"};">${coachingAction === "Improve" ? "Performance Improvement Directed" : "Success & Best Practice Replication"}</td>
+          </tr>
+        </table>
+    `;
+
+    if (isRetention) {
+      const savesVal = parseFloat(coachingSaves) || 0;
+      const cancelVal = parseFloat(coachingCancellations) || 0;
+      const refundVal = parseFloat(coachingRefunds) || 0;
+
+      const savesColor = savesVal >= 40 ? "#10b981" : "#ef4444";
+      const cancelColor = cancelVal < 30 ? "#10b981" : "#ef4444";
+      const refundColor = refundVal < 20 ? "#10b981" : "#ef4444";
+
+      html += `
+        <!-- Metrics Section -->
+        <div style="background: #f1f5f9; padding: 15px; border-radius: 12px; border: 1px solid #cbd5e1; margin-bottom: 20px;">
+          <h3 style="color: ${headerBg}; margin: 0 0 10px; font-size: 14px; font-weight: bold; text-transform: uppercase;">Coaching Session Performance Goals:</h3>
+          
+          <div style="display: flex; gap: 10px; justify-content: space-between; font-size: 12px; margin-bottom: 5px;">
+            <div style="flex: 1; padding: 10px; background: white; border-radius: 8px; border: 1px solid #e2e8f0; text-align: center;">
+              <div style="font-weight: bold; color: #64748b; margin-bottom: 3px;">SAVES RATE</div>
+              <div style="font-weight: 900; font-size: 18px; color: ${savesColor};">${coachingSaves ? coachingSaves + "%" : "N/A"}</div>
+              <div style="font-size: 10px; color: #94a3b8; margin-top: 3px;">Goal: >= 40%</div>
+            </div>
+            
+            <div style="flex: 1; padding: 10px; background: white; border-radius: 8px; border: 1px solid #e2e8f0; text-align: center;">
+              <div style="font-weight: bold; color: #64748b; margin-bottom: 3px;">CANCELLATIONS</div>
+              <div style="font-weight: 900; font-size: 18px; color: ${cancelColor};">${coachingCancellations ? coachingCancellations + "%" : "N/A"}</div>
+              <div style="font-size: 10px; color: #94a3b8; margin-top: 3px;">Goal: < 30%</div>
+            </div>
+            
+            <div style="flex: 1; padding: 10px; background: white; border-radius: 8px; border: 1px solid #e2e8f0; text-align: center;">
+              <div style="font-weight: bold; color: #64748b; margin-bottom: 3px;">REFUND RATE</div>
+              <div style="font-weight: 900; font-size: 18px; color: ${refundColor};">${coachingRefunds ? coachingRefunds + "%" : "N/A"}</div>
+              <div style="font-size: 10px; color: #94a3b8; margin-top: 3px;">Goal: < 20%</div>
+            </div>
+          </div>
+        </div>
+      `;
+    }
+
+    if (selectedFeedbacks.length > 0) {
+      html += `
+        <!-- Audited Calls Details -->
+        <h3 style="color: ${headerBg}; font-size: 14px; text-transform: uppercase; margin: 20px 0 10px; border-bottom: 1px solid #cbd5e1; padding-bottom: 5px;">Reviewed Evaluation Logs (${selectedFeedbacks.length} Items):</h3>
+        <div style="space-y: 12px; font-size: 13px;">
+      `;
+
+      selectedFeedbacks.forEach((f, idx) => {
+        const comments = f.feedbackText || f.qaFeedback || f.comments || "No comments captured.";
+        html += `
+          <div style="background: #fafafa; border: 1px solid #e2e8f0; border-radius: 10px; padding: 12px; margin-bottom: 12px; border-left: 4px solid ${headerBg};">
+            <div style="display: flex; justify-content: space-between; font-weight: bold; color: #475569; margin-bottom: 5px; font-size: 12px;">
+              <span>Evaluation Date: ${f.date || "N/A"}</span>
+              ${!isCX ? `<span style="background: ${f.autofail === "Yes" ? "#fecaca" : "#d1fae5"}; color: ${f.autofail === "Yes" ? "#991b1b" : "#065f46"}; padding: 1px 6px; border-radius: 4px;">Score: ${f.score || "N/A"}</span>` : `<span>Evaluator: ${f.evaluator || "N/A"}</span>`}
+            </div>
+            <div style="color: #64748b; font-size: 12px; margin-bottom: 5px;">
+              <b>Lead ID:</b> ${f.leadId || "N/A"} | <b>Phone:</b> ${f.phoneNumber || "N/A"} ${!isCX ? `| <b>Disposition:</b> ${f.disposition || "N/A"}` : ""}
+            </div>
+            <div style="background: white; border: 1px solid #f1f5f9; padding: 8px; border-radius: 6px; font-size: 12px; color: #334155; margin-top: 5px; white-space: pre-line;">
+              <i>"${comments}"</i>
+            </div>
+            ${f.recording ? `<div style="margin-top: 5px; font-size: 11px;"><a href="${f.recording}" target="_blank" style="color: #4f46e5; font-weight: bold; text-decoration: none;">🔗 Listen Call Recording</a></div>` : ""}
+          </div>
+        `;
+      });
+
+      html += `</div>`;
+    }
+
+    if (coachingNotes.trim()) {
+      html += `
+        <!-- Coaching feedback comments -->
+        <h3 style="color: ${headerBg}; font-size: 14px; text-transform: uppercase; margin: 20px 0 10px; border-bottom: 1px solid #cbd5e1; padding-bottom: 5px;">Supervisor Session Commentary & Action Steps:</h3>
+        <div style="background: #f8fafc; padding: 15px; border-radius: 10px; border: 1px solid #e2e8f0; font-size: 13px; font-family: monospace; font-size: 12px; white-space: pre-wrap; color: #1e293b;">${coachingNotes}</div>
+      `;
+    }
+
+    if (docUrl) {
+      html += `
+        <!-- Document URL -->
+        <div style="background: #e0e7ff; border: 1px solid #c7d2fe; padding: 15px; border-radius: 12px; text-align: center; margin-top: 25px;">
+          <h4 style="margin: 0 font-weight: bold; color: ${headerBg}; font-size: 14px;">Generated Google Doc Report:</h4>
+          <p style="margin: 3px 0 10px; font-size: 11px; color: #4338ca;">A permanent editable report document has been generated in your team drive portal.</p>
+          <a href="${docUrl}" target="_blank" style="display: inline-block; background: ${headerBg}; color: white; padding: 8px 18px; border-radius: 8px; font-weight: bold; font-size: 13px; text-decoration: none; box-shadow: 0 2px 4px rgba(0,0,0,0.1);">📂 Access Shared Google Doc</a>
+        </div>
+      `;
+    }
+
+    html += `
+        <!-- Footer -->
+        <div style="text-align: center; margin-top: 30px; font-size: 11px; color: #94a3b8; border-top: 1px solid #e2e8f0; padding-top: 15px;">
+          This feedback notification was transmitted from the supervisor portals of ${COMPANY_NAME}. Please do not reply directly to this mail notification.
+        </div>
+      </div>
+    `;
+
+    return html;
+  };
+
+  const handleSendPreCoachingNotice = async () => {
+    const rep = getCoachingSelectedRep();
+    if (!rep) return;
+
+    setLoading(true);
+    try {
+      const subject = `Notice: Scheduled QC Feedback Session - ${rep.name}`;
+      const noticeBody = `
+        <div style="font-family: sans-serif; max-width: 600px; margin: 0 auto; padding: 20px; border: 1px solid #e2e8f0; border-radius: 12px;">
+          <h3 style="color: #4f46e5; margin-top: 0;">QC Coaching Session Notice</h3>
+          <p>Hello <b>${rep.name}</b>,</p>
+          <p>Please be advised that we have scheduled a coaching session to review your recent QC evaluations on the floor.</p>
+          <p>We will synch up shortly to review recordings, outline quality improvements, and clarify compliance standards.</p>
+          <p>Best regards,<br><b>${supervisorName}</b></p>
+        </div>
+      `;
+
+      await sendGmailHTML(
+        supervisorName,
+        coachingToEmail,
+        subject,
+        noticeBody,
+        token,
+        coachingCcEmail
+      );
+
+      onAlert("Pre-coaching session notification sent successfully to the representative!", "success");
+    } catch (err: any) {
+      onAlert(`Failed to send pre-coaching notice: ${err.message || String(err)}`, "error");
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleSubmitSimpleTrackCoaching = async (createDraft: boolean) => {
+    const rep = getCoachingSelectedRep();
+    if (!rep) return;
+
+    setLoading(true);
+    try {
+      const selectedFeedbacks = coachingFeedbacks.filter((_, idx) => selectedQCItems.includes(idx));
+      
+      let generatedDocUrl: string | null = null;
+      if (coachingIncludeDoc) {
+        generatedDocUrl = await createCoachingReportDoc(
+          rep.name,
+          supervisorName,
+          selectedFeedbacks,
+          coachingDepartment,
+          token
+        );
+        setCoachingDocUrl(generatedDocUrl);
+      }
+
+      const replacedSubject = coachingSubject.replace(/\{\{RepName\}\}/gi, rep.name);
+      const emailBodyHTML = generateCoachingHTMLBody(rep.name, selectedFeedbacks, generatedDocUrl);
+
+      if (createDraft) {
+        await createGmailDraft(
+          supervisorName,
+          coachingToEmail,
+          replacedSubject,
+          emailBodyHTML,
+          token,
+          coachingCcEmail
+        );
+        onAlert("Coaching session email draft constructed inside your Gmail account!", "success");
+        setCoachingResults({ status: "Draft Created", docUrl: generatedDocUrl });
+      } else {
+        await sendGmailHTML(
+          supervisorName,
+          coachingToEmail,
+          replacedSubject,
+          emailBodyHTML,
+          token,
+          coachingCcEmail
+        );
+
+        // SECURE LOG TO SPREADSHEET 
+        await logEmailHistory(
+          {
+            timestamp: new Date().toISOString(),
+            supervisor: supervisorName,
+            repName: rep.name,
+            emailType: "Coaching",
+            warningType: coachingAction === "Improve" ? "Performance Improvement Plan" : "Success Replication Plan", 
+            details: coachingNotes || `QC Review from ${coachingStartDate} to ${coachingEndDate}`,
+            sentTo: coachingToEmail,
+            cc: coachingCcEmail,
+            hasAttachment: generatedDocUrl ? "Yes" : "No"
+          },
+          token
+        );
+
+        onAlert("QC Coaching Session closed and emailed successfully!", "success");
+        setCoachingResults({ status: "Sent Live", docUrl: generatedDocUrl });
+      }
+
+      setCoachingStep("sent");
+    } catch (err: any) {
+      console.error(err);
+      onAlert(`Failed submitting coaching instance: ${err.message || String(err)}`, "error");
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  // SPREADSHEET SETTINGS CONFIG HANDLERS
+  
+  const handleSaveQCConfig = async () => {
+    if (!settingsQCSheetID.trim()) {
+      onAlert("Spreadsheet ID is required.", "error");
+      return;
+    }
+
+    setLoading(true);
+    try {
+      const copy = [...coachingConfigs].filter(
+        c => !(c.supervisorEmail.toLowerCase().trim() === selectedConfigSupEmail.toLowerCase().trim() &&
+               c.department.toLowerCase().replace(/\s+/g, "") === settingsQCDept.toLowerCase().replace(/\s+/g, ""))
+      );
+
+      const newConfig: QCConfig = {
+        supervisorEmail: selectedConfigSupEmail.toLowerCase().trim(),
+        department: settingsQCDept,
+        sheetId: settingsQCSheetID.trim(),
+        sheetName: settingsQCSheetName.trim() || `${settingsQCDept} QC Spreadsheet`,
+        isActive: true
+      };
+
+      copy.push(newConfig);
+
+      // Save to Sheet
+      await saveQCConfigurations(copy, token);
+      
+      // Reload cache
+      const updated = await getQCConfigurations(token);
+      setCoachingConfigs(updated);
+
+      onAlert(`QC config registered successfully for supervisor: ${selectedConfigSupEmail}!`, "success");
+    } catch (err: any) {
+      onAlert(`Failed saving spreadsheet settings: ${err.message || String(err)}`, "error");
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleTestQCConfig = async () => {
+    if (!settingsQCSheetID.trim()) {
+      onAlert("Please enter a Spreadsheet ID to test connection.", "error");
+      return;
+    }
+
+    setLoading(true);
+    try {
+      const tabs = await getQCSpreadsheetTabs(settingsQCSheetID.trim(), token);
+      if (tabs.length > 0) {
+        onAlert(`Connection Success! Discovered ${tabs.length} tabs inside this Spreadsheet: ${tabs.join(", ")}`, "success");
+      } else {
+        onAlert("No worksheets or tabs found. Verify Spreadsheet share permissions in Google Drive.", "error");
+      }
+    } catch (err: any) {
+      onAlert(`Connection error: ${err.message || String(err)}. Check ID and Drive Access permissions.`, "error");
+    } finally {
+      setLoading(false);
     }
   };
 
@@ -1037,6 +1581,22 @@ export default function HRToolsDashboard({ token, supervisorName, supervisorEmai
     onAlert("PDF Print wizard launched. Select 'Save as PDF' to save your file.", "success");
   };
 
+  // Helper mapped CC type string
+  function ccCcRefMappedHelper(typeStr: string): "deactivation" | "disciplinary" | "termination" {
+    if (typeStr === "deactivation") return "deactivation";
+    if (typeStr === "disciplinary") return "disciplinary";
+    return "termination";
+  }
+
+  function paginatedHistory(): HistoryRecord[] {
+    const start = (historyPage - 1) * historyPageSize;
+    return historyDataTrimSafe().slice(start, start + historyPageSize);
+  }
+
+  function historyDataTrimSafe(): HistoryRecord[] {
+    return historyItems || [];
+  }
+
   return (
     <div className="bg-slate-50 dark:bg-slate-900 border-2 border-indigo-650 p-6 rounded-3xl shadow-xl space-y-6 text-left">
       
@@ -1060,6 +1620,7 @@ export default function HRToolsDashboard({ token, supervisorName, supervisorEmai
           { tab: "payslip", label: "💵 Bulk Payslips", icon: "fa-money-check-alt" },
           { tab: "blank", label: "📧 Broadcaster Mails", icon: "fa-envelope" },
           { tab: "itTicket", label: "🛠 IT Ticketing Logs", icon: "fa-headset" },
+          { tab: "coaching", label: "🎯 Coaching QC Tool", icon: "fa-bullseye" },
           { tab: "manageReps", label: "👥 Representatives register", icon: "fa-users-cog" },
           { tab: "settings", label: "⚙️ Rule Configs", icon: "fa-cog" },
           { tab: "history", label: "📜 Mail audit history", icon: "fa-history" }
@@ -1901,6 +2462,666 @@ export default function HRToolsDashboard({ token, supervisorName, supervisorEmai
         </div>
       )}
 
+      {/* TAB 8: COACHING QC TOOL & PLAY CALL RECORDINGS */}
+      {activeTab === "coaching" && (
+        <div className="space-y-6 animate-fadeIn">
+          {/* Header Description */}
+          <div className="bg-slate-900 text-white p-6 rounded-2xl border border-slate-800 shadow-xl space-y-2 flex flex-col md:flex-row md:items-center justify-between gap-4">
+            <div className="space-y-1">
+              <span className="bg-indigo-600/30 text-indigo-400 text-[10px] font-black uppercase tracking-widest px-2.5 py-1 rounded-full border border-indigo-500/20">Quality Control Module</span>
+              <h3 className="text-xl font-bold font-sans tracking-tight">AGM 360 Floor Coaching Panel</h3>
+              <p className="text-xs text-slate-400">
+                Instantly fetch representative evaluations from departments QC sheets, listen call records in real-time, generate G-Doc reports, and send follow-ups.
+              </p>
+            </div>
+            
+            <div className="flex items-center gap-3 bg-white/5 p-3 rounded-xl border border-white/10 text-xs">
+              <i className="fas fa-database text-green-400 text-base" />
+              <div>
+                <p className="font-bold text-white/95">Connected Registry</p>
+                <p className="text-[10px] text-slate-400">Sheet ID updates are managed dynamically under Settings.</p>
+              </div>
+            </div>
+          </div>
+
+          {/* AUDIO PLAYER BAR */}
+          {activeAudioUrl && (
+            <div className="bg-indigo-950 text-white rounded-2xl border border-indigo-800 p-4 shadow-2xl space-y-3 animate-fadeIn">
+              <audio
+                ref={audioRef}
+                src={activeAudioUrl}
+                onTimeUpdate={handleAudioTimeUpdate}
+                onLoadedMetadata={handleAudioLoadedMetadata}
+                onEnded={handleAudioEnded}
+              />
+              <div className="flex flex-col md:flex-row items-center justify-between gap-4">
+                <div className="flex items-center gap-3">
+                  <button
+                    onClick={() => {
+                      if (audioRef.current) {
+                        if (audioPlaying) {
+                          audioRef.current.pause();
+                          setAudioPlaying(false);
+                        } else {
+                          audioRef.current.play().then(() => setAudioPlaying(true));
+                        }
+                      }
+                    }}
+                    className="p-3 bg-indigo-600 hover:bg-indigo-500 text-white rounded-full transition-all flex items-center justify-center shadow-lg active:scale-90"
+                    title={audioPlaying ? "Pause Recording" : "Play Recording"}
+                  >
+                    {audioLoading ? (
+                      <div className="animate-spin inline-block w-5 h-5 border-2 border-white border-t-transparent rounded-full" />
+                    ) : audioPlaying ? (
+                      <i className="fas fa-pause text-sm" />
+                    ) : (
+                      <i className="fas fa-play text-sm pl-0.5" />
+                    )}
+                  </button>
+
+                  <div>
+                    <h5 className="text-xs font-bold text-white uppercase tracking-wider">Listening to call recording...</h5>
+                    <p className="text-[10px] text-indigo-300 font-mono truncate max-w-[280px]" title={activeAudioUrl}>
+                      Source: {activeAudioUrl}
+                    </p>
+                  </div>
+                </div>
+
+                {/* SEEK SLIDER */}
+                <div className="flex-1 max-w-xl w-full flex items-center gap-2 text-[11px] font-mono">
+                  <span>
+                    {audioRef.current
+                      ? `${Math.floor(audioRef.current.currentTime / 60)}:${String(Math.floor(audioRef.current.currentTime % 60)).padStart(2, "0")}`
+                      : "0:00"}
+                  </span>
+                  <input
+                    type="range"
+                    min="0"
+                    max="100"
+                    value={audioProgress || 0}
+                    onChange={(e) => handleAudioSeek(parseFloat(e.target.value))}
+                    className="flex-1 accent-indigo-505 h-1.5 cursor-pointer rounded-lg bg-indigo-900 border-none outline-none"
+                  />
+                  <span>
+                    {audioDuration
+                      ? `${Math.floor(audioDuration / 60)}:${String(Math.floor(audioDuration % 60)).padStart(2, "0")}`
+                      : "0:00"}
+                  </span>
+                </div>
+
+                {/* CONTROLS (SPEED / VOLUME) */}
+                <div className="flex items-center gap-3.5">
+                  <div className="flex items-center gap-1.5">
+                    <span className="text-[10px] text-indigo-300 uppercase font-bold">Speed:</span>
+                    <select
+                      onChange={(e) => {
+                        if (audioRef.current) {
+                          audioRef.current.playbackRate = parseFloat(e.target.value);
+                        }
+                      }}
+                      defaultValue="1.0"
+                      className="p-1 px-1.5 bg-indigo-900 text-white border border-indigo-700 rounded text-[11px] font-bold outline-none"
+                    >
+                      <option value="0.5">0.5x</option>
+                      <option value="0.75">0.75x</option>
+                      <option value="1.0">1.0x (Normal)</option>
+                      <option value="1.25">1.25x</option>
+                      <option value="1.5">1.5x</option>
+                      <option value="2.0">2.0x</option>
+                    </select>
+                  </div>
+
+                  <div className="flex items-center gap-2">
+                    <i className="fas fa-volume-up text-xs text-indigo-300" />
+                    <input
+                      type="range"
+                      min="0"
+                      max="1"
+                      step="0.1"
+                      value={audioVolume}
+                      onChange={(e) => handleAudioVolumeChange(parseFloat(e.target.value))}
+                      className="w-16 accent-indigo-505 h-1 cursor-pointer bg-indigo-900"
+                    />
+                  </div>
+
+                  <button
+                    onClick={() => {
+                      if (audioRef.current) audioRef.current.pause();
+                      setActiveAudioUrl(null);
+                      setAudioPlaying(false);
+                    }}
+                    className="p-1.5 text-indigo-300 hover:text-white transition-all text-xs"
+                    title="Dismiss Player"
+                  >
+                    <i className="fas fa-times" />
+                  </button>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* STEP 1: EVALUATIONS QUERY & SELECTION */}
+          {coachingStep === "search" && (
+            <div className="space-y-6">
+              {/* Query Panel Form */}
+              <div className="bg-white dark:bg-slate-910 p-5 rounded-2xl border border-slate-200 shadow-sm space-y-4">
+                <h4 className="text-sm font-bold text-slate-800 border-b pb-2 flex items-center gap-2">
+                  <i className="fas fa-search-plus text-indigo-500" /> Define QA Search Parameters
+                </h4>
+
+                <div className="grid grid-cols-1 md:grid-cols-4 gap-4 items-end">
+                  <div className="flex flex-col gap-1">
+                    <label className="text-[10px] uppercase font-bold text-slate-400">Representative Name *:</label>
+                    <select
+                      value={coachingRepIdx}
+                      onChange={(e) => setCoachingRepIdx(e.target.value === "" ? "" : Number(e.target.value))}
+                      className="p-2 border rounded-xl text-xs dark:bg-slate-950 font-bold"
+                    >
+                      <option value="">-- Choose Representative --</option>
+                      {reps.map((r, i) => (
+                        <option key={i} value={i}>{r.name} ({r.username || "No Username"})</option>
+                      ))}
+                    </select>
+                  </div>
+
+                  <div className="flex flex-col gap-1">
+                    <label className="text-[10px] uppercase font-bold text-slate-400">Department Channel *:</label>
+                    <select
+                      value={coachingDepartment}
+                      onChange={(e) => setCoachingDepartment(e.target.value as any)}
+                      className="p-2 border rounded-xl text-xs dark:bg-slate-950 font-bold"
+                    >
+                      <option value="Customer Retention">Customer Retention</option>
+                      <option value="Client Experience">Client Experience (CX)</option>
+                      <option value="Data Entry">Data Entry (DE)</option>
+                    </select>
+                  </div>
+
+                  <div className="flex flex-col gap-1">
+                    <label className="text-[10px] uppercase font-bold text-slate-400">Evaluations From Date *:</label>
+                    <input
+                      type="date"
+                      value={coachingStartDate}
+                      onChange={(e) => setCoachingStartDate(e.target.value)}
+                      className="p-2 border rounded-xl text-xs dark:bg-slate-950 font-semibold"
+                    />
+                  </div>
+
+                  <div className="flex flex-col gap-1">
+                    <label className="text-[10px] uppercase font-bold text-slate-400">Evaluations To Date *:</label>
+                    <input
+                      type="date"
+                      value={coachingEndDate}
+                      onChange={(e) => setCoachingEndDate(e.target.value)}
+                      className="p-2 border rounded-xl text-xs dark:bg-slate-950 font-semibold"
+                    />
+                  </div>
+                </div>
+
+                <div className="flex justify-end gap-3 pt-2">
+                  <button
+                    onClick={handleSearchQC}
+                    disabled={coachingSearchLoading}
+                    className="px-6 py-2.5 bg-slate-900 hover:bg-slate-800 disabled:bg-slate-300 text-white font-bold text-xs uppercase rounded-xl flex items-center justify-center gap-2 cursor-pointer shadow-md transition-all active:scale-95"
+                  >
+                    {coachingSearchLoading ? (
+                      <>
+                        <div className="animate-spin inline-block w-4 h-4 border-2 border-white border-t-transparent rounded-full" />
+                        <span>Fetching Database...</span>
+                      </>
+                    ) : (
+                      <>
+                        <i className="fas fa-cloud-download-alt" />
+                        <span>Fetch QC Evaluations</span>
+                      </>
+                    )}
+                  </button>
+                </div>
+              </div>
+
+              {/* SEARCH RESULTS DETAILS OR EMPTY STATS */}
+              {coachingSearchLoading ? (
+                <div className="bg-white dark:bg-slate-910 p-12 text-center rounded-2xl border space-y-3">
+                  <div className="animate-spin inline-block w-10 h-10 border-4 border-slate-200 border-t-indigo-600 rounded-full" />
+                  <p className="text-xs font-bold text-slate-500">Querying active QC workbook registers... Please wait.</p>
+                </div>
+              ) : coachingSearchError ? (
+                <div className="bg-red-50 text-red-800 p-6 rounded-2xl border border-red-200 space-y-2">
+                  <p className="font-bold flex items-center gap-2 text-xs">
+                    <i className="fas fa-exclamation-triangle" /> QC Spreadsheet Query Failed
+                  </p>
+                  <p className="text-xs font-mono">{coachingSearchError}</p>
+                  <p className="text-[10px] text-slate-400">
+                    Target Spreadsheet ID could be missing or disconnected for this supervisor and department combo. Go to Settings tab to verify or configure Sheet IDs.
+                  </p>
+                </div>
+              ) : coachingFeedbacks.length > 0 ? (
+                <div className="space-y-4">
+                  {/* Results summary header */}
+                  <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 bg-slate-50 dark:bg-slate-900 p-4 rounded-xl border">
+                    <div>
+                      <p className="text-[10px] text-slate-400 font-bold uppercase tracking-wider">Sheet Source Registry</p>
+                      <h4 className="text-xs font-black text-slate-700 dark:text-slate-200 truncate max-w-lg">
+                        📖 {activeQCSpreadsheetName}
+                      </h4>
+                    </div>
+
+                    <div className="flex items-center gap-3">
+                      <span className="text-xs font-bold text-slate-600">
+                        Selected: <strong className="text-indigo-600">{selectedQCItems.length}</strong> / {coachingFeedbacks.length}
+                      </span>
+                      
+                      <button
+                        onClick={() => {
+                          if (selectedQCItems.length === coachingFeedbacks.length) {
+                            setSelectedQCItems([]);
+                          } else {
+                            setSelectedQCItems(coachingFeedbacks.map((_, i) => i));
+                          }
+                        }}
+                        className="py-1 px-2.5 border text-[10px] font-bold rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800"
+                      >
+                        {selectedQCItems.length === coachingFeedbacks.length ? "Deselect All" : "Select All"}
+                      </button>
+
+                      <button
+                        onClick={handleGoToCoachingForm}
+                        className="py-1.5 px-4 bg-indigo-600 hover:bg-indigo-700 text-white font-black text-[10px] uppercase tracking-wider rounded-lg shadow"
+                      >
+                        Proceed to Coaching →
+                      </button>
+                    </div>
+                  </div>
+
+                  {/* Evaluations Stack */}
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                    {coachingFeedbacks.map((f, i) => {
+                      const isSelected = selectedQCItems.includes(i);
+                      const hasRecording = !!f.recording;
+                      const comments = f.feedbackText || f.qaFeedback || f.comments || "No comments captured.";
+                      
+                      return (
+                        <div
+                          key={i}
+                          className={`p-4 rounded-xl border transition-all relative ${isSelected ? "border-indigo-500 bg-indigo-50/20 shadow-sm" : "border-slate-200 bg-white dark:bg-slate-900"}`}
+                        >
+                          {/* Selection Checkbox floating */}
+                          <div className="absolute top-4 right-4 z-10">
+                            <input
+                              type="checkbox"
+                              checked={isSelected}
+                              onChange={() => {
+                                if (isSelected) {
+                                  setSelectedQCItems(selectedQCItems.filter(x => x !== i));
+                                } else {
+                                  setSelectedQCItems([...selectedQCItems, i]);
+                                }
+                              }}
+                              className="rounded cursor-pointer h-4 w-4 text-indigo-600 focus:ring-indigo-500"
+                            />
+                          </div>
+
+                          <div className="space-y-2 text-xs">
+                            <div className="flex items-center justify-between pr-6 font-bold text-slate-600 dark:text-slate-300">
+                              <span className="flex items-center gap-1.5 bg-slate-100 dark:bg-slate-800 p-1 px-2 rounded-lg text-[9px] font-black uppercase text-slate-500">
+                                <i className="fas fa-calendar-alt text-indigo-400" /> Date: {f.date || "N/A"}
+                              </span>
+                              
+                              {coachingDepartment !== "Client Experience" && (
+                                <span className={`p-1 px-2 rounded-lg text-[10px] font-black ${String(f.score).includes("Fail") || f.autofail === "Yes" ? "bg-red-100 text-red-800" : "bg-emerald-100 text-emerald-800"}`}>
+                                  Score: {f.score || "N/A"}
+                                </span>
+                              )}
+                            </div>
+
+                            <div className="grid grid-cols-2 gap-2 text-[10.5px] border-b pb-1.5 text-slate-500 border-dashed dark:border-slate-800">
+                              <div><b>Lead ID:</b> {f.leadId || "N/A"}</div>
+                              <div><b>Phone:</b> {f.phoneNumber || "N/A"}</div>
+                              <div><b>QA Evaluator:</b> {f.evaluator || "N/A"}</div>
+                              {coachingDepartment !== "Client Experience" && (
+                                <div><b>Disposition:</b> {f.disposition || "N/A"}</div>
+                              )}
+                            </div>
+
+                            <div className="space-y-1">
+                              <p className="text-[9px] uppercase font-bold text-slate-400">QC Comments / Verbatim Context:</p>
+                              <div className="bg-slate-50 dark:bg-slate-950 p-2 rounded-lg text-[11px] text-slate-700 dark:text-slate-300 max-h-24 overflow-y-auto italic line-clamp-4">
+                                "{comments}"
+                              </div>
+                            </div>
+
+                            {/* Playing / Listening Controls */}
+                            {hasRecording && (
+                              <div className="pt-2 flex items-center justify-between gap-2 border-t border-slate-100 dark:border-slate-800 mt-2">
+                                <button
+                                  onClick={() => handlePlayRecording(f.recording)}
+                                  className={`py-1 px-3 rounded-lg text-[10px] font-bold flex items-center gap-1.5 transition-all ${activeAudioUrl === f.recording ? "bg-indigo-650 text-white animate-pulse" : "bg-indigo-50 hover:bg-indigo-100 text-indigo-700 dark:bg-indigo-950 dark:text-indigo-400"}`}
+                                >
+                                  {activeAudioUrl === f.recording && audioPlaying ? (
+                                    <>
+                                      <i className="fas fa-pause" />
+                                      <span>Pause Track</span>
+                                    </>
+                                  ) : (
+                                    <>
+                                      <i className="fas fa-play" />
+                                      <span>Listen Recording (Call Link)</span>
+                                    </>
+                                  )}
+                                </button>
+                                
+                                <a
+                                  href={f.recording}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  className="text-[10px] text-indigo-500 hover:underline flex items-center gap-1 font-semibold"
+                                >
+                                  Open Source <i className="fas fa-external-link-alt text-[8px]" />
+                                </a>
+                              </div>
+                            )}
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              ) : (
+                <div className="bg-white dark:bg-slate-910 p-12 text-center rounded-2xl border space-y-3">
+                  <i className="fas fa-file-excel text-slate-300 text-4xl" />
+                  <p className="text-xs font-bold text-slate-500">
+                    No QC evaluations found yet. Choose a representative, time window, and trigger Search above.
+                  </p>
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* STEP 2: DETAILS COACHING FORM ENTRY */}
+          {coachingStep === "form" && (
+            <div className="bg-white dark:bg-slate-910 p-6 rounded-2xl border border-slate-200 shadow-lg space-y-6 animate-slideUp">
+              <div className="flex justify-between items-center border-b pb-3.5">
+                <div className="space-y-0.5">
+                  <p className="text-[10px] text-slate-400 font-bold uppercase tracking-wider">Step 2 of 3</p>
+                  <h4 className="text-base font-bold text-slate-800">
+                    Draft QC Coaching Wrap-Up & Sync
+                  </h4>
+                </div>
+
+                <button
+                  onClick={() => setCoachingStep("search")}
+                  className="py-1 px-3 border rounded-lg text-xs font-bold hover:bg-slate-50"
+                >
+                  ← Back to Evaluations
+                </button>
+              </div>
+
+              {/* Rep Summary Tag */}
+              <div className="bg-slate-50 p-4 rounded-xl border grid grid-cols-2 lg:grid-cols-4 gap-4 text-xs font-medium">
+                <div>
+                  <span className="text-[9px] uppercase font-bold text-slate-400 block">Candidate Representative:</span>
+                  <strong className="text-slate-850 font-black">{getCoachingSelectedRep()?.name}</strong>
+                </div>
+
+                <div>
+                  <span className="text-[9px] uppercase font-bold text-slate-400 block">Delivery Email:</span>
+                  <span className="font-mono text-slate-600">{coachingToEmail || "No corporate email added"}</span>
+                </div>
+
+                <div>
+                  <span className="text-[9px] uppercase font-bold text-slate-400 block">Department Channel:</span>
+                  <span className="font-semibold">{coachingDepartment}</span>
+                </div>
+
+                <div>
+                  <span className="text-[9px] uppercase font-bold text-slate-400 block">Selected QC Evaluations:</span>
+                  <span className="font-bold text-indigo-600">{selectedQCItems.length} Log entries matched</span>
+                </div>
+              </div>
+
+              {/* Coaching parameters form */}
+              <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+                
+                {/* Outbound Headers block */}
+                <div className="space-y-4">
+                  <h5 className="text-xs font-bold uppercase text-indigo-650 tracking-wider">Recipient Transmission Rules</h5>
+                  
+                  <div className="flex flex-col gap-1">
+                    <label className="text-[10px] uppercase font-bold text-slate-400">Send To corporate email *:</label>
+                    <input
+                      type="email"
+                      required
+                      value={coachingToEmail}
+                      onChange={(e) => setCoachingToEmail(e.target.value)}
+                      className="p-2 border rounded-xl text-xs dark:bg-slate-950 font-bold"
+                    />
+                  </div>
+
+                  <div className="flex flex-col gap-1">
+                    <label className="text-[10px] uppercase font-bold text-slate-400">CC Addresses (comma separated):</label>
+                    <input
+                      type="text"
+                      value={coachingCcEmail}
+                      onChange={(e) => setCoachingCcEmail(e.target.value)}
+                      className="p-2 border rounded-xl text-xs dark:bg-slate-950 font-bold text-slate-600"
+                    />
+                  </div>
+
+                  <div className="flex flex-col gap-1">
+                    <label className="text-[10px] uppercase font-bold text-slate-400">Email Subject Line *:</label>
+                    <input
+                      type="text"
+                      required
+                      value={coachingSubject}
+                      onChange={(e) => setCoachingSubject(e.target.value)}
+                      className="p-2 border rounded-xl text-xs dark:bg-slate-950 font-black"
+                    />
+                  </div>
+
+                  <div className="flex flex-col gap-1">
+                    <label className="text-[10px] uppercase font-bold text-slate-400">Coaching Action Plan Focus:</label>
+                    <div className="grid grid-cols-2 gap-2 mt-0.5">
+                      <button
+                        type="button"
+                        onClick={() => setCoachingAction("Improve")}
+                        className={`p-2.5 rounded-xl border text-xs font-bold flex items-center justify-center gap-1.5 transition-all ${coachingAction === "Improve" ? "bg-red-50 border-red-500 text-red-800 font-extrabold" : "bg-white hover:bg-slate-50 text-slate-500"}`}
+                      >
+                        🔴 Performance Improvement
+                      </button>
+                      
+                      <button
+                        type="button"
+                        onClick={() => setCoachingAction("Replicate")}
+                        className={`p-2.5 rounded-xl border text-xs font-bold flex items-center justify-center gap-1.5 transition-all ${coachingAction === "Replicate" ? "bg-emerald-50 border-emerald-500 text-emerald-800 font-extrabold" : "bg-white hover:bg-slate-50 text-slate-500"}`}
+                      >
+                        🟢 Best Practice Replication
+                      </button>
+                    </div>
+                  </div>
+                </div>
+
+                {/* Performance Goals / Metrics */}
+                <div className="space-y-4">
+                  <h5 className="text-xs font-bold uppercase text-indigo-650 tracking-wider">
+                    {coachingDepartment === "Customer Retention" ? "Monthly Target KPI Metrics Check" : "Coaching Target Goals"}
+                  </h5>
+
+                  {coachingDepartment === "Customer Retention" ? (
+                    <div className="space-y-4 bg-slate-50 p-4 rounded-xl border">
+                      <div className="grid grid-cols-3 gap-3">
+                        <div className="flex flex-col gap-1 bg-white p-2 rounded-lg border">
+                          <label className="text-[9px] uppercase font-bold text-slate-400">Saves Rate %:</label>
+                          <input
+                            type="number"
+                            placeholder="e.g. 45"
+                            value={coachingSaves}
+                            onChange={(e) => setCoachingSaves(e.target.value)}
+                            className="p-1.5 border rounded-lg text-xs font-bold text-center"
+                          />
+                          <span className="text-[8px] text-slate-400 text-center mt-1">Goal: &gt;= 40%</span>
+                        </div>
+
+                        <div className="flex flex-col gap-1 bg-white p-2 rounded-lg border">
+                          <label className="text-[9px] uppercase font-bold text-slate-400">Cancellations %:</label>
+                          <input
+                            type="number"
+                            placeholder="e.g. 23"
+                            value={coachingCancellations}
+                            onChange={(e) => setCoachingCancellations(e.target.value)}
+                            className="p-1.5 border rounded-lg text-xs font-bold text-center"
+                          />
+                          <span className="text-[8px] text-slate-400 text-center mt-1">Goal: &lt; 30%</span>
+                        </div>
+
+                        <div className="flex flex-col gap-1 bg-white p-2 rounded-lg border">
+                          <label className="text-[9px] uppercase font-bold text-slate-400">Refund Rate %:</label>
+                          <input
+                            type="number"
+                            placeholder="e.g. 12"
+                            value={coachingRefunds}
+                            onChange={(e) => setCoachingRefunds(e.target.value)}
+                            className="p-1.5 border rounded-lg text-xs font-bold text-center"
+                          />
+                          <span className="text-[8px] text-slate-400 text-center mt-1">Goal: &lt; 20%</span>
+                        </div>
+                      </div>
+
+                      {/* Goal verification visual */}
+                      <div className="p-3 bg-indigo-50/50 rounded-lg text-[11px] text-indigo-800 leading-relaxed font-semibold">
+                        <p className="flex items-center gap-1.5 font-bold mb-1">
+                          <i className="fas fa-info-circle text-indigo-500" /> Threshold Checks:
+                        </p>
+                        <p>
+                          Saves Goal Status:{" "}
+                          {coachingSaves ? (Number(coachingSaves) >= 40 ? "🟢 Submissions healthy" : "🔴 Substructures below threshold") : "⚪ Not Provided"}
+                        </p>
+                      </div>
+                    </div>
+                  ) : (
+                    <div className="bg-slate-50 p-4 rounded-xl border text-xs text-slate-500 leading-relaxed space-y-2">
+                      <p className="font-bold text-slate-700">Generic Quality Metrics Review:</p>
+                      <p>
+                        Client Experience and General Data Entry tasks are evaluated based on accurate logging and supervisor reviews of specific ticket cases. Ensure comments below specify any quality errors.
+                      </p>
+                    </div>
+                  )}
+
+                  {/* Attachment Google Doc Flag */}
+                  <div className="bg-indigo-50/40 p-4 rounded-xl border border-indigo-100 flex items-start gap-3 select-none cursor-pointer">
+                    <input
+                      type="checkbox"
+                      id="coachingIncludeDocCheck"
+                      checked={coachingIncludeDoc}
+                      onChange={(e) => setCoachingIncludeDoc(e.target.checked)}
+                      className="rounded cursor-pointer mt-0.5 h-4 w-4 text-indigo-650"
+                    />
+                    <label htmlFor="coachingIncludeDocCheck" className="text-xs cursor-pointer">
+                      <strong className="text-indigo-900 block font-bold">Auto-Generate & Attach Shared Google Doc</strong>
+                      <span className="text-[10px] text-indigo-600/80 block mt-0.5">
+                        Creates an editable meeting report document in your Team Drive and appends access links to this follow-up notice automatically.
+                      </span>
+                    </label>
+                  </div>
+                </div>
+              </div>
+
+              {/* Commentary Textarea */}
+              <div className="flex flex-col gap-1 pt-2">
+                <label className="text-[10px] uppercase font-bold text-slate-400">Coaching Session Commentary / Action Plan Directives *:</label>
+                <textarea
+                  required
+                  rows={6}
+                  value={coachingNotes}
+                  onChange={(e) => setCoachingNotes(e.target.value)}
+                  placeholder="Enter specific areas of improvement, what parts of the recordings were analyzed, supervisor suggestions, and representative commitments discussed during the sync..."
+                  className="p-3 border rounded-xl text-xs dark:bg-slate-950 font-mono font-bold leading-relaxed shadow-inner"
+                />
+              </div>
+
+              {/* Action Buttons */}
+              <div className="border-t pt-4 flex flex-col md:flex-row md:justify-between items-center gap-3">
+                <button
+                  type="button"
+                  onClick={handleSendPreCoachingNotice}
+                  disabled={loading}
+                  className="w-full md:w-auto py-2.5 px-6 border border-slate-350 hover:bg-slate-50 text-slate-700 font-bold text-xs uppercase rounded-xl"
+                >
+                  <i className="fas fa-bell text-yellow-500 mr-1" /> Send Pre-Coaching Notice
+                </button>
+
+                <div className="w-full md:w-auto flex flex-col md:flex-row gap-3">
+                  <button
+                    onClick={() => handleSubmitSimpleTrackCoaching(true)}
+                    disabled={loading}
+                    className="py-2.5 px-6 bg-slate-100 hover:bg-slate-205 text-slate-800 text-xs font-bold uppercase rounded-xl transition-all"
+                  >
+                    📝 Create Gmail Draft Only
+                  </button>
+
+                  <button
+                    onClick={() => handleSubmitSimpleTrackCoaching(false)}
+                    disabled={loading}
+                    className="py-2.5 px-8 bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-black uppercase rounded-xl shadow-lg flex items-center justify-center gap-2"
+                  >
+                    {loading ? (
+                      <div className="animate-spin inline-block w-4 h-4 border-2 border-white border-t-transparent rounded-full" />
+                    ) : (
+                      <>
+                        <i className="fas fa-paper-plane" />
+                        <span>Submit & Send Final Follow-Up</span>
+                      </>
+                    )}
+                  </button>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* STEP 3: WORKFLOW COMPLETION STATS */}
+          {coachingStep === "sent" && (
+            <div className="bg-white dark:bg-slate-910 p-10 text-center rounded-2xl border border-dashed border-slate-300 max-w-xl mx-auto space-y-6 animate-fadeIn">
+              <div className="inline-flex items-center justify-center bg-emerald-100 text-emerald-800 p-4 rounded-full h-16 w-16 shadow-inner mx-auto mb-2">
+                <i className="fas fa-check-double text-2xl" />
+              </div>
+
+              <div className="space-y-1.5">
+                <h4 className="text-lg font-black text-slate-800 font-sans tracking-tight">
+                  QC Coaching Session successfully logged!
+                </h4>
+                <p className="text-xs text-slate-500 leading-relaxed">
+                  Gmail notification has been dispatched to {getCoachingSelectedRep()?.name} with all details, and logs synced immediately inside your central registers.
+                </p>
+              </div>
+
+              {coachingDocUrl && (
+                <div className="bg-indigo-50 border border-indigo-200 p-4 rounded-xl text-left text-xs text-indigo-900 space-y-2">
+                  <span className="font-bold flex items-center gap-1"><i className="fas fa-folder-open text-indigo-500" /> Active shared workbook doc:</span>
+                  <p className="text-[10px] text-slate-500 font-medium">This document contains all evaluation verbatims, metrics targets, and comments. Permissions are set dynamically so anyone with this shared link can view.</p>
+                  <a
+                    href={coachingDocUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-1 font-bold text-indigo-700 hover:underline border-b border-indigo-600 pb-0.5"
+                  >
+                    📂 Click here to open generated Google Document Report <i className="fas fa-external-link-alt text-[9px]" />
+                  </a>
+                </div>
+              )}
+
+              <button
+                onClick={() => {
+                  setCoachingStep("search");
+                  setCoachingFeedbacks([]);
+                }}
+                className="w-full py-3 bg-slate-900 hover:bg-slate-800 text-white hover:scale-101 active:scale-99 transition-all text-xs font-bold uppercase rounded-xl tracking-wider cursor-pointer"
+              >
+                Launch New Coaching Session
+              </button>
+            </div>
+          )}
+        </div>
+      )}
+
       {/* TAB 6: REPRESENTATIVES PROFILE DATABASE REGISTER */}
       {activeTab === "manageReps" && (
         <div className="space-y-6 animate-fadeIn">
@@ -2135,6 +3356,154 @@ export default function HRToolsDashboard({ token, supervisorName, supervisorEmai
               </div>
             </div>
           )}
+
+          {/* SYSTEM OWNER & SUPERVISOR QC SHEET CONFIGURATION MANAGER */}
+          <div className="bg-white dark:bg-slate-910 p-5 rounded-2xl border space-y-4 md:col-span-2 shadow-sm">
+            <div className="border-b pb-2 flex flex-col md:flex-row md:items-center justify-between gap-2">
+              <div className="space-y-0.5">
+                <h4 className="text-sm font-bold text-slate-800 flex items-center gap-2">
+                  <i className="fas fa-file-excel text-green-600" /> Coaching QC Spreadsheet ID Registry Configs
+                </h4>
+                <p className="text-xs text-slate-400">
+                  Manage the official Google Sheets sources mapped per supervisor and department channels.
+                </p>
+              </div>
+              
+              <span className="bg-green-150 text-green-800 text-[10px] font-bold px-2.5 py-1 rounded-full border border-green-200">
+                Active Configurations: {coachingConfigs.length} Sheet Channels Mapped
+              </span>
+            </div>
+
+            <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+              {/* Settings Input Form */}
+              <div className="lg:col-span-1 space-y-3 p-4 bg-slate-50 dark:bg-slate-900 rounded-xl border border-dashed text-xs">
+                <p className="font-bold text-slate-700 uppercase tracking-wider text-[10px]">Add / Update spreadsheet map:</p>
+                
+                {/* Check if system owner (Sam) - otherwise lock to supervisor email */}
+                <div className="flex flex-col gap-1">
+                  <label className="text-[10px] uppercase font-bold text-slate-400">Target Supervisor Email:</label>
+                  {(supervisorEmail.toLowerCase().includes("samuel") || supervisorEmail.toLowerCase().includes("sam") || supervisorName.toLowerCase().includes("sam")) ? (
+                    <select
+                      value={selectedConfigSupEmail}
+                      onChange={e => setSelectedConfigSupEmail(e.target.value)}
+                      className="p-2 border rounded-xl text-xs dark:bg-slate-950 font-bold"
+                    >
+                      <option value="">-- Choose Supervisor --</option>
+                      {supervisorsDetailed.map((s, idx) => (
+                        <option key={idx} value={s.email}>{s.name} ({s.email})</option>
+                      ))}
+                    </select>
+                  ) : (
+                    <input
+                      type="text"
+                      disabled
+                      value={selectedConfigSupEmail || supervisorEmail}
+                      className="p-2 border rounded-xl text-xs bg-slate-100 text-slate-500 font-bold"
+                    />
+                  )}
+                  <span className="text-[9px] text-slate-405 mt-0.5">
+                    {(supervisorEmail.toLowerCase().includes("samuel") || supervisorEmail.toLowerCase().includes("sam") || supervisorName.toLowerCase().includes("sam")) ? "⭐ System Owner Privileges Enabled: Manage any supervisor" : "Locked: Manage your own Spreadsheet mappings"}
+                  </span>
+                </div>
+
+                <div className="flex flex-col gap-1">
+                  <label className="text-[10px] uppercase font-bold text-slate-400">Department Channel:</label>
+                  <select
+                    value={settingsQCDept}
+                    onChange={e => setSettingsQCDept(e.target.value as any)}
+                    className="p-2 border rounded-xl text-xs dark:bg-slate-950 font-bold"
+                  >
+                    <option value="Customer Retention font-bold">Customer Retention</option>
+                    <option value="Client Experience">Client Experience (CX)</option>
+                    <option value="Data Entry">Data Entry (DE)</option>
+                  </select>
+                </div>
+
+                <div className="flex flex-col gap-1">
+                  <label className="text-[10px] uppercase font-bold text-slate-400 font-bold">Google Spreadsheet ID *:</label>
+                  <input
+                    type="text"
+                    required
+                    value={settingsQCSheetID}
+                    onChange={e => setSettingsQCSheetID(e.target.value)}
+                    placeholder="e.g. 1aBCDeFGhIjkLMNoPqRStUVwXyZ"
+                    className="p-2 border rounded-xl text-xs dark:bg-slate-950 font-mono font-bold"
+                  />
+                  <span className="text-[8px] text-slate-400">Can be extracted from the Google Sheet URL path.</span>
+                </div>
+
+                <div className="flex flex-col gap-1">
+                  <label className="text-[10px] uppercase font-bold text-slate-450 font-semibold">Worksheet Tab Location Name (optional):</label>
+                  <input
+                    type="text"
+                    value={settingsQCSheetName}
+                    onChange={e => setSettingsQCSheetName(e.target.value)}
+                    placeholder="e.g. QC evaluations, Sheet1, etc."
+                    className="p-2 border rounded-xl text-xs dark:bg-slate-950 font-bold"
+                  />
+                  <span className="text-[8px] text-slate-400">Defaults to Department Name if blank.</span>
+                </div>
+
+                <div className="grid grid-cols-2 gap-2 pt-2">
+                  <button
+                    onClick={handleTestQCConfig}
+                    className="p-2 bg-slate-200 hover:bg-slate-305 rounded-lg text-[10px] font-bold text-slate-700 cursor-pointer"
+                  >
+                    🧪 Test Access
+                  </button>
+                  <button
+                    onClick={handleSaveQCConfig}
+                    className="p-2 bg-green-600 hover:bg-green-700 text-white rounded-lg text-[10px] font-bold text-center cursor-pointer"
+                  >
+                    💾 Save Registry
+                  </button>
+                </div>
+              </div>
+
+              {/* Mapped Channels Table */}
+              <div className="lg:col-span-2 space-y-2 text-xs">
+                <p className="font-bold text-slate-750 uppercase tracking-wider text-[10px]">Registered supervisor mappings:</p>
+                <div className="border rounded-xl bg-white dark:bg-slate-900 overflow-hidden max-h-[340px] overflow-y-auto shadow-inner">
+                  <table className="min-w-full text-left text-xs bg-white dark:bg-slate-900">
+                    <thead className="bg-slate-100 dark:bg-slate-800 uppercase text-[9px] font-bold text-slate-600">
+                      <tr>
+                        <th className="p-2.5">Supervisor Email</th>
+                        <th className="p-2.5">Channel Dept</th>
+                        <th className="p-2.5">Spreadsheet ID Source Mapping</th>
+                        <th className="p-2.5">Sheet Tab Name</th>
+                        <th className="p-2.5 text-center">Status</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y font-semibold text-slate-705 dark:divide-slate-850">
+                      {coachingConfigs.length > 0 ? (
+                        coachingConfigs.map((cfg, idx) => (
+                          <tr key={idx} className="hover:bg-slate-50 dark:hover:bg-slate-800">
+                            <td className="p-2.5 font-bold">{cfg.supervisorEmail}</td>
+                            <td className="p-2.5 font-bold">{cfg.department}</td>
+                            <td className="p-2.5 font-mono text-[10px] max-w-[150px] truncate" title={cfg.sheetId}>
+                              {cfg.sheetId}
+                            </td>
+                            <td className="p-2.5">{cfg.sheetName}</td>
+                            <td className="p-2.5 text-center">
+                              <span className="inline-block px-2 py-0.5 bg-green-100 text-green-800 text-[9px] font-bold rounded-lg border border-green-200">
+                                Active
+                              </span>
+                            </td>
+                          </tr>
+                        ))
+                      ) : (
+                        <tr>
+                          <td colSpan={5} className="p-6 text-center text-slate-400">
+                            No active QC spreadsheet coordinates mapped yet. Map the first channel above.
+                          </td>
+                        </tr>
+                      )}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            </div>
+          </div>
         </div>
       )}
 
@@ -2456,20 +3825,4 @@ export default function HRToolsDashboard({ token, supervisorName, supervisorEmai
 
     </div>
   );
-
-  // Helper mapped CC type string
-  function ccCcRefMappedHelper(typeStr: string): "deactivation" | "disciplinary" | "termination" {
-    if (typeStr === "deactivation") return "deactivation";
-    if (typeStr === "disciplinary") return "disciplinary";
-    return "termination";
-  }
-
-  function paginatedHistory(): HistoryRecord[] {
-    const start = (historyPage - 1) * historyPageSize;
-    return historyDataTrimSafe().slice(start, start + historyPageSize);
-  }
-
-  function historyDataTrimSafe(): HistoryRecord[] {
-    return historyItems || [];
-  }
 }

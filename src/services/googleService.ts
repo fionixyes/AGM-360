@@ -2606,71 +2606,8 @@ export async function getEmailHistory(
   filters: any,
   token: string
 ): Promise<{ success: boolean; history: HistoryRecord[]; headers: string[]; summary?: any; error?: string }> {
-  try {
-    const sheetName = filters.logSheet || "Disciplinary Log";
-
-    const getDefaultsForSheet = (name: string): string[] => {
-      if (name === "Disciplinary Log") {
-        return [
-          "Timestamp",
-          "Supervisor",
-          "Employee Name",
-          "Warning Type",
-          "Offenses",
-          "Manager",
-          "Sent To",
-          "CC",
-          "Has Attachment"
-        ];
-      }
-      if (name === "Termination Log") {
-        return [
-          "Timestamp",
-          "Supervisor",
-          "Employee Name",
-          "Termination Reason",
-          "Sent To",
-          "CC",
-          "Has Attachment",
-          "Details"
-        ];
-      }
-      if (name === "Payslip Log") {
-        return [
-          "Timestamp",
-          "Supervisor",
-          "Employee Name",
-          "Sent To",
-          "Subject",
-          "Has Attachment",
-          "Details"
-        ];
-      }
-      if (name === "IT Ticket Log") {
-        return [
-          "Timestamp",
-          "Supervisor",
-          "Requester Name",
-          "Sent To",
-          "Ticket Type",
-          "Subject",
-          "CC",
-          "Has Attachment",
-          "Details"
-        ];
-      }
-      if (name === "Coaching Log") {
-        return [
-          "Timestamp",
-          "Supervisor",
-          "Employee Name",
-          "Coaching Topic",
-          "Details",
-          "Sent To",
-          "CC",
-          "Has Attachment"
-        ];
-      }
+  const getDefaultsForSheet = (name: string): string[] => {
+    if (name === "Disciplinary Log") {
       return [
         "Timestamp",
         "Supervisor",
@@ -2682,7 +2619,70 @@ export async function getEmailHistory(
         "CC",
         "Has Attachment"
       ];
-    };
+    }
+    if (name === "Termination Log") {
+      return [
+        "Timestamp",
+        "Supervisor",
+        "Employee Name",
+        "Termination Reason",
+        "Sent To",
+        "CC",
+        "Has Attachment",
+        "Details"
+      ];
+    }
+    if (name === "Payslip Log") {
+      return [
+        "Timestamp",
+        "Supervisor",
+        "Employee Name",
+        "Sent To",
+        "Subject",
+        "Has Attachment",
+        "Details"
+      ];
+    }
+    if (name === "IT Ticket Log") {
+      return [
+        "Timestamp",
+        "Supervisor",
+        "Requester Name",
+        "Sent To",
+        "Ticket Type",
+        "Subject",
+        "CC",
+        "Has Attachment",
+        "Details"
+      ];
+    }
+    if (name === "Coaching Log") {
+      return [
+        "Timestamp",
+        "Supervisor",
+        "Employee Name",
+        "Coaching Topic",
+        "Details",
+        "Sent To",
+        "CC",
+        "Has Attachment"
+      ];
+    }
+    return [
+      "Timestamp",
+      "Supervisor",
+      "Employee Name",
+      "Warning Type",
+      "Offenses",
+      "Manager",
+      "Sent To",
+      "CC",
+      "Has Attachment"
+    ];
+  };
+
+  try {
+    const sheetName = filters.logSheet || "Disciplinary Log";
 
     const defaultHeaders = getDefaultsForSheet(sheetName);
 
@@ -2877,10 +2877,16 @@ export async function getEmailHistoryFilterOptions(logSheet: string, token: stri
     for (let i = 1; i < data.length; i++) {
       const row = data[i];
       if (!row || row.length === 0 || !row[0]) continue;
-
-      if (supervisorIdx !== -1 && row[supervisorIdx]) supervisors.add(String(row[supervisorIdx]).trim());
-      if (repNameIdx !== -1 && row[repNameIdx]) reps.add(String(row[repNameIdx]).trim());
-      if (emailTypeIdx !== -1 && row[emailTypeIdx]) emailTypes.add(String(row[emailTypeIdx]).trim());
+      
+      if (supervisorIdx !== -1 && row[supervisorIdx]) {
+        supervisors.add(String(row[supervisorIdx]).trim());
+      }
+      if (repNameIdx !== -1 && row[repNameIdx]) {
+        reps.add(String(row[repNameIdx]).trim());
+      }
+      if (emailTypeIdx !== -1 && row[emailTypeIdx]) {
+        emailTypes.add(String(row[emailTypeIdx]).trim());
+      }
     }
 
     return {
@@ -2893,4 +2899,462 @@ export async function getEmailHistoryFilterOptions(logSheet: string, token: stri
     return { success: false, error: err.message || String(err), supervisors: [], reps: [], emailTypes: [] };
   }
 }
+
+// === COACHING QC SPREADSHEETS AND TEMPLATES CONFIGS ===
+
+export interface QCConfig {
+  supervisorEmail: string;
+  department: string;
+  sheetId: string;
+  sheetName: string;
+  isActive: boolean;
+  tabsJson?: string;
+}
+
+export async function getQCSpreadsheetTabs(spreadsheetId: string, token: string): Promise<string[]> {
+  try {
+    const data = await callGoogleAPI(
+      `https://sheets.googleapis.com/v4/spreadsheets/${spreadsheetId}?fields=sheets.properties`,
+      { method: "GET" },
+      token
+    );
+    if (data && data.sheets) {
+      return data.sheets.map((s: any) => s.properties.title);
+    }
+    return [];
+  } catch (err) {
+    console.error("Failed to fetch spreadsheet tabs:", err);
+    return [];
+  }
+}
+
+export async function getQCConfigurations(token: string): Promise<QCConfig[]> {
+  try {
+    await ensureSheetAndHeaders(
+      REFUND_ESCALATION_SHEET_ID,
+      "QC_SHEETS_CONFIG",
+      ["SupervisorEmail", "Department", "SheetID", "SheetName", "IsActive", "TabsJSON"],
+      token
+    );
+
+    const data = await getSheetValues(REFUND_ESCALATION_SHEET_ID, "QC_SHEETS_CONFIG!A1:F500", token);
+    if (!data || data.length < 2) {
+      return [];
+    }
+
+    const configs: QCConfig[] = [];
+    for (let i = 1; i < data.length; i++) {
+      const email = data[i][0] ? String(data[i][0]).trim().toLowerCase() : "";
+      const dept = data[i][1] ? String(data[i][1]).trim() : "";
+      const sheetId = data[i][2] ? String(data[i][2]).trim() : "";
+      const sheetName = data[i][3] ? String(data[i][3]).trim() : "";
+      const isActive = data[i][4] ? String(data[i][4]).trim() === "TRUE" : false;
+      const tabsJson = data[i][5] ? String(data[i][5]).trim() : "";
+
+      if (email && dept && sheetId) {
+        configs.push({
+          supervisorEmail: email,
+          department: dept,
+          sheetId,
+          sheetName,
+          isActive,
+          tabsJson
+        });
+      }
+    }
+    return configs;
+  } catch (err) {
+    console.error("Failed to fetch QC configurations:", err);
+    return [];
+  }
+}
+
+export async function saveQCConfigurations(configs: QCConfig[], token: string): Promise<void> {
+  try {
+    await ensureSheetAndHeaders(
+      REFUND_ESCALATION_SHEET_ID,
+      "QC_SHEETS_CONFIG",
+      ["SupervisorEmail", "Department", "SheetID", "SheetName", "IsActive", "TabsJSON"],
+      token
+    );
+
+    // Fetch existing ones first to update or append row index accurately 
+    const data = await getSheetValues(REFUND_ESCALATION_SHEET_ID, "QC_SHEETS_CONFIG!A1:F500", token);
+    const existingRows = data || [["SupervisorEmail", "Department", "SheetID", "SheetName", "IsActive", "TabsJSON"]];
+    
+    // We rewrite the configurations to keep everything extremely consistent and clean
+    const rows = [existingRows[0]];
+    const addedKeys = new Set<string>();
+
+    // Put new/updated configs first
+    configs.forEach(c => {
+      const key = `${c.supervisorEmail.toLowerCase().trim()}|${c.department.trim()}`;
+      rows.push([
+        c.supervisorEmail.toLowerCase().trim(),
+        c.department.trim(),
+        c.sheetId.trim(),
+        c.sheetName.trim() || `${c.department} QC Sheet`,
+        c.isActive ? "TRUE" : "FALSE",
+        c.tabsJson || ""
+      ]);
+      addedKeys.add(key);
+    });
+
+    // Fill with previous configs of other supervisors that weren't edited in this batch
+    for (let i = 1; i < existingRows.length; i++) {
+      const email = String(existingRows[i][0]).toLowerCase().trim();
+      const dept = String(existingRows[i][1]).trim();
+      const key = `${email}|${dept}`;
+      if (email && dept && !addedKeys.has(key)) {
+        rows.push([
+          existingRows[i][0] || "",
+          existingRows[i][1] || "",
+          existingRows[i][2] || "",
+          existingRows[i][3] || "",
+          existingRows[i][4] || "FALSE",
+          existingRows[i][5] || ""
+        ]);
+      }
+    }
+
+    // Clear old values of a larger range first to avoid orphan rows, then update
+    const blankRows = new Array(Math.max(100, existingRows.length + 5)).fill(new Array(6).fill(""));
+    await updateSheetRange(REFUND_ESCALATION_SHEET_ID, "QC_SHEETS_CONFIG!A2:F111", blankRows, token);
+    await updateSheetRange(REFUND_ESCALATION_SHEET_ID, `QC_SHEETS_CONFIG!A2:F${rows.length}`, rows.slice(1), token);
+  } catch (err) {
+    console.error("Failed to save QC configurations:", err);
+  }
+}
+
+export async function getFeedbackDataForRep(
+  repName: string,
+  startDate: string,
+  endDate: string,
+  supervisorEmail: string,
+  department: string,
+  token: string
+): Promise<{ success: boolean; feedbacks: any[]; activeSheetName: string; error?: string }> {
+  try {
+    const configs = await getQCConfigurations(token);
+    const activeConfig = configs.find(
+      c => c.supervisorEmail.toLowerCase().trim() === supervisorEmail.toLowerCase().trim() &&
+           c.department.toLowerCase().replace(/\s+/g, "") === department.toLowerCase().replace(/\s+/g, "") &&
+           c.isActive
+    );
+
+    if (!activeConfig || !activeConfig.sheetId) {
+      return { 
+        success: false, 
+        feedbacks: [], 
+        activeSheetName: "None", 
+        error: `No active QC spreadsheet configured for ${department} in Rule Configssettings tab. Please configure one first.` 
+      };
+    }
+
+    const { sheetId, sheetName } = activeConfig;
+    const tabs = await getQCSpreadsheetTabs(sheetId, token);
+    if (!tabs || tabs.length === 0) {
+      return { 
+        success: false, 
+        feedbacks: [], 
+        activeSheetName: sheetName, 
+        error: `Spreadsheet connected successfully but no tabs or sheets found. Please verify permissions.` 
+      };
+    }
+
+    const allFeedbacks: any[] = [];
+    const isCX = ["clientexperience", "dataentry"].includes(department.toLowerCase().replace(/\s+/g, ""));
+
+    const filterStart = startDate ? new Date(startDate) : null;
+    if (filterStart) filterStart.setHours(0, 0, 0, 0);
+    const filterEnd = endDate ? new Date(endDate) : null;
+    if (filterEnd) filterEnd.setHours(23, 59, 59, 999);
+
+    const repNameLower = repName.toLowerCase().trim();
+
+    // Search tabs
+    for (const tab of tabs) {
+      const data = await getSheetValues(sheetId, `${tab}!A1:Z1000`, token);
+      if (!data || data.length < 2) continue;
+
+      const headersRaw = data[0].map(h => String(h || "").trim());
+      const headersLower = headersRaw.map(h => h.toLowerCase());
+
+      const findColIdx = (aliases: string[]) => {
+        for (const alias of aliases) {
+          const idx = headersLower.indexOf(alias.toLowerCase().trim());
+          if (idx !== -1) return idx;
+        }
+        // Fallback fuzzy match
+        for (const alias of aliases) {
+          const cleanAlias = alias.toLowerCase().trim();
+          for (let col = 0; col < headersLower.length; col++) {
+            if (headersLower[col].includes(cleanAlias) || cleanAlias.includes(headersLower[col])) {
+              return col;
+            }
+          }
+        }
+        return -1;
+      };
+
+      const repIdx = findColIdx(["rep", "rep name", "agent", "agent name", "name", "representative"]);
+      if (repIdx === -1) continue;
+
+      const dateIdx = findColIdx(["date", "evaluation date", "call date", "timestamp", "reach out date", "created"]);
+      const scoreIdx = findColIdx(["score", "grade", "points", "qa score"]);
+      const leadIdIdx = findColIdx(["lead id", "leadid", "call id", "id"]);
+      const autofailIdx = findColIdx(["autofail", "auto fail", "critical error"]);
+      const aooIdx = findColIdx(["aoo", "agent order outcome", "order outcome", "outcome"]);
+      const phoneIdx = findColIdx(["phone", "phone number", "phonenumber"]);
+      const orderIdx = findColIdx(["order", "order number", "ordernumber", "order id"]);
+      const dispositionIdx = findColIdx(["disposition", "call disposition", "result"]);
+      const callTypeIdx = findColIdx(["call type", "calltype", "type"]);
+      const recordingIdx = findColIdx(["recording", "call recording", "mp3", "call link", "link"]);
+      const feedbackIdx = findColIdx(["feedback", "evaluation", "comments", "notes", "qc feedback", "qa feedback", "qa notes", "detailed feedback"]);
+
+      // SAVES Column Indices
+      const savingsDiscountIdx = findColIdx(["savings discount", "savings", "discount"]);
+      const idTheftIdx = findColIdx(["id theft", "identity theft", "id theft protection"]);
+      const teleMedicineIdx = findColIdx(["telemedicine", "tele medicine"]);
+      const magazineIdx = findColIdx(["magazine", "magazines"]);
+      const trueHomeIdx = findColIdx(["true home", "truehome"]);
+      const homeProIdx = findColIdx(["home pro", "homepro"]);
+      const petsIdx = findColIdx(["pets", "pet"]);
+
+      // CX/DE Specific Columns
+      const reachOutIdx = findColIdx(["reach out date", "reachout date"]);
+      const nextFollowUpIdx = findColIdx(["next follow up date", "next followup date", "next follow up"]);
+      const custNameIdx = findColIdx(["customer name", "customername", "customer", "client name"]);
+      const reasonIdx = findColIdx(["reason", "call reason", "contact reason"]);
+      const resolutionIdx = findColIdx(["resolution", "resolved"]);
+      const attemptIdx = findColIdx(["follow up attempt", "followup attempt", "attempts"]);
+      const followUpDateIdx = findColIdx(["follow up date", "followup date"]);
+      const qaPassedIdx = findColIdx(["qa passed", "qapassed", "passed", "qa status", "qa result"]);
+      const evaluatorIdx = findColIdx(["evaluator", "evaluated by", "qa evaluator"]);
+
+      for (let r = 1; r < data.length; r++) {
+        const row = data[r];
+        if (!row || row.length === 0 || !row[repIdx]) continue;
+
+        const rowRep = String(row[repIdx]).toLowerCase().trim();
+        if (rowRep !== repNameLower && !rowRep.includes(repNameLower) && !repNameLower.includes(rowRep)) {
+          continue;
+        }
+
+        // Parse Date & validate filters
+        let rawDateStr = dateIdx !== -1 && row[dateIdx] ? String(row[dateIdx]).trim() : "";
+        let rowDate: Date | null = null;
+        if (rawDateStr) {
+          rowDate = new Date(rawDateStr);
+          if (isNaN(rowDate.getTime())) {
+            // Excel Serial Date fallback
+            const serialValue = parseFloat(rawDateStr);
+            if (!isNaN(serialValue) && serialValue > 30000) {
+              rowDate = new Date((serialValue - 25569) * 86400 * 1000);
+            } else {
+              rowDate = null;
+            }
+          }
+        }
+
+        if (rowDate) {
+          if (filterStart && rowDate < filterStart) continue;
+          if (filterEnd && rowDate > filterEnd) continue;
+        }
+
+        const dateFormatted = rowDate ? rowDate.toLocaleDateString("en-US", { year: "numeric", month: "2-digit", day: "2-digit" }) : rawDateStr || "N/A";
+
+        // Read Comments / Feedback
+        const feedbackText = feedbackIdx !== -1 && row[feedbackIdx] ? String(row[feedbackIdx]).trim() : "";
+
+        // Extract call recording link from any standard columns or parse from Feedback column 
+        let recordingUrl = recordingIdx !== -1 && row[recordingIdx] ? String(row[recordingIdx]).trim() : "";
+        if (!recordingUrl || !recordingUrl.startsWith("http")) {
+          // Check feedback for voipplus link
+          const urlMatch = feedbackText.match(/(https?:\/\/[^\s]+\.voipplus\.net[^\s]*\.mp3)/i) || 
+                           feedbackText.match(/(https?:\/\/[^\s]+\.(?:mp3|wav|ogg|m4a))/i);
+          if (urlMatch) {
+            recordingUrl = urlMatch[1].replace(/[.,;:!?)\]}"]+$/, "");
+          }
+        }
+
+        if (isCX) {
+          allFeedbacks.push({
+            tabName: tab,
+            date: dateFormatted,
+            reachOutDate: reachOutIdx !== -1 && row[reachOutIdx] ? String(row[reachOutIdx]).trim() : "N/A",
+            nextFollowUpDate: nextFollowUpIdx !== -1 && row[nextFollowUpIdx] ? String(row[nextFollowUpIdx]).trim() : "N/A",
+            phoneNumber: phoneIdx !== -1 && row[phoneIdx] ? String(row[phoneIdx]).trim() : "N/A",
+            customerName: custNameIdx !== -1 && row[custNameIdx] ? String(row[custNameIdx]).trim() : "N/A",
+            leadId: leadIdIdx !== -1 && row[leadIdIdx] ? String(row[leadIdIdx]).trim() : "N/A",
+            orderNumber: orderIdx !== -1 && row[orderIdx] ? String(row[orderIdx]).trim() : "N/A",
+            reason: reasonIdx !== -1 && row[reasonIdx] ? String(row[reasonIdx]).trim() : "N/A",
+            resolution: resolutionIdx !== -1 && row[resolutionIdx] ? String(row[resolutionIdx]).trim() : "N/A",
+            followUpAttempt: attemptIdx !== -1 && row[attemptIdx] ? String(row[attemptIdx]).trim() : "N/A",
+            followUpDate: followUpDateIdx !== -1 && row[followUpDateIdx] ? String(row[followUpDateIdx]).trim() : "N/A",
+            comments: feedbackText,
+            qaFeedback: feedbackText,
+            qaPassed: qaPassedIdx !== -1 && row[qaPassedIdx] ? String(row[qaPassedIdx]).trim() : "N/A",
+            evaluator: evaluatorIdx !== -1 && row[evaluatorIdx] ? String(row[evaluatorIdx]).trim() : "N/A",
+            recording: recordingUrl,
+            sheetName: tab
+          });
+        } else {
+          allFeedbacks.push({
+            tabName: tab,
+            date: dateFormatted,
+            feedbackText: feedbackText,
+            score: scoreIdx !== -1 && row[scoreIdx] ? String(row[scoreIdx]).trim() : "N/A",
+            leadId: leadIdIdx !== -1 && row[leadIdIdx] ? String(row[leadIdIdx]).trim() : "N/A",
+            autofail: autofailIdx !== -1 && row[autofailIdx] ? String(row[autofailIdx]).trim() : "No",
+            aoo: aooIdx !== -1 && row[aooIdx] ? String(row[aooIdx]).trim() : "N/A",
+            phoneNumber: phoneIdx !== -1 && row[phoneIdx] ? String(row[phoneIdx]).trim() : "N/A",
+            orderNumber: orderIdx !== -1 && row[orderIdx] ? String(row[orderIdx]).trim() : "N/A",
+            disposition: dispositionIdx !== -1 && row[dispositionIdx] ? String(row[dispositionIdx]).trim() : "N/A",
+            callType: callTypeIdx !== -1 && row[callTypeIdx] ? String(row[callTypeIdx]).trim() : "N/A",
+            recording: recordingUrl,
+            sheetName: tab,
+            savingsDiscount: savingsDiscountIdx !== -1 && row[savingsDiscountIdx] ? String(row[savingsDiscountIdx]).trim() : "",
+            idTheftProtection: idTheftIdx !== -1 && row[idTheftIdx] ? String(row[idTheftIdx]).trim() : "",
+            teleMedicine: teleMedicineIdx !== -1 && row[teleMedicineIdx] ? String(row[teleMedicineIdx]).trim() : "",
+            magazine: magazineIdx !== -1 && row[magazineIdx] ? String(row[magazineIdx]).trim() : "",
+            trueHome: trueHomeIdx !== -1 && row[trueHomeIdx] ? String(row[trueHomeIdx]).trim() : "",
+            homePro: homeProIdx !== -1 && row[homeProIdx] ? String(row[homeProIdx]).trim() : "",
+            pets: petsIdx !== -1 && row[petsIdx] ? String(row[petsIdx]).trim() : ""
+          });
+        }
+      }
+    }
+
+    return {
+      success: true,
+      feedbacks: allFeedbacks,
+      activeSheetName: sheetName
+    };
+  } catch (err: any) {
+    console.error("Error searching supervisor feedbacks:", err);
+    return { success: false, feedbacks: [], activeSheetName: "Error", error: err.message || String(err) };
+  }
+}
+
+export async function createCoachingReportDoc(
+  repName: string,
+  supervisorName: string,
+  feedbacks: any[],
+  department: string,
+  token: string
+): Promise<string> {
+  // 1. Create document
+  const createRes = await callGoogleAPI(
+    "https://docs.googleapis.com/v1/documents",
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        title: `Coaching Session Report - ${repName} - ${new Date().toLocaleDateString()}`
+      })
+    },
+    token
+  );
+  
+  const docId = createRes.documentId;
+  const docUrl = `https://docs.google.com/document/d/${docId}/edit`;
+
+  // 2. Build beautiful text body
+  let text = `======================================================================\n`;
+  text += `                     COACHING SESSION REPORT\n`;
+  text += `======================================================================\n\n`;
+  text += `Representative: ${repName}\n`;
+  text += `Supervisor:     ${supervisorName}\n`;
+  text += `Department:     ${department}\n`;
+  text += `Date Generated: ${new Date().toLocaleString()}\n`;
+  text += `Total Feedback: ${feedbacks.length} entries\n\n`;
+  text += `----------------------------------------------------------------------\n`;
+  text += `EVALUATIONS DETAILS & COMMENTS\n`;
+  text += `----------------------------------------------------------------------\n\n`;
+
+  feedbacks.forEach((f, idx) => {
+    text += `Entry #${idx + 1}\n`;
+    text += `Date:        ${f.date || "N/A"}\n`;
+    const isCX = ["clientexperience", "dataentry"].includes(department.toLowerCase().replace(/\s+/g, ""));
+    
+    if (!isCX) {
+      text += `Score:       ${f.score || "N/A"}\n`;
+      text += `Lead ID:     ${f.leadId || "N/A"}\n`;
+      text += `Phone:       ${f.phoneNumber || "N/A"}\n`;
+      text += `Call Type:   ${f.callType || "N/A"}\n`;
+      text += `Disposition: ${f.disposition || "N/A"}\n`;
+      text += `Autofail:    ${f.autofail || "No"}\n`;
+      text += `AOO:         ${f.aoo || "N/A"}\n`;
+      if (f.recording) text += `Recording:   ${f.recording}\n`;
+      
+      const programRatings = [
+        ["savingsDiscount", "Savings Discount"],
+        ["idTheftProtection", "ID Theft Protection"],
+        ["teleMedicine", "TeleMedicine"],
+        ["magazine", "Magazine"],
+        ["trueHome", "True Home"],
+        ["homePro", "Home Pro"],
+        ["pets", "Pets"]
+      ].filter(p => f[p[0]] && f[p[0]].trim()).map(p => `  * ${p[1]}: ${f[p[0]]}`).join("\n");
+      
+      if (programRatings) {
+        text += `SAVES Ratings:\n${programRatings}\n`;
+      }
+    } else {
+      text += `Lead ID:           ${f.leadId || "N/A"}\n`;
+      text += `Phone:             ${f.phoneNumber || "N/A"}\n`;
+      text += `Customer Name:     ${f.customerName || "N/A"}\n`;
+      text += `Reason:            ${f.reason || "N/A"}\n`;
+      text += `Resolution:        ${f.resolution || "N/A"}\n`;
+      text += `QA Passed:         ${f.qaPassed || "N/A"}\n`;
+      text += `Evaluator:         ${f.evaluator || "N/A"}\n`;
+    }
+    
+    const feedbackMsg = f.feedbackText || f.qaFeedback || f.comments || "No detailed coaching notes.";
+    text += `\nComments:\n${feedbackMsg}\n`;
+    text += `======================================================================\n\n`;
+  });
+
+  // 3. Append text to Document
+  await callGoogleAPI(
+    `https://docs.googleapis.com/v1/documents/${docId}:batchUpdate`,
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        requests: [
+          {
+            insertText: {
+              text: text,
+              location: { index: 1 }
+            }
+          }
+        ]
+      })
+    },
+    token
+  );
+
+  // 4. Share Document to "anyone with link can view" via Drive API
+  try {
+    await callGoogleAPI(
+      `https://www.googleapis.com/drive/v3/files/${docId}/permissions`,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          role: "reader",
+          type: "anyone"
+        })
+      },
+      token
+    );
+  } catch (err) {
+    console.error("Failed to share report document:", err);
+  }
+
+  return docUrl;
+}
+
 
