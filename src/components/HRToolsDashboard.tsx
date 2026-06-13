@@ -521,135 +521,156 @@ export default function HRToolsDashboard({ token, supervisorName, supervisorEmai
   ) => {
     const isRetention = coachingDepartment === "Customer Retention";
     const isCX = coachingDepartment === "Client Experience";
-    
-    // Styles
-    const headerBg = "#4f46e5"; // Indigo
-    const textDark = "#1e293b";
-    
-    let html = `
-      <div style="font-family: 'Inter', system-ui, -apple-system, sans-serif; max-width: 650px; margin: 0 auto; padding: 25px; border: 1px solid #e2e8f0; border-radius: 16px; color: ${textDark}; line-height: 1.6;">
-        <!-- Header -->
-        <div style="text-align: center; border-bottom: 2px solid ${headerBg}; padding-bottom: 15px; margin-bottom: 20px;">
-          <h2 style="color: ${headerBg}; margin: 0; font-size: 22px; font-weight: 800; text-transform: uppercase; letter-spacing: 0.5px;">AGM 360 Coaching Report</h2>
-          <p style="margin: 5px 0 0; color: #64748b; font-size: 13px;">Official Performance Evaluation & Coaching Sync Note</p>
-        </div>
+    const isReplicate = coachingAction === "Replicate";
 
-        <p style="font-size: 14px;">Hello <b>${repName}</b>,</p>
-        <p style="font-size: 14px;">We recently completed a comprehensive performance coaching session aligning with our recent QA/QC standards reviews. Please find below the summarized insights, rating metrics, and action directives discussed during the feedback session.</p>
+    // 1. Calculate color thresholds and percentage displays for saves, cancel, refund
+    const formatPct = (valStr: string) => {
+      if (!valStr || valStr.trim() === "" || valStr.trim() === "N/A") return "N/A";
+      let clean = valStr.trim().replace(/%/g, "");
+      let num = parseFloat(clean);
+      if (isNaN(num)) return valStr;
+      if (num > 0 && num < 1) num = num * 100;
+      return num.toFixed(2) + "%";
+    };
 
-        <!-- General Info Table -->
-        <table style="width: 100%; border-collapse: collapse; margin-bottom: 20px; font-size: 13px;">
+    const getPtcDetails = (valStr: string, type: "saves" | "cancellation" | "refund") => {
+      const formatted = formatPct(valStr);
+      if (formatted === "N/A") return { formatted, color: "#6b7280" };
+      const num = parseFloat(formatted.replace(/%/g, ""));
+      if (isNaN(num)) return { formatted, color: "#6b7280" };
+      let isHealthy = false;
+      if (type === "saves") isHealthy = num >= 40;
+      else if (type === "cancellation") isHealthy = num < 30;
+      else if (type === "refund") isHealthy = num < 20;
+      return { formatted, color: isHealthy ? "#059669" : "#dc2626" };
+    };
+
+    const savesDetails = getPtcDetails(coachingSaves, "saves");
+    const cancellationDetails = getPtcDetails(coachingCancellations, "cancellation");
+    const refundDetails = getPtcDetails(coachingRefunds, "refund");
+
+    const statusBorderColor = isReplicate ? "#059669" : "#dc2626";
+    const statusActionText = isReplicate ? "replicate" : "improve";
+
+    // Signature display HTML inside email
+    const signatureHtml = signatureBase64
+      ? `<img src="cid:signature" alt="Supervisor Signature" style="max-width:200px; max-height:80px; margin-top:10px; display:block;" />`
+      : "";
+
+    let html = `<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+</head>
+<body style="margin: 0; padding: 0; font-family: Arial, Helvetica, sans-serif; background-color: #f3f4f6;">
+  <table width="100%" cellpadding="0" cellspacing="0" border="0" style="background-color: #f3f4f6; padding: 20px 10px;">
+    <tr>
+      <td align="center">
+        <table width="600" cellpadding="0" cellspacing="0" border="0" style="background-color: #ffffff; border-radius: 12px; box-shadow: 0 4px 6px -1px rgba(0,0,0,0.1); overflow: hidden;">
+          
+          <!-- Elegant Purple Header -->
           <tr>
-            <td style="padding: 6px 10px; font-weight: bold; background: #f8fafc; border: 1px solid #e2e8f0; width: 30%;">Supervisor Name:</td>
-            <td style="padding: 6px 10px; border: 1px solid #e2e8f0;">${supervisorName}</td>
+            <td style="background: linear-gradient(135deg, #667eea 0%, #764ba2 100%); padding: 30px; text-align: center;">
+              <h1 style="color: #ffffff; margin: 0; font-size: 24px; font-weight: 600; font-family: Arial, Helvetica, sans-serif;">Coaching Follow-Up</h1>
+              <p style="color: #e0e7ff; margin: 8px 0 0 0; font-size: 14px; font-family: Arial, Helvetica, sans-serif;">Performance Feedback &amp; Development Plan</p>
+            </td>
           </tr>
+
+          <!-- Main Body -->
           <tr>
-            <td style="padding: 6px 10px; font-weight: bold; background: #f8fafc; border: 1px solid #e2e8f0;">Coaching Date:</td>
-            <td style="padding: 6px 10px; border: 1px solid #e2e8f0;">${new Date().toLocaleDateString("en-US")}</td>
-          </tr>
-          <tr>
-            <td style="padding: 6px 10px; font-weight: bold; background: #f8fafc; border: 1px solid #e2e8f0;">Department:</td>
-            <td style="padding: 6px 10px; border: 1px solid #e2e8f0;">${coachingDepartment}</td>
-          </tr>
-          <tr>
-            <td style="padding: 6px 10px; font-weight: bold; background: #f8fafc; border: 1px solid #e2e8f0;">Action Focus:</td>
-            <td style="padding: 6px 10px; border: 1px solid #e2e8f0; font-weight: bold; color: ${coachingAction === "Improve" ? "#ef4444" : "#10b981"};">${coachingAction === "Improve" ? "Performance Improvement Directed" : "Success & Best Practice Replication"}</td>
-          </tr>
-        </table>
+            <td style="padding: 40px 30px; font-family: Arial, Helvetica, sans-serif;">
+              <p style="font-size: 16px; color: #111827; margin: 0 0 20px 0; font-weight: 600;">${repName},</p>
+              <p style="font-size: 14px; color: #4b5563; margin: 0 0 25px 0; line-height: 1.6;">As we discussed, I've attached the feedback evaluation and the numbers.</p>
     `;
 
     if (isRetention) {
-      const savesVal = parseFloat(coachingSaves) || 0;
-      const cancelVal = parseFloat(coachingCancellations) || 0;
-      const refundVal = parseFloat(coachingRefunds) || 0;
-
-      const savesColor = savesVal >= 40 ? "#10b981" : "#ef4444";
-      const cancelColor = cancelVal < 30 ? "#10b981" : "#ef4444";
-      const refundColor = refundVal < 20 ? "#10b981" : "#ef4444";
-
       html += `
-        <!-- Metrics Section -->
-        <div style="background: #f1f5f9; padding: 15px; border-radius: 12px; border: 1px solid #cbd5e1; margin-bottom: 20px;">
-          <h3 style="color: ${headerBg}; margin: 0 0 10px; font-size: 14px; font-weight: bold; text-transform: uppercase;">Coaching Session Performance Goals:</h3>
-          
-          <div style="display: flex; gap: 10px; justify-content: space-between; font-size: 12px; margin-bottom: 5px;">
-            <div style="flex: 1; padding: 10px; background: white; border-radius: 8px; border: 1px solid #e2e8f0; text-align: center;">
-              <div style="font-weight: bold; color: #64748b; margin-bottom: 3px;">SAVES RATE</div>
-              <div style="font-weight: 900; font-size: 18px; color: ${savesColor};">${coachingSaves ? coachingSaves + "%" : "N/A"}</div>
-              <div style="font-size: 10px; color: #94a3b8; margin-top: 3px;">Goal: >= 40%</div>
-            </div>
-            
-            <div style="flex: 1; padding: 10px; background: white; border-radius: 8px; border: 1px solid #e2e8f0; text-align: center;">
-              <div style="font-weight: bold; color: #64748b; margin-bottom: 3px;">CANCELLATIONS</div>
-              <div style="font-weight: 900; font-size: 18px; color: ${cancelColor};">${coachingCancellations ? coachingCancellations + "%" : "N/A"}</div>
-              <div style="font-size: 10px; color: #94a3b8; margin-top: 3px;">Goal: < 30%</div>
-            </div>
-            
-            <div style="flex: 1; padding: 10px; background: white; border-radius: 8px; border: 1px solid #e2e8f0; text-align: center;">
-              <div style="font-weight: bold; color: #64748b; margin-bottom: 3px;">REFUND RATE</div>
-              <div style="font-weight: 900; font-size: 18px; color: ${refundColor};">${coachingRefunds ? coachingRefunds + "%" : "N/A"}</div>
-              <div style="font-size: 10px; color: #94a3b8; margin-top: 3px;">Goal: < 20%</div>
-            </div>
-          </div>
-        </div>
+              <!-- Dynamic Status Block (Improve / Replicate) -->
+              <table width="100%" cellpadding="0" cellspacing="0" border="0" style="background-color: #f9fafb; border-left: 4px solid ${statusBorderColor}; border-radius: 8px; margin: 20px 0;">
+                <tr>
+                  <td style="padding: 20px; font-family: Arial, Helvetica, sans-serif;">
+                    <p style="font-size: 14px; color: #374151; margin: 0; line-height: 1.7;">
+                      This is a follow-up email to our feedback session. We need to <strong style="color: ${statusBorderColor};">${statusActionText}</strong> last week's performance in terms of <strong style="color: ${savesDetails.color};">saves (${savesDetails.formatted})</strong>, <strong style="color: ${cancellationDetails.color};">cancellations (${cancellationDetails.formatted})</strong> and <strong style="color: ${refundDetails.color};">refund percentage (${refundDetails.formatted})</strong>. Finally, make sure to focus on correcting the discussed behaviors and auto-fails to perform better during these scenarios and capitalize with the CSAT.
+                    </p>
+                  </td>
+                </tr>
+              </table>
+      `;
+    } else {
+      html += `
+              <!-- CX/DE Style Status Block -->
+              <table width="100%" cellpadding="0" cellspacing="0" border="0" style="background-color: #f9fafb; border-left: 4px solid ${statusBorderColor}; border-radius: 8px; margin: 20px 0;">
+                <tr>
+                  <td style="padding: 20px; font-family: Arial, Helvetica, sans-serif;">
+                    <p style="font-size: 14px; color: #374151; margin: 0; line-height: 1.7;">
+                      Thank you for taking the time to attend our coaching session. I appreciate your engagement and willingness to improve. Please actively implement the corrections we discussed and continue to <strong style="color: ${statusBorderColor};">replicate positive behaviors</strong> to enhance your overall performance.
+                    </p>
+                  </td>
+                </tr>
+              </table>
       `;
     }
 
-    if (selectedFeedbacks.length > 0) {
-      html += `
-        <!-- Audited Calls Details -->
-        <h3 style="color: ${headerBg}; font-size: 14px; text-transform: uppercase; margin: 20px 0 10px; border-bottom: 1px solid #cbd5e1; padding-bottom: 5px;">Reviewed Evaluation Logs (${selectedFeedbacks.length} Items):</h3>
-        <div style="space-y: 12px; font-size: 13px;">
-      `;
-
-      selectedFeedbacks.forEach((f, idx) => {
-        const comments = f.feedbackText || f.qaFeedback || f.comments || "No comments captured.";
-        html += `
-          <div style="background: #fafafa; border: 1px solid #e2e8f0; border-radius: 10px; padding: 12px; margin-bottom: 12px; border-left: 4px solid ${headerBg};">
-            <div style="display: flex; justify-content: space-between; font-weight: bold; color: #475569; margin-bottom: 5px; font-size: 12px;">
-              <span>Evaluation Date: ${f.date || "N/A"}</span>
-              ${!isCX ? `<span style="background: ${f.autofail === "Yes" ? "#fecaca" : "#d1fae5"}; color: ${f.autofail === "Yes" ? "#991b1b" : "#065f46"}; padding: 1px 6px; border-radius: 4px;">Score: ${f.score || "N/A"}</span>` : `<span>Evaluator: ${f.evaluator || "N/A"}</span>`}
-            </div>
-            <div style="color: #64748b; font-size: 12px; margin-bottom: 5px;">
-              <b>Lead ID:</b> ${f.leadId || "N/A"} | <b>Phone:</b> ${f.phoneNumber || "N/A"} ${!isCX ? `| <b>Disposition:</b> ${f.disposition || "N/A"}` : ""}
-            </div>
-            <div style="background: white; border: 1px solid #f1f5f9; padding: 8px; border-radius: 6px; font-size: 12px; color: #334155; margin-top: 5px; white-space: pre-line;">
-              <i>"${comments}"</i>
-            </div>
-            ${f.recording ? `<div style="margin-top: 5px; font-size: 11px;"><a href="${f.recording}" target="_blank" style="color: #4f46e5; font-weight: bold; text-decoration: none;">🔗 Listen Call Recording</a></div>` : ""}
-          </div>
-        `;
-      });
-
-      html += `</div>`;
-    }
-
-    if (coachingNotes.trim()) {
-      html += `
-        <!-- Coaching feedback comments -->
-        <h3 style="color: ${headerBg}; font-size: 14px; text-transform: uppercase; margin: 20px 0 10px; border-bottom: 1px solid #cbd5e1; padding-bottom: 5px;">Supervisor Session Commentary & Action Steps:</h3>
-        <div style="background: #f8fafc; padding: 15px; border-radius: 10px; border: 1px solid #e2e8f0; font-size: 13px; font-family: monospace; font-size: 12px; white-space: pre-wrap; color: #1e293b;">${coachingNotes}</div>
-      `;
-    }
-
+    // Google Doc shared report
     if (docUrl) {
       html += `
-        <!-- Document URL -->
-        <div style="background: #e0e7ff; border: 1px solid #c7d2fe; padding: 15px; border-radius: 12px; text-align: center; margin-top: 25px;">
-          <h4 style="margin: 0 font-weight: bold; color: ${headerBg}; font-size: 14px;">Generated Google Doc Report:</h4>
-          <p style="margin: 3px 0 10px; font-size: 11px; color: #4338ca;">A permanent editable report document has been generated in your team drive portal.</p>
-          <a href="${docUrl}" target="_blank" style="display: inline-block; background: ${headerBg}; color: white; padding: 8px 18px; border-radius: 8px; font-weight: bold; font-size: 13px; text-decoration: none; box-shadow: 0 2px 4px rgba(0,0,0,0.1);">📂 Access Shared Google Doc</a>
-        </div>
+              <!-- Google Doc Report Block -->
+              <table width="100%" cellpadding="0" cellspacing="0" border="0" style="background-color: #eff6ff; border: 1px solid #3b82f6; border-radius: 8px; margin: 20px 0;">
+                <tr>
+                  <td style="padding: 15px; font-family: Arial, Helvetica, sans-serif;">
+                    <p style="font-size: 14px; color: #1e40af; margin: 0; font-weight: 600;">Feedback Evaluation Report</p>
+                    <p style="font-size: 13px; color: #3b82f6; margin: 8px 0 0 0;">
+                      <a href="${docUrl}" target="_blank" style="color: #2563eb; text-decoration: underline; font-weight: 500;">Click here to view the full feedback report</a>
+                    </p>
+                  </td>
+                </tr>
+              </table>
+      `;
+    }
+
+    // Additional Notes
+    if (coachingNotes.trim()) {
+      html += `
+              <!-- Additional Notes Block -->
+              <table width="100%" cellpadding="0" cellspacing="0" border="0" style="background-color: #fefce8; border-left: 4px solid #ca8a04; border-radius: 8px; margin: 20px 0;">
+                <tr>
+                  <td style="padding: 20px; font-family: Arial, Helvetica, sans-serif;">
+                    <p style="font-size: 14px; color: #854d0e; margin: 0 0 8px 0; font-weight: 600;">Additional Notes:</p>
+                    <p style="font-size: 14px; color: #374151; margin: 0; line-height: 1.7;">${coachingNotes.trim().replace(/\n/g, "<br>")}</p>
+                  </td>
+                </tr>
+              </table>
       `;
     }
 
     html += `
-        <!-- Footer -->
-        <div style="text-align: center; margin-top: 30px; font-size: 11px; color: #94a3b8; border-top: 1px solid #e2e8f0; padding-top: 15px;">
-          This feedback notification was transmitted from the supervisor portals of ${COMPANY_NAME}. Please do not reply directly to this mail notification.
-        </div>
-      </div>
-    `;
+              <p style="font-size: 14px; color: #4b5563; margin: 25px 0 0 0;">If you have any questions, please let me know.</p>
+            </td>
+          </tr>
+
+          <!-- Regards & Signature Image -->
+          <tr>
+            <td style="background-color: #f9fafb; padding: 30px; border-top: 1px solid #e5e7eb; border-radius: 0 0 12px 12px; font-family: Arial, Helvetica, sans-serif;">
+              <p style="font-size: 14px; color: #6b7280; margin: 0 0 5px 0; font-style: italic;">Regards,</p>
+              <p style="font-size: 16px; color: #111827; margin: 0 0 10px 0; font-weight: 600;">${supervisorName}</p>
+              ${signatureHtml}
+            </td>
+          </tr>
+
+          <!-- Fine-print Footer -->
+          <tr>
+            <td style="background-color: #f3f4f6; padding: 15px; text-align: center; border-top: 1px solid #e5e7eb;">
+              <p style="margin: 0; font-size: 12px; color: #9ca3af; font-family: Arial, Helvetica, sans-serif;">AGM Coaching Tool &bull; Automated Follow-Up System</p>
+            </td>
+          </tr>
+
+        </table>
+      </td>
+    </tr>
+  </table>
+</body>
+</html>`;
 
     return html;
   };
@@ -718,7 +739,9 @@ export default function HRToolsDashboard({ token, supervisorName, supervisorEmai
           replacedSubject,
           emailBodyHTML,
           token,
-          coachingCcEmail
+          coachingCcEmail,
+          undefined,
+          signatureBase64 || undefined
         );
         onAlert("Coaching session email draft constructed inside your Gmail account!", "success");
         setCoachingResults({ status: "Draft Created", docUrl: generatedDocUrl });
@@ -729,7 +752,9 @@ export default function HRToolsDashboard({ token, supervisorName, supervisorEmai
           replacedSubject,
           emailBodyHTML,
           token,
-          coachingCcEmail
+          coachingCcEmail,
+          undefined,
+          signatureBase64 || undefined
         );
 
         // SECURE LOG TO SPREADSHEET 
@@ -2515,7 +2540,26 @@ export default function HRToolsDashboard({ token, supervisorName, supervisorEmai
 
           {/* AUDIO PLAYER BAR */}
           {activeAudioUrl && (
-            <div className="bg-indigo-950 text-white rounded-2xl border border-indigo-800 p-4 shadow-2xl space-y-3 animate-fadeIn">
+            <div className="bg-slate-950 text-white rounded-2xl border border-indigo-500/30 p-5 shadow-2xll space-y-4 animate-fadeIn relative overflow-hidden">
+              <style>{`
+                @keyframes pulseBorder {
+                  0%, 100% { border-color: rgba(99, 102, 241, 0.3); box-shadow: 0 0 10px rgba(99, 102, 241, 0.1); }
+                  50% { border-color: rgba(99, 102, 241, 0.6); box-shadow: 0 0 20px rgba(99, 102, 241, 0.2); }
+                }
+                @keyframes soundWave {
+                  0%, 100% { height: 4px; }
+                  50% { height: 24px; }
+                }
+                .active-player-glow {
+                  animation: pulseBorder 3s infinite;
+                }
+                .sound-bar {
+                  width: 3px;
+                  background-color: #10b981;
+                  border-radius: 9999px;
+                  transition: height 0.1s ease;
+                }
+              `}</style>
               <audio
                 ref={audioRef}
                 src={activeAudioUrl}
@@ -2523,8 +2567,23 @@ export default function HRToolsDashboard({ token, supervisorName, supervisorEmai
                 onLoadedMetadata={handleAudioLoadedMetadata}
                 onEnded={handleAudioEnded}
               />
-              <div className="flex flex-col md:flex-row items-center justify-between gap-4">
+              
+              <div className="flex flex-col md:flex-row items-center justify-between gap-5 relative z-10">
                 <div className="flex items-center gap-3">
+                  {/* Rewind Button */}
+                  <button
+                    onClick={() => {
+                      if (audioRef.current) {
+                        audioRef.current.currentTime = Math.max(0, audioRef.current.currentTime - 10);
+                      }
+                    }}
+                    className="p-2.5 bg-slate-900 hover:bg-slate-800 text-slate-300 hover:text-white rounded-full transition-all flex items-center justify-center border border-slate-800 active:scale-90"
+                    title="Rewind 10 seconds"
+                  >
+                    <i className="fas fa-backward text-xs" />
+                  </button>
+
+                  {/* Play/Pause Button */}
                   <button
                     onClick={() => {
                       if (audioRef.current) {
@@ -2536,7 +2595,11 @@ export default function HRToolsDashboard({ token, supervisorName, supervisorEmai
                         }
                       }
                     }}
-                    className="p-3 bg-indigo-600 hover:bg-indigo-500 text-white rounded-full transition-all flex items-center justify-center shadow-lg active:scale-90"
+                    className={`p-3.5 rounded-full transition-all flex items-center justify-center shadow-lg active:scale-95 ${
+                      audioPlaying 
+                        ? "bg-amber-600 hover:bg-amber-500 text-white" 
+                        : "bg-indigo-600 hover:bg-indigo-500 text-white"
+                    }`}
                     title={audioPlaying ? "Pause Recording" : "Play Recording"}
                   >
                     {audioLoading ? (
@@ -2548,17 +2611,38 @@ export default function HRToolsDashboard({ token, supervisorName, supervisorEmai
                     )}
                   </button>
 
-                  <div>
-                    <h5 className="text-xs font-bold text-white uppercase tracking-wider">Listening to call recording...</h5>
-                    <p className="text-[10px] text-indigo-300 font-mono truncate max-w-[280px]" title={activeAudioUrl}>
-                      Source: {activeAudioUrl}
+                  {/* Fast-Forward Button */}
+                  <button
+                    onClick={() => {
+                      if (audioRef.current) {
+                        audioRef.current.currentTime = Math.min(audioDuration || 9999, audioRef.current.currentTime + 10);
+                      }
+                    }}
+                    className="p-2.5 bg-slate-900 hover:bg-slate-800 text-slate-300 hover:text-white rounded-full transition-all flex items-center justify-center border border-slate-800 active:scale-90"
+                    title="Forward 10 seconds"
+                  >
+                    <i className="fas fa-forward text-xs" />
+                  </button>
+
+                  <div className="ml-2">
+                    <div className="flex items-center gap-2">
+                      <span className="text-xs font-bold text-white uppercase tracking-wider">QC Call Evaluation Recording</span>
+                      {audioPlaying && (
+                        <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[9px] font-black bg-emerald-500/15 text-emerald-400 border border-emerald-500/30 uppercase tracking-widest animate-pulse">
+                          <span className="w-1.5 h-1.5 rounded-full bg-emerald-400" />
+                          Playing
+                        </span>
+                      )}
+                    </div>
+                    <p className="text-[10px] text-slate-400 font-mono truncate max-w-[200px] md:max-w-[300px]" title={activeAudioUrl}>
+                      {activeAudioUrl}
                     </p>
                   </div>
                 </div>
 
                 {/* SEEK SLIDER */}
                 <div className="flex-1 max-w-xl w-full flex items-center gap-2 text-[11px] font-mono">
-                  <span>
+                  <span className="text-slate-400">
                     {audioRef.current
                       ? `${Math.floor(audioRef.current.currentTime / 60)}:${String(Math.floor(audioRef.current.currentTime % 60)).padStart(2, "0")}`
                       : "0:00"}
@@ -2569,19 +2653,20 @@ export default function HRToolsDashboard({ token, supervisorName, supervisorEmai
                     max="100"
                     value={audioProgress || 0}
                     onChange={(e) => handleAudioSeek(parseFloat(e.target.value))}
-                    className="flex-1 accent-indigo-505 h-1.5 cursor-pointer rounded-lg bg-indigo-900 border-none outline-none"
+                    className="flex-1 accent-indigo-500 h-1.5 cursor-pointer rounded-lg bg-slate-800 border-none outline-none"
                   />
-                  <span>
+                  <span className="text-slate-400">
                     {audioDuration
                       ? `${Math.floor(audioDuration / 60)}:${String(Math.floor(audioDuration % 60)).padStart(2, "0")}`
                       : "0:00"}
                   </span>
                 </div>
 
-                {/* CONTROLS (SPEED / VOLUME) */}
-                <div className="flex items-center gap-3.5">
+                {/* CONTROLS (SPEED / VOLUME / DOWNLOAD / CLOSE) */}
+                <div className="flex items-center justify-end gap-3.5 w-full md:w-auto">
+                  {/* Speed Controller */}
                   <div className="flex items-center gap-1.5">
-                    <span className="text-[10px] text-indigo-300 uppercase font-bold">Speed:</span>
+                    <span className="text-[10px] text-slate-400 uppercase font-bold">Speed:</span>
                     <select
                       onChange={(e) => {
                         if (audioRef.current) {
@@ -2589,7 +2674,7 @@ export default function HRToolsDashboard({ token, supervisorName, supervisorEmai
                         }
                       }}
                       defaultValue="1.0"
-                      className="p-1 px-1.5 bg-indigo-900 text-white border border-indigo-700 rounded text-[11px] font-bold outline-none"
+                      className="p-1 px-1.5 bg-slate-900 text-white border border-slate-800 rounded text-[11px] font-bold outline-none"
                     >
                       <option value="0.5">0.5x</option>
                       <option value="0.75">0.75x</option>
@@ -2600,8 +2685,9 @@ export default function HRToolsDashboard({ token, supervisorName, supervisorEmai
                     </select>
                   </div>
 
+                  {/* Volume Slider */}
                   <div className="flex items-center gap-2">
-                    <i className="fas fa-volume-up text-xs text-indigo-300" />
+                    <i className="fas fa-volume-up text-xs text-slate-400" />
                     <input
                       type="range"
                       min="0"
@@ -2609,18 +2695,48 @@ export default function HRToolsDashboard({ token, supervisorName, supervisorEmai
                       step="0.1"
                       value={audioVolume}
                       onChange={(e) => handleAudioVolumeChange(parseFloat(e.target.value))}
-                      className="w-16 accent-indigo-505 h-1 cursor-pointer bg-indigo-900"
+                      className="w-16 accent-indigo-500 h-1 cursor-pointer bg-slate-800"
                     />
                   </div>
 
+                  {/* Animated Waveform Visualization */}
+                  {audioPlaying && (
+                    <div className="flex items-end gap-0.5 h-6 px-1">
+                      <div className="sound-bar" style={{ animation: "soundWave 1.2s ease-in-out infinite" }} />
+                      <div className="sound-bar" style={{ animation: "soundWave 0.8s ease-in-out infinite 0.15s" }} />
+                      <div className="sound-bar" style={{ animation: "soundWave 1.5s ease-in-out infinite 0.3s" }} />
+                      <div className="sound-bar" style={{ animation: "soundWave 1.0s ease-in-out infinite 0.45s" }} />
+                    </div>
+                  )}
+
+                  {/* Download Button */}
+                  <button
+                    onClick={() => {
+                      if (activeAudioUrl) {
+                        const link = document.createElement("a");
+                        link.href = activeAudioUrl;
+                        link.target = "_blank";
+                        link.setAttribute("download", `recording_${Date.now()}.mp3`);
+                        document.body.appendChild(link);
+                        link.click();
+                        document.body.removeChild(link);
+                      }
+                    }}
+                    className="p-2.5 bg-emerald-600/20 hover:bg-emerald-600 text-emerald-400 hover:text-white rounded-full border border-emerald-500/20 transition-all flex items-center justify-center active:scale-90"
+                    title="Download Recording File"
+                  >
+                    <i className="fas fa-download text-xs" />
+                  </button>
+
+                  {/* Dismiss Player */}
                   <button
                     onClick={() => {
                       if (audioRef.current) audioRef.current.pause();
                       setActiveAudioUrl(null);
                       setAudioPlaying(false);
                     }}
-                    className="p-1.5 text-indigo-300 hover:text-white transition-all text-xs"
-                    title="Dismiss Player"
+                    className="p-1.5 text-slate-400 hover:text-white transition-all text-xs border border-slate-800 hover:border-slate-700 bg-slate-900 rounded-lg"
+                    title="Close Player"
                   >
                     <i className="fas fa-times" />
                   </button>

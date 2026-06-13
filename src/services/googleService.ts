@@ -3047,18 +3047,29 @@ export async function getFeedbackDataForRep(
         success: false, 
         feedbacks: [], 
         activeSheetName: "None", 
-        error: `No active QC spreadsheet configured for ${department} in Rule Configssettings tab. Please configure one first.` 
+        error: `No active QC spreadsheet configured for ${department} in Rule Configs settings tab. Please configure one first.` 
       };
     }
 
     const { sheetId, sheetName } = activeConfig;
-    const tabs = await getQCSpreadsheetTabs(sheetId, token);
-    if (!tabs || tabs.length === 0) {
-      return { 
-        success: false, 
-        feedbacks: [], 
-        activeSheetName: sheetName, 
-        error: `Spreadsheet connected successfully but no tabs or sheets found. Please verify permissions.` 
+    
+    // Support parsing multiple sheet IDs separated by commas, semicolons, pipes or spaces
+    const extractSheetId = (input: string) => {
+      const match = input.match(/\/spreadsheets\/d\/([a-zA-Z0-9-_]+)/);
+      return match ? match[1] : input.trim();
+    };
+
+    const sheetIds = sheetId
+      .split(/[,;|]+/)
+      .map(id => extractSheetId(id.trim()))
+      .filter(id => id.length > 10);
+
+    if (sheetIds.length === 0) {
+      return {
+        success: false,
+        feedbacks: [],
+        activeSheetName: sheetName,
+        error: "Invalid spreadsheet mapping configured. Correct the Sheet ID in settings."
       };
     }
 
@@ -3072,164 +3083,173 @@ export async function getFeedbackDataForRep(
 
     const repNameLower = repName.toLowerCase().trim();
 
-    // Search tabs
-    for (const tab of tabs) {
-      const data = await getSheetValues(sheetId, `${tab}!A1:Z1000`, token);
-      if (!data || data.length < 2) continue;
+    // Query across each mapped sheet
+    for (const singleSheetId of sheetIds) {
+      try {
+        const tabs = await getQCSpreadsheetTabs(singleSheetId, token);
+        if (!tabs || tabs.length === 0) continue;
 
-      const headersRaw = data[0].map(h => String(h || "").trim());
-      const headersLower = headersRaw.map(h => h.toLowerCase());
+        for (const tab of tabs) {
+          const data = await getSheetValues(singleSheetId, `${tab}!A1:Z1000`, token);
+          if (!data || data.length < 2) continue;
 
-      const findColIdx = (aliases: string[]) => {
-        for (const alias of aliases) {
-          const idx = headersLower.indexOf(alias.toLowerCase().trim());
-          if (idx !== -1) return idx;
-        }
-        // Fallback fuzzy match
-        for (const alias of aliases) {
-          const cleanAlias = alias.toLowerCase().trim();
-          for (let col = 0; col < headersLower.length; col++) {
-            if (headersLower[col].includes(cleanAlias) || cleanAlias.includes(headersLower[col])) {
-              return col;
+          const headersRaw = data[0].map(h => String(h || "").trim());
+          const headersLower = headersRaw.map(h => h.toLowerCase());
+
+          const findColIdx = (aliases: string[]) => {
+            for (const alias of aliases) {
+              const idx = headersLower.indexOf(alias.toLowerCase().trim());
+              if (idx !== -1) return idx;
             }
-          }
-        }
-        return -1;
-      };
+            // Fallback fuzzy match
+            for (const alias of aliases) {
+              const cleanAlias = alias.toLowerCase().trim();
+              for (let col = 0; col < headersLower.length; col++) {
+                if (headersLower[col].includes(cleanAlias) || cleanAlias.includes(headersLower[col])) {
+                  return col;
+                }
+              }
+            }
+            return -1;
+          };
 
-      const repIdx = findColIdx(["rep", "rep name", "agent", "agent name", "name", "representative"]);
-      if (repIdx === -1) continue;
+          const repIdx = findColIdx(["rep", "rep name", "agent", "agent name", "name", "representative"]);
+          if (repIdx === -1) continue;
 
-      const dateIdx = findColIdx(["date", "evaluation date", "call date", "timestamp", "reach out date", "created"]);
-      const scoreIdx = findColIdx(["score", "grade", "points", "qa score"]);
-      const leadIdIdx = findColIdx(["lead id", "leadid", "call id", "id"]);
-      const autofailIdx = findColIdx(["autofail", "auto fail", "critical error"]);
-      const aooIdx = findColIdx(["aoo", "agent order outcome", "order outcome", "outcome"]);
-      const phoneIdx = findColIdx(["phone", "phone number", "phonenumber"]);
-      const orderIdx = findColIdx(["order", "order number", "ordernumber", "order id"]);
-      const dispositionIdx = findColIdx(["disposition", "call disposition", "result"]);
-      const callTypeIdx = findColIdx(["call type", "calltype", "type"]);
-      const recordingIdx = findColIdx(["recording", "call recording", "mp3", "call link", "link"]);
-      const feedbackIdx = findColIdx(["feedback", "evaluation", "comments", "notes", "qc feedback", "qa feedback", "qa notes", "detailed feedback"]);
+          const dateIdx = findColIdx(["date", "evaluation date", "call date", "timestamp", "reach out date", "created"]);
+          const scoreIdx = findColIdx(["score", "grade", "points", "qa score"]);
+          const leadIdIdx = findColIdx(["lead id", "leadid", "call id", "id"]);
+          const autofailIdx = findColIdx(["autofail", "auto fail", "critical error"]);
+          const aooIdx = findColIdx(["aoo", "agent order outcome", "order outcome", "outcome"]);
+          const phoneIdx = findColIdx(["phone", "phone number", "phonenumber"]);
+          const orderIdx = findColIdx(["order", "order number", "ordernumber", "order id"]);
+          const dispositionIdx = findColIdx(["disposition", "call disposition", "result"]);
+          const callTypeIdx = findColIdx(["call type", "calltype", "type"]);
+          const recordingIdx = findColIdx(["recording", "call recording", "mp3", "call link", "link"]);
+          const feedbackIdx = findColIdx(["feedback", "evaluation", "comments", "notes", "qc feedback", "qa feedback", "qa notes", "detailed feedback"]);
 
-      // SAVES Column Indices
-      const savingsDiscountIdx = findColIdx(["savings discount", "savings", "discount"]);
-      const idTheftIdx = findColIdx(["id theft", "identity theft", "id theft protection"]);
-      const teleMedicineIdx = findColIdx(["telemedicine", "tele medicine"]);
-      const magazineIdx = findColIdx(["magazine", "magazines"]);
-      const trueHomeIdx = findColIdx(["true home", "truehome"]);
-      const homeProIdx = findColIdx(["home pro", "homepro"]);
-      const petsIdx = findColIdx(["pets", "pet"]);
+          // SAVES Column Indices
+          const savingsDiscountIdx = findColIdx(["savings discount", "savings", "discount"]);
+          const idTheftIdx = findColIdx(["id theft", "identity theft", "id theft protection"]);
+          const teleMedicineIdx = findColIdx(["telemedicine", "tele medicine"]);
+          const magazineIdx = findColIdx(["magazine", "magazines"]);
+          const trueHomeIdx = findColIdx(["true home", "truehome"]);
+          const homeProIdx = findColIdx(["home pro", "homepro"]);
+          const petsIdx = findColIdx(["pets", "pet"]);
 
-      // CX/DE Specific Columns
-      const reachOutIdx = findColIdx(["reach out date", "reachout date"]);
-      const nextFollowUpIdx = findColIdx(["next follow up date", "next followup date", "next follow up"]);
-      const custNameIdx = findColIdx(["customer name", "customername", "customer", "client name"]);
-      const reasonIdx = findColIdx(["reason", "call reason", "contact reason"]);
-      const resolutionIdx = findColIdx(["resolution", "resolved"]);
-      const attemptIdx = findColIdx(["follow up attempt", "followup attempt", "attempts"]);
-      const followUpDateIdx = findColIdx(["follow up date", "followup date"]);
-      const qaPassedIdx = findColIdx(["qa passed", "qapassed", "passed", "qa status", "qa result"]);
-      const evaluatorIdx = findColIdx(["evaluator", "evaluated by", "qa evaluator"]);
+          // CX/DE Specific Columns
+          const reachOutIdx = findColIdx(["reach out date", "reachout date"]);
+          const nextFollowUpIdx = findColIdx(["next follow up date", "next followup date", "next follow up"]);
+          const custNameIdx = findColIdx(["customer name", "customername", "customer", "client name"]);
+          const reasonIdx = findColIdx(["reason", "call reason", "contact reason"]);
+          const resolutionIdx = findColIdx(["resolution", "resolved"]);
+          const attemptIdx = findColIdx(["follow up attempt", "followup attempt", "attempts"]);
+          const followUpDateIdx = findColIdx(["follow up date", "followup date"]);
+          const qaPassedIdx = findColIdx(["qa passed", "qapassed", "passed", "qa status", "qa result"]);
+          const evaluatorIdx = findColIdx(["evaluator", "evaluated by", "qa evaluator"]);
 
-      for (let r = 1; r < data.length; r++) {
-        const row = data[r];
-        if (!row || row.length === 0 || !row[repIdx]) continue;
+          for (let r = 1; r < data.length; r++) {
+            const row = data[r];
+            if (!row || row.length === 0 || !row[repIdx]) continue;
 
-        const rowRep = String(row[repIdx]).toLowerCase().trim();
-        if (rowRep !== repNameLower && !rowRep.includes(repNameLower) && !repNameLower.includes(rowRep)) {
-          continue;
-        }
+            const rowRep = String(row[repIdx]).toLowerCase().trim();
+            if (rowRep !== repNameLower && !rowRep.includes(repNameLower) && !repNameLower.includes(rowRep)) {
+              continue;
+            }
 
-        // Parse Date & validate filters
-        let rawDateStr = dateIdx !== -1 && row[dateIdx] ? String(row[dateIdx]).trim() : "";
-        let rowDate: Date | null = null;
-        if (rawDateStr) {
-          rowDate = new Date(rawDateStr);
-          if (isNaN(rowDate.getTime())) {
-            // Excel Serial Date fallback
-            const serialValue = parseFloat(rawDateStr);
-            if (!isNaN(serialValue) && serialValue > 30000) {
-              rowDate = new Date((serialValue - 25569) * 86400 * 1000);
+            // Parse Date & validate filters
+            let rawDateStr = dateIdx !== -1 && row[dateIdx] ? String(row[dateIdx]).trim() : "";
+            let rowDate: Date | null = null;
+            if (rawDateStr) {
+              rowDate = new Date(rawDateStr);
+              if (isNaN(rowDate.getTime())) {
+                // Excel Serial Date fallback
+                const serialValue = parseFloat(rawDateStr);
+                if (!isNaN(serialValue) && serialValue > 30000) {
+                  rowDate = new Date((serialValue - 25569) * 86400 * 1000);
+                } else {
+                  rowDate = null;
+                }
+              }
+            }
+
+            if (rowDate) {
+              if (filterStart && rowDate < filterStart) continue;
+              if (filterEnd && rowDate > filterEnd) continue;
+            }
+
+            const dateFormatted = rowDate ? rowDate.toLocaleDateString("en-US", { year: "numeric", month: "2-digit", day: "2-digit" }) : rawDateStr || "N/A";
+
+            // Read Comments / Feedback
+            const feedbackText = feedbackIdx !== -1 && row[feedbackIdx] ? String(row[feedbackIdx]).trim() : "";
+
+            // Extract call recording link from any standard columns or parse from Feedback column 
+            let recordingUrl = recordingIdx !== -1 && row[recordingIdx] ? String(row[recordingIdx]).trim() : "";
+            if (!recordingUrl || !recordingUrl.startsWith("http")) {
+              // Check feedback for voipplus link
+              const urlMatch = feedbackText.match(/(https?:\/\/[^\s]+\.voipplus\.net[^\s]*\.mp3)/i) || 
+                               feedbackText.match(/(https?:\/\/[^\s]+\.(?:mp3|wav|ogg|m4a))/i);
+              if (urlMatch) {
+                recordingUrl = urlMatch[1].replace(/[.,;:!?)\]}"]+$/, "");
+              }
+            }
+
+            if (isCX) {
+              allFeedbacks.push({
+                tabName: tab,
+                date: dateFormatted,
+                reachOutDate: reachOutIdx !== -1 && row[reachOutIdx] ? String(row[reachOutIdx]).trim() : "N/A",
+                nextFollowUpDate: nextFollowUpIdx !== -1 && row[nextFollowUpIdx] ? String(row[nextFollowUpIdx]).trim() : "N/A",
+                phoneNumber: phoneIdx !== -1 && row[phoneIdx] ? String(row[phoneIdx]).trim() : "N/A",
+                customerName: custNameIdx !== -1 && row[custNameIdx] ? String(row[custNameIdx]).trim() : "N/A",
+                leadId: leadIdIdx !== -1 && row[leadIdIdx] ? String(row[leadIdIdx]).trim() : "N/A",
+                orderNumber: orderIdx !== -1 && row[orderIdx] ? String(row[orderIdx]).trim() : "N/A",
+                reason: reasonIdx !== -1 && row[reasonIdx] ? String(row[reasonIdx]).trim() : "N/A",
+                resolution: resolutionIdx !== -1 && row[resolutionIdx] ? String(row[resolutionIdx]).trim() : "N/A",
+                followUpAttempt: attemptIdx !== -1 && row[attemptIdx] ? String(row[attemptIdx]).trim() : "N/A",
+                followUpDate: followUpDateIdx !== -1 && row[followUpDateIdx] ? String(row[followUpDateIdx]).trim() : "N/A",
+                comments: feedbackText,
+                qaFeedback: feedbackText,
+                qaPassed: qaPassedIdx !== -1 && row[qaPassedIdx] ? String(row[qaPassedIdx]).trim() : "N/A",
+                evaluator: evaluatorIdx !== -1 && row[evaluatorIdx] ? String(row[evaluatorIdx]).trim() : "N/A",
+                recording: recordingUrl,
+                sheetName: tab
+              });
             } else {
-              rowDate = null;
+              allFeedbacks.push({
+                tabName: tab,
+                date: dateFormatted,
+                feedbackText: feedbackText,
+                score: scoreIdx !== -1 && row[scoreIdx] ? String(row[scoreIdx]).trim() : "N/A",
+                leadId: leadIdIdx !== -1 && row[leadIdIdx] ? String(row[leadIdIdx]).trim() : "N/A",
+                autofail: autofailIdx !== -1 && row[autofailIdx] ? String(row[autofailIdx]).trim() : "No",
+                aoo: aooIdx !== -1 && row[aooIdx] ? String(row[aooIdx]).trim() : "N/A",
+                phoneNumber: phoneIdx !== -1 && row[phoneIdx] ? String(row[phoneIdx]).trim() : "N/A",
+                orderNumber: orderIdx !== -1 && row[orderIdx] ? String(row[orderIdx]).trim() : "N/A",
+                disposition: dispositionIdx !== -1 && row[dispositionIdx] ? String(row[dispositionIdx]).trim() : "N/A",
+                callType: callTypeIdx !== -1 && row[callTypeIdx] ? String(row[callTypeIdx]).trim() : "N/A",
+                recording: recordingUrl,
+                sheetName: tab,
+                savingsDiscount: savingsDiscountIdx !== -1 && row[savingsDiscountIdx] ? String(row[savingsDiscountIdx]).trim() : "",
+                idTheftProtection: idTheftIdx !== -1 && row[idTheftIdx] ? String(row[idTheftIdx]).trim() : "",
+                teleMedicine: teleMedicineIdx !== -1 && row[teleMedicineIdx] ? String(row[teleMedicineIdx]).trim() : "",
+                magazine: magazineIdx !== -1 && row[magazineIdx] ? String(row[magazineIdx]).trim() : "",
+                trueHome: trueHomeIdx !== -1 && row[trueHomeIdx] ? String(row[trueHomeIdx]).trim() : "",
+                homePro: homeProIdx !== -1 && row[homeProIdx] ? String(row[homeProIdx]).trim() : "",
+                pets: petsIdx !== -1 && row[petsIdx] ? String(row[petsIdx]).trim() : ""
+              });
             }
           }
         }
-
-        if (rowDate) {
-          if (filterStart && rowDate < filterStart) continue;
-          if (filterEnd && rowDate > filterEnd) continue;
-        }
-
-        const dateFormatted = rowDate ? rowDate.toLocaleDateString("en-US", { year: "numeric", month: "2-digit", day: "2-digit" }) : rawDateStr || "N/A";
-
-        // Read Comments / Feedback
-        const feedbackText = feedbackIdx !== -1 && row[feedbackIdx] ? String(row[feedbackIdx]).trim() : "";
-
-        // Extract call recording link from any standard columns or parse from Feedback column 
-        let recordingUrl = recordingIdx !== -1 && row[recordingIdx] ? String(row[recordingIdx]).trim() : "";
-        if (!recordingUrl || !recordingUrl.startsWith("http")) {
-          // Check feedback for voipplus link
-          const urlMatch = feedbackText.match(/(https?:\/\/[^\s]+\.voipplus\.net[^\s]*\.mp3)/i) || 
-                           feedbackText.match(/(https?:\/\/[^\s]+\.(?:mp3|wav|ogg|m4a))/i);
-          if (urlMatch) {
-            recordingUrl = urlMatch[1].replace(/[.,;:!?)\]}"]+$/, "");
-          }
-        }
-
-        if (isCX) {
-          allFeedbacks.push({
-            tabName: tab,
-            date: dateFormatted,
-            reachOutDate: reachOutIdx !== -1 && row[reachOutIdx] ? String(row[reachOutIdx]).trim() : "N/A",
-            nextFollowUpDate: nextFollowUpIdx !== -1 && row[nextFollowUpIdx] ? String(row[nextFollowUpIdx]).trim() : "N/A",
-            phoneNumber: phoneIdx !== -1 && row[phoneIdx] ? String(row[phoneIdx]).trim() : "N/A",
-            customerName: custNameIdx !== -1 && row[custNameIdx] ? String(row[custNameIdx]).trim() : "N/A",
-            leadId: leadIdIdx !== -1 && row[leadIdIdx] ? String(row[leadIdIdx]).trim() : "N/A",
-            orderNumber: orderIdx !== -1 && row[orderIdx] ? String(row[orderIdx]).trim() : "N/A",
-            reason: reasonIdx !== -1 && row[reasonIdx] ? String(row[reasonIdx]).trim() : "N/A",
-            resolution: resolutionIdx !== -1 && row[resolutionIdx] ? String(row[resolutionIdx]).trim() : "N/A",
-            followUpAttempt: attemptIdx !== -1 && row[attemptIdx] ? String(row[attemptIdx]).trim() : "N/A",
-            followUpDate: followUpDateIdx !== -1 && row[followUpDateIdx] ? String(row[followUpDateIdx]).trim() : "N/A",
-            comments: feedbackText,
-            qaFeedback: feedbackText,
-            qaPassed: qaPassedIdx !== -1 && row[qaPassedIdx] ? String(row[qaPassedIdx]).trim() : "N/A",
-            evaluator: evaluatorIdx !== -1 && row[evaluatorIdx] ? String(row[evaluatorIdx]).trim() : "N/A",
-            recording: recordingUrl,
-            sheetName: tab
-          });
-        } else {
-          allFeedbacks.push({
-            tabName: tab,
-            date: dateFormatted,
-            feedbackText: feedbackText,
-            score: scoreIdx !== -1 && row[scoreIdx] ? String(row[scoreIdx]).trim() : "N/A",
-            leadId: leadIdIdx !== -1 && row[leadIdIdx] ? String(row[leadIdIdx]).trim() : "N/A",
-            autofail: autofailIdx !== -1 && row[autofailIdx] ? String(row[autofailIdx]).trim() : "No",
-            aoo: aooIdx !== -1 && row[aooIdx] ? String(row[aooIdx]).trim() : "N/A",
-            phoneNumber: phoneIdx !== -1 && row[phoneIdx] ? String(row[phoneIdx]).trim() : "N/A",
-            orderNumber: orderIdx !== -1 && row[orderIdx] ? String(row[orderIdx]).trim() : "N/A",
-            disposition: dispositionIdx !== -1 && row[dispositionIdx] ? String(row[dispositionIdx]).trim() : "N/A",
-            callType: callTypeIdx !== -1 && row[callTypeIdx] ? String(row[callTypeIdx]).trim() : "N/A",
-            recording: recordingUrl,
-            sheetName: tab,
-            savingsDiscount: savingsDiscountIdx !== -1 && row[savingsDiscountIdx] ? String(row[savingsDiscountIdx]).trim() : "",
-            idTheftProtection: idTheftIdx !== -1 && row[idTheftIdx] ? String(row[idTheftIdx]).trim() : "",
-            teleMedicine: teleMedicineIdx !== -1 && row[teleMedicineIdx] ? String(row[teleMedicineIdx]).trim() : "",
-            magazine: magazineIdx !== -1 && row[magazineIdx] ? String(row[magazineIdx]).trim() : "",
-            trueHome: trueHomeIdx !== -1 && row[trueHomeIdx] ? String(row[trueHomeIdx]).trim() : "",
-            homePro: homeProIdx !== -1 && row[homeProIdx] ? String(row[homeProIdx]).trim() : "",
-            pets: petsIdx !== -1 && row[petsIdx] ? String(row[petsIdx]).trim() : ""
-          });
-        }
+      } catch (sheetErr: any) {
+        console.error(`Error querying a single sheetId (${singleSheetId}):`, sheetErr);
       }
     }
 
     return {
       success: true,
       feedbacks: allFeedbacks,
-      activeSheetName: sheetName
+      activeSheetName: sheetIds.length > 1 ? `${sheetIds.length} Linked Sheets` : sheetName
     };
   } catch (err: any) {
     console.error("Error searching supervisor feedbacks:", err);
