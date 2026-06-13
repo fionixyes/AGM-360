@@ -79,6 +79,70 @@ export default function HRToolsDashboard({ token, supervisorName, supervisorEmai
   const [discConsequences, setDiscConsequences] = useState("");
   const [discAttachment, setDiscAttachment] = useState<{ name: string; type: string; data: string } | null>(null);
 
+  // OFFENSES CATALOG ADMIN STATE
+  const [availableOffenses, setAvailableOffenses] = useState<string[]>(() => {
+    const saved = localStorage.getItem("agm_available_offenses");
+    if (saved) {
+      try {
+        return JSON.parse(saved);
+      } catch (e) {
+        // ignore
+      }
+    }
+    return ["Attendance", "Tardiness", "Unauthorized Absence", "Work Quality (QA)", "Customer Neglect", "Failure to Follow Instructions", "Insubordination", "Performance"];
+  });
+  const [newOffenseInput, setNewOffenseInput] = useState("");
+  const [editingOffenseIdx, setEditingOffenseIdx] = useState<number | null>(null);
+  const [editingOffenseText, setEditingOffenseText] = useState("");
+
+  const saveOffenses = (newList: string[]) => {
+    setAvailableOffenses(newList);
+    localStorage.setItem("agm_available_offenses", JSON.stringify(newList));
+  };
+
+  const handleAddOffense = () => {
+    const trimmed = newOffenseInput.trim();
+    if (!trimmed) return;
+    if (availableOffenses.includes(trimmed)) {
+      onAlert("Offense category already exists.", "info");
+      return;
+    }
+    const updated = [...availableOffenses, trimmed];
+    saveOffenses(updated);
+    setNewOffenseInput("");
+    onAlert(`Added "${trimmed}" successfully!`, "success");
+  };
+
+  const handleSaveOffenseEdit = (index: number) => {
+    const trimmed = editingOffenseText.trim();
+    if (!trimmed) return;
+    const oldVal = availableOffenses[index];
+    if (availableOffenses.includes(trimmed) && trimmed !== oldVal) {
+      onAlert("Another offense already has this name.", "info");
+      return;
+    }
+    const updated = [...availableOffenses];
+    updated[index] = trimmed;
+    saveOffenses(updated);
+    setEditingOffenseIdx(null);
+    setEditingOffenseText("");
+    
+    // Also update current selections if it included the old one
+    if (discOffenses.includes(oldVal)) {
+      setDiscOffenses(discOffenses.map(o => o === oldVal ? trimmed : o));
+    }
+    
+    onAlert("Offense updated successfully!", "success");
+  };
+
+  const handleDeleteOffense = (value: string) => {
+    if (!confirm(`Are you sure you want to delete "${value}" from the catalog?`)) return;
+    const updated = availableOffenses.filter(o => o !== value);
+    saveOffenses(updated);
+    setDiscOffenses(discOffenses.filter(o => o !== value));
+    onAlert(`Deleted "${value}" from offenses catalog.`, "success");
+  };
+
   // TERMINATION STATE
   const [termRepIdx, setTermRepIdx] = useState<number | "">("");
   const [termEmployeeName, setTermEmployeeName] = useState("");
@@ -863,6 +927,22 @@ export default function HRToolsDashboard({ token, supervisorName, supervisorEmai
         coachingCcEmail
       );
 
+      // Log pre-coaching notice email to master sheet
+      await logEmailHistory(
+        {
+          timestamp: new Date().toISOString(),
+          supervisor: supervisorName,
+          repName: rep.name,
+          emailType: "Pre-Coaching Notice",
+          warningType: "QC Pre-Coaching Notice",
+          details: `Pre-Coaching feedback huddle announcement set for representative.`,
+          sentTo: coachingToEmail,
+          cc: coachingCcEmail,
+          hasAttachment: "No"
+        },
+        token
+      );
+
       onAlert("Pre-coaching session notification sent successfully to the representative!", "success");
     } catch (err: any) {
       onAlert(`Failed to send pre-coaching notice: ${err.message || String(err)}`, "error");
@@ -894,6 +974,11 @@ export default function HRToolsDashboard({ token, supervisorName, supervisorEmai
       const replacedSubject = coachingSubject.replace(/\{\{RepName\}\}/gi, rep.name);
       const emailBodyHTML = generateCoachingHTMLBody(rep.name, selectedFeedbacks, generatedDocUrl);
 
+      // Autosave signature to supervisor profile
+      if (saveSignatureCheck && signatureBase64) {
+        await saveSupervisorSignature(supervisorName, signatureBase64, token);
+      }
+
       if (createDraft) {
         await createGmailDraft(
           supervisorName,
@@ -905,6 +990,23 @@ export default function HRToolsDashboard({ token, supervisorName, supervisorEmai
           undefined,
           signatureBase64 || undefined
         );
+
+        // SECURE LOG DRAFT TO SPREADSHEET 
+        await logEmailHistory(
+          {
+            timestamp: new Date().toISOString(),
+            supervisor: supervisorName,
+            repName: rep.name,
+            emailType: "Coaching Draft",
+            warningType: coachingAction === "Improve" ? "Performance Improvement Plan (Draft)" : "Success Replication Plan (Draft)", 
+            details: coachingNotes || `QC Review Draft from ${coachingStartDate} to ${coachingEndDate}`,
+            sentTo: coachingToEmail,
+            cc: coachingCcEmail,
+            hasAttachment: generatedDocUrl ? "Yes" : "No"
+          },
+          token
+        );
+
         onAlert("Coaching session email draft constructed inside your Gmail account!", "success");
         setCoachingResults({ status: "Draft Created", docUrl: generatedDocUrl });
       } else {
@@ -1915,7 +2017,7 @@ export default function HRToolsDashboard({ token, supervisorName, supervisorEmai
                 <i className="fas fa-list text-red-500" /> Offenses & Description Code
               </h4>
               <div className="grid grid-cols-2 md:grid-cols-4 gap-3 bg-slate-50 dark:bg-slate-950 p-3 rounded-xl border border-dashed">
-                {["Attendance", "Tardiness", "Unauthorized Absence", "Work Quality (QA)", "Customer Neglect", "Failure to Follow Instructions", "Insubordination", "Performance"].map(val => (
+                {availableOffenses.map(val => (
                   <label key={val} className="flex items-center gap-1.5 cursor-pointer text-xs font-semibold p-1 hover:bg-slate-100 dark:hover:bg-slate-900 rounded">
                     <input
                       type="checkbox"
@@ -1929,6 +2031,97 @@ export default function HRToolsDashboard({ token, supervisorName, supervisorEmai
                     <span>{val}</span>
                   </label>
                 ))}
+              </div>
+
+              {/* Offences Catalog inline editor */}
+              <div className="bg-slate-50/40 dark:bg-slate-950/40 p-4 rounded-xl border border-dashed border-slate-205 space-y-3 mt-3">
+                <div className="flex items-center justify-between">
+                  <h5 className="text-[11px] font-bold text-slate-500 uppercase tracking-wider flex items-center gap-1">
+                    <i className="fas fa-edit text-indigo-500" /> Manage Offences Catalog
+                  </h5>
+                  <span className="text-[9px] uppercase font-bold text-emerald-600 bg-emerald-50 dark:bg-emerald-950/50 p-0.5 px-1.5 rounded">
+                    Supervisor Console
+                  </span>
+                </div>
+
+                <div className="flex flex-wrap gap-2">
+                  {availableOffenses.map((val, idx) => (
+                    <div key={idx} className="flex items-center gap-1.5 bg-white dark:bg-slate-900 p-1 px-2 rounded-lg border text-[11px] font-bold shadow-xs">
+                      {editingOffenseIdx === idx ? (
+                        <div className="flex items-center gap-1">
+                          <input
+                            type="text"
+                            value={editingOffenseText}
+                            onChange={e => setEditingOffenseText(e.target.value)}
+                            onKeyDown={e => {
+                              if (e.key === "Enter") handleSaveOffenseEdit(idx);
+                              if (e.key === "Escape") setEditingOffenseIdx(null);
+                            }}
+                            className="p-1 border rounded text-[11px] font-bold dark:bg-slate-950 w-24"
+                            autoFocus
+                          />
+                          <button
+                            type="button"
+                            onClick={() => handleSaveOffenseEdit(idx)}
+                            className="text-emerald-650 hover:text-emerald-800 p-0.5"
+                          >
+                            <i className="fas fa-check" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setEditingOffenseIdx(null)}
+                            className="text-slate-400 hover:text-slate-600 p-0.5"
+                          >
+                            <i className="fas fa-times" />
+                          </button>
+                        </div>
+                      ) : (
+                        <>
+                          <span className="text-slate-700 dark:text-slate-300">{val}</span>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setEditingOffenseIdx(idx);
+                              setEditingOffenseText(val);
+                            }}
+                            className="text-indigo-500 hover:text-indigo-700 p-0.5"
+                            title="Rename Offense"
+                          >
+                            <i className="fas fa-pencil-alt text-[9px]" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleDeleteOffense(val)}
+                            className="text-red-500 hover:text-red-700 p-0.5"
+                            title="Delete"
+                          >
+                            <i className="fas fa-trash-alt text-[9px]" />
+                          </button>
+                        </>
+                      )}
+                    </div>
+                  ))}
+                </div>
+
+                <div className="flex gap-2 pt-1">
+                  <input
+                    type="text"
+                    value={newOffenseInput}
+                    onChange={e => setNewOffenseInput(e.target.value)}
+                    onKeyDown={e => {
+                      if (e.key === "Enter") handleAddOffense();
+                    }}
+                    placeholder="Type new offense category (e.g. Call Avoidance)"
+                    className="p-2 border rounded-xl text-xs dark:bg-slate-950 flex-1 font-semibold shadow-inner"
+                  />
+                  <button
+                    type="button"
+                    onClick={handleAddOffense}
+                    className="p-2 px-3.5 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl text-xs font-black uppercase tracking-wider transition-all shadow-sm"
+                  >
+                    + Add
+                  </button>
+                </div>
               </div>
 
               <div className="space-y-3">
@@ -3484,6 +3677,45 @@ export default function HRToolsDashboard({ token, supervisorName, supervisorEmai
                       <span className="text-[10px] text-indigo-600/80 block mt-0.5">
                         Creates an editable meeting report document in your Team Drive and appends access links to this follow-up notice automatically.
                       </span>
+                    </label>
+                  </div>
+
+                  {/* Digital Signature Panel for Coaching */}
+                  <div className="flex flex-col gap-2 border border-dashed border-slate-300 dark:border-slate-800 p-4 rounded-xl bg-slate-50 dark:bg-slate-950/40">
+                    <label className="text-[10px] font-bold text-slate-450 uppercase flex items-center gap-1.5">
+                      <i className="fas fa-file-signature text-indigo-500" /> Embedded Image Signature (Appends below your supervisor name):
+                    </label>
+                    <input
+                      type="file"
+                      accept="image/*"
+                      onChange={async e => {
+                        if (e.target.files && e.target.files.length > 0) {
+                          const file = e.target.files[0];
+                          const reader = new FileReader();
+                          reader.onloadend = () => {
+                            setSignatureBase64(reader.result as string);
+                          };
+                          reader.readAsDataURL(file);
+                        }
+                      }}
+                      className="w-full text-[10px] block font-bold file:mr-2 file:py-1 file:px-2 file:rounded file:border file:text-[9px] file:font-semibold"
+                    />
+                    {signatureBase64 ? (
+                      <div className="mt-1 text-center p-2 bg-white dark:bg-slate-900 rounded border flex flex-col items-center gap-1.5 shadow-inner">
+                        <img src={signatureBase64} className="h-10 object-contain" alt="Current Signature" />
+                        <button type="button" onClick={() => setSignatureBase64(null)} className="text-[9px] font-extrabold text-red-650 hover:underline">Clear Signature Image</button>
+                      </div>
+                    ) : (
+                      <span className="text-[9px] text-slate-400 italic">No image signature loaded. Upload to display below name.</span>
+                    )}
+                    <label className="flex items-center gap-1.5 cursor-pointer text-[10px] font-bold select-none text-slate-500 mt-1">
+                      <input
+                        type="checkbox"
+                        checked={saveSignatureCheck}
+                        onChange={e => setSaveSignatureCheck(e.target.checked)}
+                        className="rounded"
+                      />
+                      <span>Autosave signature to Whitelist profile block</span>
                     </label>
                   </div>
                 </div>

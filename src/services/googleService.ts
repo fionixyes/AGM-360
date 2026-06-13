@@ -2451,7 +2451,7 @@ export async function logEmailHistory(data: Partial<HistoryRecord>, token: strin
       sheetName = "Termination Log";
     } else if (data.emailType === "Payslip") {
       sheetName = "Payslip Log";
-    } else if (data.emailType === "Coaching") {
+    } else if (data.emailType === "Coaching" || data.emailType === "Coaching Draft" || data.emailType === "Pre-Coaching Notice") {
       sheetName = "Coaching Log";
     } else if (
       data.emailType &&
