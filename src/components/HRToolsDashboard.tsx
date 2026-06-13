@@ -815,7 +815,7 @@ export default function HRToolsDashboard({ token, supervisorName, supervisorEmai
     const coachingCcs = ccLists.disciplinary.map(c => c.email).join(", ");
     setCoachingCcEmail(coachingCcs ? `${supervisorEmail}, ${coachingCcs}` : supervisorEmail);
     
-    let defaultSubject = `QC evaluations Coaching Follow-Up - ${rep.name}`;
+    let defaultSubject = `QC Evaluations Coaching Follow-Up - ${rep.name}`;
     setCoachingSubject(defaultSubject);
     
     // Clear rated forms
