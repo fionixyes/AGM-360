@@ -397,7 +397,7 @@ export default function AdminDashboard({ token, supervisorName, supervisorEmail,
                   <i className="fas fa-tachometer-alt text-amber-500 animate-pulse" /> Global Scrolling Speed Governor
                 </h4>
                 <p className="text-[11px] text-slate-450 leading-relaxed max-w-xl">
-                  Adjust the speed rate of the running banner at the top of the application for everyone. Level 1 is the slowest and Level 5 is the fastest.
+                  Adjust the speed rate of the running banner at the top of the application for everyone. Level 1 is the slowest and Level 6 is the fastest.
                 </p>
               </div>
               
@@ -406,7 +406,7 @@ export default function AdminDashboard({ token, supervisorName, supervisorEmail,
                   Speed Gauge:
                 </span>
                 <div className="flex gap-1.5 items-end h-5 select-none" title="Configure global announcements scrolling speed">
-                  {[1, 2, 3, 4, 5].map((lvl) => (
+                  {[1, 2, 3, 4, 5, 6].map((lvl) => (
                     <button
                       key={lvl}
                       type="button"
@@ -416,8 +416,8 @@ export default function AdminDashboard({ token, supervisorName, supervisorEmail,
                           ? "bg-amber-400 hover:bg-amber-300 shadow-xs"
                           : "bg-slate-250 dark:bg-slate-800 hover:bg-slate-350"
                       }`}
-                      style={{ height: `${lvl * 20}%` }}
-                      title={`Set global speed level ${lvl} of 5`}
+                      style={{ height: `${(lvl * 100) / 6}%` }}
+                      title={`Set global speed level ${lvl} of 6`}
                     />
                   ))}
                 </div>

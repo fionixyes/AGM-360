@@ -46,11 +46,12 @@ export default function ScrollingAnnouncements() {
   const [speedLevel, setSpeedLevel] = useState<number>(getGloballyControlledSpeed);
 
   const SPEED_DURATIONS: Record<number, number> = {
-    1: 100, // Very slow
-    2: 60,  // Slow
-    3: 35,  // Normal
-    4: 20,  // Fast
-    5: 10   // Fastest
+    1: 150, // Ultra slow (even slower option!)
+    2: 100, // Very slow
+    3: 60,  // Slow
+    4: 35,  // Normal
+    5: 20,  // Fast
+    6: 10   // Fastest
   };
 
   const duration = SPEED_DURATIONS[speedLevel] || 35;

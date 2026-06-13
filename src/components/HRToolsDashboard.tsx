@@ -351,36 +351,122 @@ export default function HRToolsDashboard({ token, supervisorName, supervisorEmai
     return reps[coachingRepIdx];
   };
 
-  const handleRunAooAnalysis = async (currList: any[], prevList: any[]) => {
+  const handleRunAooAnalysis = (currList: any[], prevList: any[]) => {
     setAiAooLoading(true);
     setAiAooError(null);
     setAiAooAnalysis(null);
-    try {
-      const rep = getCoachingSelectedRep();
-      const response = await fetch("/api/ai-aoo-analysis", {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json"
-        },
-        body: JSON.stringify({
-          currentWeekFeedbacks: currList,
-          previousWeekFeedbacks: prevList,
-          repName: rep ? rep.name : "Agent",
-          department: coachingDepartment
-        })
-      });
-      const data = await response.json();
-      if (data.success) {
-        setAiAooAnalysis(data.analysis);
-      } else {
-        setAiAooError(data.error || "Failed to compile AI AOO Comparison.");
+
+    // Artificial tiny timeout for polished feel
+    setTimeout(() => {
+      try {
+        const rep = getCoachingSelectedRep();
+        const repName = rep ? rep.name : "Agent";
+
+        if (currList.length === 0 && prevList.length === 0) {
+          setAiAooAnalysis({
+            summary: "No evaluation outcomes recorded in either the current or previous period to analyze.",
+            categories: [],
+            coachingDirectives: ["Select a date range with populated evaluations to view comparisons."]
+          });
+          setAiAooLoading(false);
+          return;
+        }
+
+        const allAoos = new Set<string>();
+        const getSubstitutedCategory = (rawVal: string): string => {
+          let clean = String(rawVal || "").trim();
+          if (!clean || clean.toUpperCase() === "N/A" || clean.toUpperCase() === "NULL") {
+            return "Not Specified";
+          }
+          return clean.charAt(0).toUpperCase() + clean.slice(1);
+        };
+
+        currList.forEach(f => {
+          allAoos.add(getSubstitutedCategory(f.aoo));
+        });
+        prevList.forEach(f => {
+          allAoos.add(getSubstitutedCategory(f.aoo));
+        });
+
+        const categories: any[] = [];
+        let totalCurrentIncidents = 0;
+        let totalPreviousIncidents = 0;
+
+        allAoos.forEach(aooName => {
+          const currentMatches = currList.filter(f => getSubstitutedCategory(f.aoo) === aooName);
+          const prevMatches = prevList.filter(f => getSubstitutedCategory(f.aoo) === aooName);
+
+          const currentCount = currentMatches.length;
+          const previousCount = prevMatches.length;
+
+          totalCurrentIncidents += currentCount;
+          totalPreviousIncidents += previousCount;
+
+          const examples = currentMatches.slice(0, 3).map(f => {
+            return f.leadId && f.leadId !== "N/A" ? `Lead ID: ${f.leadId}` : `Date: ${f.date || "N/A"}`;
+          });
+
+          // Custom explanation
+          let explanation = "";
+          if (currentCount > previousCount) {
+            const diff = currentCount - previousCount;
+            explanation = `Occurrences escalated by +${diff} relative to the last period baseline. Recommend targeted coaching focus here.`;
+          } else if (currentCount < previousCount) {
+            const diff = previousCount - currentCount;
+            explanation = `Outstanding improvement trend! Occurrences reduced by -${diff} compared to the previous period baseline.`;
+          } else {
+            explanation = `Maintained steady count of ${currentCount} incident(s) across both periods. Continue quality monitoring.`;
+          }
+
+          categories.push({
+            name: aooName,
+            currentCount,
+            previousCount,
+            explanation,
+            examples
+          });
+        });
+
+        // Sort descending by current count
+        categories.sort((a, b) => b.currentCount - a.currentCount);
+
+        let summary = "";
+        const regressed = categories.filter(c => c.currentCount > c.previousCount);
+        const improved = categories.filter(c => c.currentCount < c.previousCount);
+
+        if (currList.length === 0) {
+          summary = `No active evaluation records exist for ${repName} in the current period.`;
+        } else {
+          summary = `Performance Analysis: Out of ${currList.length} current period evaluations, we mapped ${totalCurrentIncidents} cumulative AOO category flags comparison against ${totalPreviousIncidents} from the previous period.`;
+          if (regressed.length > 0) {
+            summary += ` Note performance regression in "${regressed.map(c => c.name).slice(0, 1).join("")}" category.`;
+          }
+          if (improved.length > 0) {
+            summary += ` Excellent progress was achieved in minimizing "${improved.map(c => c.name).slice(0, 1).join("")}".`;
+          }
+        }
+
+        const coachingDirectives: string[] = [];
+        if (regressed.length > 0) {
+          regressed.slice(0, 2).forEach(cat => {
+            coachingDirectives.push(`Perform active listening session on recent audits flagged with "${cat.name}".`);
+          });
+        }
+        coachingDirectives.push("Establish positive reinforcement on correct standard outcome dispositions during team huddles.");
+        coachingDirectives.push("Address any procedural gaps in the customer retention flow to ensure a stable saves pipeline.");
+
+        setAiAooAnalysis({
+          summary,
+          categories,
+          coachingDirectives
+        });
+      } catch (err: any) {
+        console.error(err);
+        setAiAooError(err.message || String(err));
+      } finally {
+        setAiAooLoading(false);
       }
-    } catch (err: any) {
-      console.error(err);
-      setAiAooError(err.message || String(err));
-    } finally {
-      setAiAooLoading(false);
-    }
+    }, 400);
   };
 
   const handleSearchQC = async () => {
