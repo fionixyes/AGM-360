@@ -436,20 +436,86 @@ export default function HRToolsDashboard({ token, supervisorName, supervisorEmai
           return;
         }
 
-        const allAoos = new Set<string>();
-        const getSubstitutedCategory = (rawVal: string): string => {
-          let clean = String(rawVal || "").trim();
-          if (!clean || clean.toUpperCase() === "N/A" || clean.toUpperCase() === "NULL") {
-            return "Not Specified";
+        // Split raw values, normalize them, and default to "Passed" if blank
+        const splitRawAoo = (val: string): string[] => {
+          const raw = String(val || "").trim();
+          if (!raw || raw.toUpperCase() === "N/A" || raw.toUpperCase() === "NULL" || raw.toUpperCase() === "NONE") {
+            return ["Passed"];
           }
-          return clean.charAt(0).toUpperCase() + clean.slice(1);
+          return raw
+            .split(/[,/;|&]|\band\b/i)
+            .map(s => s.trim())
+            .filter(s => s.length > 0);
         };
 
+        const normalizeAooPart = (part: string): string => {
+          const low = part.toLowerCase();
+          if (low.includes("profes") || low.includes("attitude") || low.includes("tone") || low.includes("language") || low.includes("courtesy") || low.includes("professionalism")) {
+            return "Professionalism";
+          }
+          if (low.includes("dead") || low.includes("air") || low.includes("silence") || low.includes("pause")) {
+            return "Dead Air";
+          }
+          if (low.includes("hold") || low.includes("transfer")) {
+            return "Hold Procedure";
+          }
+          if (low.includes("verif") || low.includes("verify") || low.includes("customer id")) {
+            return "Verification";
+          }
+          if (low.includes("dispo") || low.includes("status")) {
+            return "Disposition";
+          }
+          if (low.includes("avoid") || low.includes("hung up") || low.includes("avoidance")) {
+            return "Call Avoidance";
+          }
+          if (low.includes("script") || low.includes("disclosure") || low.includes("verbatim")) {
+            return "Script Adherence";
+          }
+          if (low.includes("control") || low.includes("listening")) {
+            return "Call Control";
+          }
+          if (low.includes("save") || low.includes("saves") || low.includes("retention")) {
+            return "Customer Retention Save";
+          }
+          if (low.includes("pass") || low === "compliant" || low === "perfect" || low === "successful" || low === "none") {
+            return "Passed";
+          }
+          if (low.includes("work quality") || low === "qa" || low === "quality") {
+            return "Work Quality";
+          }
+          return part
+            .trim()
+            .split(/\s+/)
+            .map(w => w.charAt(0).toUpperCase() + w.slice(1).toLowerCase())
+            .join(" ");
+        };
+
+        const getsCategoryMatch = (f: any, targetCategory: string): boolean => {
+          const parts = splitRawAoo(f.aoo).map(normalizeAooPart);
+          return parts.includes(targetCategory);
+        };
+
+        const isPositiveCategory = (name: string): boolean => {
+          const norm = name.toLowerCase();
+          return (
+            norm.includes("pass") ||
+            norm.includes("success") ||
+            norm.includes("save") ||
+            norm.includes("compliant") ||
+            norm.includes("satisfactory") ||
+            norm.includes("perfect") ||
+            norm.includes("excellent") ||
+            norm.includes("positive")
+          );
+        };
+
+        // Determine all unique normalized categories present across both weeks
+        const allAoos = new Set<string>();
         currList.forEach(f => {
-          allAoos.add(getSubstitutedCategory(f.aoo));
+          splitRawAoo(f.aoo).map(normalizeAooPart).forEach(cat => allAoos.add(cat));
         });
         prevList.forEach(f => {
-          allAoos.add(getSubstitutedCategory(f.aoo));
+          splitRawAoo(f.aoo).map(normalizeAooPart).forEach(cat => allAoos.add(cat));
         });
 
         const categories: any[] = [];
@@ -457,8 +523,8 @@ export default function HRToolsDashboard({ token, supervisorName, supervisorEmai
         let totalPreviousIncidents = 0;
 
         allAoos.forEach(aooName => {
-          const currentMatches = currList.filter(f => getSubstitutedCategory(f.aoo) === aooName);
-          const prevMatches = prevList.filter(f => getSubstitutedCategory(f.aoo) === aooName);
+          const currentMatches = currList.filter(f => getsCategoryMatch(f, aooName));
+          const prevMatches = prevList.filter(f => getsCategoryMatch(f, aooName));
 
           const currentCount = currentMatches.length;
           const previousCount = prevMatches.length;
@@ -470,16 +536,36 @@ export default function HRToolsDashboard({ token, supervisorName, supervisorEmai
             return f.leadId && f.leadId !== "N/A" ? `Lead ID: ${f.leadId}` : `Date: ${f.date || "N/A"}`;
           });
 
-          // Custom explanation
+          // Custom explanation & dynamic trend classifier
+          const isPositive = isPositiveCategory(aooName);
+          let trendType: "improvement" | "regression" | "neutral" = "neutral";
           let explanation = "";
+
           if (currentCount > previousCount) {
             const diff = currentCount - previousCount;
-            explanation = `Occurrences escalated by +${diff} relative to the last period baseline. Recommend targeted coaching focus here.`;
+            if (isPositive) {
+              trendType = "improvement";
+              explanation = `Excellent upward trend! "${aooName}" has improved by +${diff} relative to the last period baseline. Keep up the high standard!`;
+            } else {
+              trendType = "regression";
+              explanation = `Occurrences escalated by +${diff} relative to the last period baseline. Recommend targeted coaching focus here.`;
+            }
           } else if (currentCount < previousCount) {
             const diff = previousCount - currentCount;
-            explanation = `Outstanding improvement trend! Occurrences reduced by -${diff} compared to the previous period baseline.`;
+            if (isPositive) {
+              trendType = "regression";
+              explanation = `Occurrences decreased by -${diff} compared to the previous period. Focus on increasing successful outcome counts.`;
+            } else {
+              trendType = "improvement";
+              explanation = `Outstanding improvement trend! Occurrences reduced by -${diff} compared to the previous period baseline.`;
+            }
           } else {
-            explanation = `Maintained steady count of ${currentCount} incident(s) across both periods. Continue quality monitoring.`;
+            trendType = "neutral";
+            if (currentCount > 0) {
+              explanation = `Maintained a steady count of ${currentCount} instance(s) across both periods. Continue quality monitoring.`;
+            } else {
+              explanation = `No active occurrences of "${aooName}" in either period.`;
+            }
           }
 
           categories.push({
@@ -487,7 +573,9 @@ export default function HRToolsDashboard({ token, supervisorName, supervisorEmai
             currentCount,
             previousCount,
             explanation,
-            examples
+            examples,
+            isPositiveEffect: isPositive,
+            trendType
           });
         });
 
@@ -495,18 +583,18 @@ export default function HRToolsDashboard({ token, supervisorName, supervisorEmai
         categories.sort((a, b) => b.currentCount - a.currentCount);
 
         let summary = "";
-        const regressed = categories.filter(c => c.currentCount > c.previousCount);
-        const improved = categories.filter(c => c.currentCount < c.previousCount);
+        const regressed = categories.filter(c => c.trendType === "regression");
+        const improved = categories.filter(c => c.trendType === "improvement");
 
         if (currList.length === 0) {
           summary = `No active evaluation records exist for ${repName} in the current period.`;
         } else {
           summary = `Performance Analysis: Out of ${currList.length} current period evaluations, we mapped ${totalCurrentIncidents} cumulative AOO category flags comparison against ${totalPreviousIncidents} from the previous period.`;
           if (regressed.length > 0) {
-            summary += ` Note performance regression in "${regressed.map(c => c.name).slice(0, 1).join("")}" category.`;
+            summary += ` Note performance regression in the "${regressed.map(c => c.name).slice(0, 1).join("")}" category.`;
           }
           if (improved.length > 0) {
-            summary += ` Excellent progress was achieved in minimizing "${improved.map(c => c.name).slice(0, 1).join("")}".`;
+            summary += ` Positive progress was achieved in minimizing errors or increasing successes such as "${improved.map(c => c.name).slice(0, 1).join("")}".`;
           }
         }
 
@@ -3305,21 +3393,24 @@ export default function HRToolsDashboard({ token, supervisorName, supervisorEmai
                           
                           // Determine color & symbol
                           let trendBadge = null;
-                          if (diff > 0) {
+                          const absDiff = Math.abs(diff);
+                          const arrowIcon = diff > 0 ? "fa-arrow-up" : "fa-arrow-down";
+
+                          if (cat.trendType === "regression") {
                             trendBadge = (
-                              <span className="p-0.5 px-1.5 bg-red-50 text-red-700 border border-red-200 rounded text-[9px] font-bold flex items-center gap-0.5">
-                                <i className="fas fa-arrow-up" /> {diff} (Regression)
+                              <span className="p-0.5 px-1.5 bg-red-50 text-red-700 dark:bg-red-950/40 dark:text-red-400 border border-red-200 dark:border-red-900/50 rounded text-[9px] font-bold flex items-center gap-0.5 animate-pulse">
+                                <i className={`fas ${arrowIcon}`} /> {absDiff} (Regression)
                               </span>
                             );
-                          } else if (diff < 0) {
+                          } else if (cat.trendType === "improvement") {
                             trendBadge = (
-                              <span className="p-0.5 px-1.5 bg-emerald-50 text-emerald-700 border border-emerald-200 rounded text-[9px] font-bold flex items-center gap-0.5">
-                                <i className="fas fa-arrow-down" /> {Math.abs(diff)} (Improved)
+                              <span className="p-0.5 px-1.5 bg-emerald-50 text-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-400 border border-emerald-200 dark:border-emerald-900/50 rounded text-[9px] font-bold flex items-center gap-0.5">
+                                <i className={`fas ${arrowIcon}`} /> {absDiff} (Improved)
                               </span>
                             );
                           } else {
                             trendBadge = (
-                              <span className="p-0.5 px-1.5 bg-slate-50 text-slate-600 border rounded text-[9px] font-bold flex items-center gap-0.5">
+                              <span className="p-0.5 px-1.5 bg-slate-50 text-slate-600 dark:bg-slate-900 dark:text-slate-450 border dark:border-slate-800 rounded text-[9px] font-bold flex items-center gap-0.5">
                                 No Change
                               </span>
                             );
