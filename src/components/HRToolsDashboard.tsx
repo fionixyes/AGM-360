@@ -197,6 +197,13 @@ export default function HRToolsDashboard({ token, supervisorName, supervisorEmai
   const [audioVolume, setAudioVolume] = useState(0.8);
   const [coachingStep, setCoachingStep] = useState<"search" | "form" | "sent">("search");
 
+  // AI AOO analysis and clickable details states
+  const [detailedFeedbackItem, setDetailedFeedbackItem] = useState<any | null>(null);
+  const [coachingPrevFeedbacks, setCoachingPrevFeedbacks] = useState<any[]>([]);
+  const [aiAooAnalysis, setAiAooAnalysis] = useState<any | null>(null);
+  const [aiAooLoading, setAiAooLoading] = useState(false);
+  const [aiAooError, setAiAooError] = useState<string | null>(null);
+
   // Coaching Email Form States
   const [coachingToEmail, setCoachingToEmail] = useState("");
   const [coachingCcEmail, setCoachingCcEmail] = useState("");
@@ -344,6 +351,38 @@ export default function HRToolsDashboard({ token, supervisorName, supervisorEmai
     return reps[coachingRepIdx];
   };
 
+  const handleRunAooAnalysis = async (currList: any[], prevList: any[]) => {
+    setAiAooLoading(true);
+    setAiAooError(null);
+    setAiAooAnalysis(null);
+    try {
+      const rep = getCoachingSelectedRep();
+      const response = await fetch("/api/ai-aoo-analysis", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json"
+        },
+        body: JSON.stringify({
+          currentWeekFeedbacks: currList,
+          previousWeekFeedbacks: prevList,
+          repName: rep ? rep.name : "Agent",
+          department: coachingDepartment
+        })
+      });
+      const data = await response.json();
+      if (data.success) {
+        setAiAooAnalysis(data.analysis);
+      } else {
+        setAiAooError(data.error || "Failed to compile AI AOO Comparison.");
+      }
+    } catch (err: any) {
+      console.error(err);
+      setAiAooError(err.message || String(err));
+    } finally {
+      setAiAooLoading(false);
+    }
+  };
+
   const handleSearchQC = async () => {
     const rep = getCoachingSelectedRep();
     if (!rep) {
@@ -354,6 +393,9 @@ export default function HRToolsDashboard({ token, supervisorName, supervisorEmai
     setCoachingSearchLoading(true);
     setCoachingSearchError(null);
     setCoachingFeedbacks([]);
+    setCoachingPrevFeedbacks([]);
+    setAiAooAnalysis(null);
+    setAiAooError(null);
     setSelectedQCItems([]);
     
     // Stop any playing audio on search
@@ -364,6 +406,7 @@ export default function HRToolsDashboard({ token, supervisorName, supervisorEmai
     setActiveAudioUrl(null);
 
     try {
+      // 1. Fetch current week's evaluations
       const res = await getFeedbackDataForRep(
         rep.name,
         coachingStartDate,
@@ -373,15 +416,48 @@ export default function HRToolsDashboard({ token, supervisorName, supervisorEmai
         token
       );
 
+      // 2. Compute previous week's date range
+      const currentStart = new Date(coachingStartDate);
+      const currentEnd = new Date(coachingEndDate);
+      let diffTime = Math.abs(currentEnd.getTime() - currentStart.getTime());
+      let diffDays = Math.ceil(diffTime / (1000 * 60 * 60 * 24)) || 7;
+      if (diffDays <= 0) diffDays = 7;
+
+      const prevStart = new Date(currentStart);
+      prevStart.setDate(prevStart.getDate() - diffDays);
+      const prevEnd = new Date(currentStart);
+      prevEnd.setDate(prevEnd.getDate() - 1);
+
+      const prevStartStr = prevStart.toISOString().split("T")[0];
+      const prevEndStr = prevEnd.toISOString().split("T")[0];
+
+      // 3. Fetch previous week's evaluations
+      const prevRes = await getFeedbackDataForRep(
+        rep.name,
+        prevStartStr,
+        prevEndStr,
+        supervisorEmail,
+        coachingDepartment,
+        token
+      );
+
+      let prevList = prevRes.success ? (prevRes.feedbacks || []) : [];
+      setCoachingPrevFeedbacks(prevList);
+
       if (res.success) {
-        setCoachingFeedbacks(res.feedbacks || []);
+        const currList = res.feedbacks || [];
+        setCoachingFeedbacks(currList);
         setActiveQCSpreadsheetName(res.activeSheetName || "QC Sheet");
-        if (!res.feedbacks || res.feedbacks.length === 0) {
+        
+        if (currList.length === 0) {
           onAlert(`No QC evaluations found for ${rep.name} in selected dates.`, "info");
         } else {
-          onAlert(`Loaded ${res.feedbacks.length} evaluations from connected spreadsheet!`, "success");
-          // Pre-select all items by default
-          setSelectedQCItems(res.feedbacks.map((_, i) => i));
+          onAlert(`Loaded ${currList.length} evaluations (and ${prevList.length} from previous week)! Starting AI AOO analysis...`, "success");
+          // Pre-select all current week items by default
+          setSelectedQCItems(currList.map((_, i) => i));
+
+          // Run AI analysis
+          handleRunAooAnalysis(currList, prevList);
         }
       } else {
         setCoachingSearchError(res.error || "Failed to search QC spreadsheet.");
@@ -2878,6 +2954,158 @@ export default function HRToolsDashboard({ token, supervisorName, supervisorEmai
                     </div>
                   </div>
 
+                  {/* AI AOO PERFORMANCE ANALYSIS PANEL */}
+                  {aiAooLoading ? (
+                    <div className="bg-gradient-to-r from-violet-600/5 to-indigo-600/5 p-6 rounded-2xl border border-indigo-500/15 space-y-4 animate-pulse">
+                      <div className="flex items-center gap-3">
+                        <div className="flex items-center justify-center w-8 h-8 rounded-lg bg-indigo-100 dark:bg-indigo-950 text-indigo-600 animate-spin">
+                          <i className="fas fa-spinner" />
+                        </div>
+                        <div>
+                          <h5 className="text-xs font-black text-slate-800 dark:text-slate-200">AI Quality Analyst is Category-Mapping AOO Columns...</h5>
+                          <p className="text-[10px] text-slate-400 font-bold uppercase tracking-wider">Comparing current week vs previous week stats</p>
+                        </div>
+                      </div>
+                      <div className="space-y-2">
+                        <div className="h-2 bg-slate-200 dark:bg-slate-800 rounded w-full flex"></div>
+                        <div className="h-2 bg-slate-200 dark:bg-slate-800 rounded w-5/6 flex"></div>
+                      </div>
+                    </div>
+                  ) : aiAooError ? (
+                    <div className="bg-amber-50 text-amber-900 p-4 rounded-xl border border-amber-300 space-y-2">
+                      <div className="flex items-center justify-between">
+                        <p className="font-bold text-xs flex items-center gap-1.5 text-amber-800">
+                          <i className="fas fa-magic" /> AI AOO Analysis Suspended
+                        </p>
+                        <button
+                          onClick={() => handleRunAooAnalysis(coachingFeedbacks, coachingPrevFeedbacks)}
+                          className="px-2.5 py-1 bg-amber-600 font-bold text-[9px] text-white rounded uppercase hover:bg-amber-700 transition"
+                        >
+                          Retry analysis
+                        </button>
+                      </div>
+                      <p className="text-[10px]">{aiAooError}</p>
+                    </div>
+                  ) : aiAooAnalysis ? (
+                    <div className="bg-gradient-to-br from-indigo-50/50 via-white to-violet-50/50 dark:from-slate-900/40 dark:to-slate-950/40 p-5 rounded-2xl border border-indigo-500/10 space-y-5 shadow-sm">
+                      <div className="flex flex-col md:flex-row md:items-start justify-between gap-4 border-b pb-3 border-slate-100 dark:border-slate-800">
+                        <div className="space-y-1">
+                          <div className="flex items-center gap-2">
+                            <span className="p-1 px-2.5 bg-indigo-600 text-white rounded-lg text-[9px] font-black uppercase tracking-wider flex items-center gap-1">
+                              <i className="fas fa-robot" /> Co-Pilot
+                            </span>
+                            <span className="text-[10px] text-slate-400 font-bold uppercase tracking-widest">
+                              Agent Order Outcome (AOO) Weekly Comparison
+                            </span>
+                          </div>
+                          <h4 className="text-sm font-black text-slate-800 dark:text-slate-100 flex items-center gap-2">
+                            AOO Performance & Trend Report
+                          </h4>
+                        </div>
+
+                        <button
+                          onClick={() => handleRunAooAnalysis(coachingFeedbacks, coachingPrevFeedbacks)}
+                          className="px-3 py-1.5 border border-indigo-500/20 text-indigo-600 dark:text-indigo-400 font-bold text-[9px] uppercase tracking-wider rounded-lg hover:bg-indigo-50 dark:hover:bg-indigo-950 transition-all flex items-center gap-1.5"
+                          title="Refresh AI Analysis"
+                        >
+                          <i className="fas fa-redo-alt" /> Recheck Stats
+                        </button>
+                      </div>
+
+                      {/* Brief executive trend summary */}
+                      <div className="bg-white/80 dark:bg-slate-910 p-3 rounded-xl border border-slate-100 text-[11px] text-slate-600 dark:text-slate-350 italic leading-relaxed">
+                        " {aiAooAnalysis.summary} "
+                      </div>
+
+                      {/* Category Grid */}
+                      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+                        {aiAooAnalysis.categories && aiAooAnalysis.categories.map((cat: any, cIdx: number) => {
+                          const currentVal = cat.currentCount || 0;
+                          const prevVal = cat.previousCount || 0;
+                          const diff = currentVal - prevVal;
+                          
+                          // Determine color & symbol
+                          let trendBadge = null;
+                          if (diff > 0) {
+                            trendBadge = (
+                              <span className="p-0.5 px-1.5 bg-red-50 text-red-700 border border-red-200 rounded text-[9px] font-bold flex items-center gap-0.5">
+                                <i className="fas fa-arrow-up" /> {diff} (Regression)
+                              </span>
+                            );
+                          } else if (diff < 0) {
+                            trendBadge = (
+                              <span className="p-0.5 px-1.5 bg-emerald-50 text-emerald-700 border border-emerald-200 rounded text-[9px] font-bold flex items-center gap-0.5">
+                                <i className="fas fa-arrow-down" /> {Math.abs(diff)} (Improved)
+                              </span>
+                            );
+                          } else {
+                            trendBadge = (
+                              <span className="p-0.5 px-1.5 bg-slate-50 text-slate-600 border rounded text-[9px] font-bold flex items-center gap-0.5">
+                                No Change
+                              </span>
+                            );
+                          }
+
+                          return (
+                            <div key={cIdx} className="bg-white dark:bg-slate-905 p-3.5 rounded-xl border border-slate-100 dark:border-slate-800 space-y-2.5 flex flex-col justify-between hover:border-slate-200">
+                              <div className="space-y-1.5">
+                                <div className="flex items-center justify-between gap-2 border-b pb-1">
+                                  <h5 className="font-bold text-slate-850 dark:text-slate-100 text-[11px] truncate max-w-[120px]" title={cat.name}>
+                                    {cat.name}
+                                  </h5>
+                                  {trendBadge}
+                                </div>
+                                <p className="text-[10px] text-slate-500 dark:text-slate-400 line-clamp-3">
+                                  {cat.explanation}
+                                </p>
+                              </div>
+
+                              <div className="space-y-2 pt-2 border-t border-slate-100/60 dark:border-slate-850">
+                                <div className="grid grid-cols-2 gap-2 text-center">
+                                  <div className="bg-slate-50 dark:bg-slate-950 p-1 rounded-lg">
+                                    <div className="text-[14px] font-black text-indigo-600 dark:text-indigo-400">{currentVal}</div>
+                                    <div className="text-[8px] uppercase font-bold text-slate-400">Current Week</div>
+                                  </div>
+                                  <div className="bg-slate-50 dark:bg-slate-950 p-1 rounded-lg">
+                                    <div className="text-[14px] font-black text-slate-500">{prevVal}</div>
+                                    <div className="text-[8px] uppercase font-bold text-slate-400">Previous Week</div>
+                                  </div>
+                                </div>
+
+                                {cat.examples && cat.examples.length > 0 && (
+                                  <div className="flex flex-wrap gap-1">
+                                    {cat.examples.slice(0, 2).map((ex: string, exIdx: number) => (
+                                      <span key={exIdx} className="text-[8.5px] bg-indigo-50/50 text-indigo-600 dark:bg-indigo-950/40 dark:text-indigo-350 p-0.5 px-1.5 rounded truncate max-w-full">
+                                        {ex}
+                                      </span>
+                                    ))}
+                                  </div>
+                                )}
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
+
+                      {/* Direct coaching directives checklist */}
+                      {aiAooAnalysis.coachingDirectives && aiAooAnalysis.coachingDirectives.length > 0 && (
+                        <div className="bg-indigo-600/5 p-4 rounded-xl border border-indigo-400/10 space-y-2">
+                          <h5 className="text-[11px] uppercase font-black text-indigo-700 dark:text-indigo-400 flex items-center gap-1.5">
+                            <i className="fas fa-list-check" /> Targeted Coaching Agenda Recommendations:
+                          </h5>
+                          <ul className="space-y-1 text-[11px] text-slate-700 dark:text-slate-350">
+                            {aiAooAnalysis.coachingDirectives.map((cmd: string, cmdIdx: number) => (
+                              <li key={cmdIdx} className="flex items-start gap-1.5">
+                                <span className="text-indigo-500 font-bold">✓</span>
+                                <span>{cmd}</span>
+                              </li>
+                            ))}
+                          </ul>
+                        </div>
+                      )}
+                    </div>
+                  ) : null}
+
                   {/* Evaluations Stack */}
                   <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                     {coachingFeedbacks.map((f, i) => {
@@ -2888,10 +3116,11 @@ export default function HRToolsDashboard({ token, supervisorName, supervisorEmai
                       return (
                         <div
                           key={i}
-                          className={`p-4 rounded-xl border transition-all relative ${isSelected ? "border-indigo-500 bg-indigo-50/20 shadow-sm" : "border-slate-200 bg-white dark:bg-slate-900"}`}
+                          onClick={() => setDetailedFeedbackItem(f)}
+                          className={`p-4 rounded-xl border transition-all relative cursor-pointer hover:border-indigo-450 hover:shadow-md ${isSelected ? "border-indigo-500 bg-indigo-50/20 shadow-sm" : "border-slate-200 bg-white dark:bg-slate-900"}`}
                         >
                           {/* Selection Checkbox floating */}
-                          <div className="absolute top-4 right-4 z-10">
+                          <div className="absolute top-4 right-4 z-10" onClick={(e) => e.stopPropagation()}>
                             <input
                               type="checkbox"
                               checked={isSelected}
@@ -2937,9 +3166,12 @@ export default function HRToolsDashboard({ token, supervisorName, supervisorEmai
 
                             {/* Playing / Listening Controls */}
                             {hasRecording && (
-                              <div className="pt-2 flex items-center justify-between gap-2 border-t border-slate-100 dark:border-slate-800 mt-2">
+                              <div className="pt-2 flex items-center justify-between gap-2 border-t border-slate-100 dark:border-slate-800 mt-2" onClick={(e) => e.stopPropagation()}>
                                 <button
-                                  onClick={() => handlePlayRecording(f.recording)}
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    handlePlayRecording(f.recording);
+                                  }}
                                   className={`py-1 px-3 rounded-lg text-[10px] font-bold flex items-center gap-1.5 transition-all ${activeAudioUrl === f.recording ? "bg-indigo-650 text-white animate-pulse" : "bg-indigo-50 hover:bg-indigo-100 text-indigo-700 dark:bg-indigo-950 dark:text-indigo-400"}`}
                                 >
                                   {activeAudioUrl === f.recording && audioPlaying ? (
@@ -2959,6 +3191,7 @@ export default function HRToolsDashboard({ token, supervisorName, supervisorEmai
                                   href={f.recording}
                                   target="_blank"
                                   rel="noopener noreferrer"
+                                  onClick={(e) => e.stopPropagation()}
                                   className="text-[10px] text-indigo-500 hover:underline flex items-center gap-1 font-semibold"
                                 >
                                   Open Source <i className="fas fa-external-link-alt text-[8px]" />
@@ -3980,6 +4213,292 @@ export default function HRToolsDashboard({ token, supervisorName, supervisorEmai
 
             <div className="bg-slate-50 dark:bg-slate-950 p-4 border-t dark:border-slate-800 flex justify-end">
               <button onClick={() => setSelectedHistoryItem(null)} className="py-2 px-6 bg-slate-800 hover:bg-slate-900 text-white font-bold rounded-xl text-xs uppercase cursor-pointer transition-all">Close</button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* DETAILED FEEDBACK DIALOGUE BOX & INTEGRATED MP3 PLAYER MODEL */}
+      {detailedFeedbackItem && (
+        <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-xs z-50 flex items-center justify-center p-4 overflow-y-auto animate-fadeIn">
+          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl shadow-2xl max-w-2xl w-full max-h-[90vh] flex flex-col overflow-hidden">
+            {/* Modal Header */}
+            <div className="bg-slate-900 text-white p-5 flex items-center justify-between border-b border-slate-850">
+              <div className="space-y-0.5">
+                <span className="p-1 px-2.5 bg-indigo-600 text-white rounded text-[8px] font-black uppercase tracking-wider">
+                  Evaluation Record # {detailedFeedbackItem.leadId || "N/A"}
+                </span>
+                <h4 className="text-sm font-black font-sans leading-none text-slate-100">
+                  Detailed QC Feedback & Coach Insight
+                </h4>
+              </div>
+              
+              <button
+                onClick={() => setDetailedFeedbackItem(null)}
+                className="p-1.5 text-slate-400 hover:text-white transition-all text-xs border border-slate-800 hover:border-slate-700 bg-slate-950 rounded-lg cursor-pointer"
+              >
+                ✕
+              </button>
+            </div>
+
+            {/* Modal Body Scroll Area */}
+            <div className="p-6 overflow-y-auto space-y-6">
+              {/* Main parameters details grid */}
+              <div className="grid grid-cols-2 md:grid-cols-3 gap-4 bg-slate-50 dark:bg-slate-950 p-4 rounded-2xl border border-slate-100 dark:border-slate-800">
+                <div className="space-y-0.5">
+                  <p className="text-[9px] uppercase font-bold text-slate-400">Date Checked</p>
+                  <p className="text-xs font-bold text-slate-800 dark:text-slate-200">{detailedFeedbackItem.date || "N/A"}</p>
+                </div>
+                <div className="space-y-0.5">
+                  <p className="text-[9px] uppercase font-bold text-slate-400">Representative</p>
+                  <p className="text-xs font-bold text-indigo-600 dark:text-indigo-400">
+                    {getCoachingSelectedRep()?.name || "Representative"}
+                  </p>
+                </div>
+                {detailedFeedbackItem.tabName && (
+                  <div className="space-y-0.5">
+                    <p className="text-[9px] uppercase font-bold text-slate-400">Sheet Resource</p>
+                    <p className="text-xs font-bold text-slate-800 dark:text-slate-200">
+                      📝 {detailedFeedbackItem.tabName}
+                    </p>
+                  </div>
+                )}
+                {detailedFeedbackItem.evaluator && (
+                  <div className="space-y-0.5">
+                    <p className="text-[9px] uppercase font-bold text-slate-400">QA Lead Evaluator</p>
+                    <p className="text-xs font-bold text-slate-800 dark:text-slate-200">{detailedFeedbackItem.evaluator}</p>
+                  </div>
+                )}
+                {detailedFeedbackItem.score && (
+                  <div className="space-y-0.5">
+                    <p className="text-[9px] uppercase font-bold text-slate-400">Performance Score</p>
+                    <span className={`p-0.5 px-2 rounded font-black text-[10px] inline-block ${String(detailedFeedbackItem.score).includes("Fail") || detailedFeedbackItem.autofail === "Yes" ? "bg-red-100 text-red-850" : "bg-emerald-100 text-emerald-850"}`}>
+                      {detailedFeedbackItem.score}
+                    </span>
+                  </div>
+                )}
+                <div className="space-y-0.5">
+                  <p className="text-[9px] uppercase font-bold text-slate-400">Agent Order Outcome (AOO)</p>
+                  <span className="p-0.5 px-2 bg-indigo-50 text-indigo-700 dark:bg-indigo-950 dark:text-indigo-400 rounded font-black text-[10px] inline-block">
+                    {detailedFeedbackItem.aoo || "N/A"}
+                  </span>
+                </div>
+                {detailedFeedbackItem.leadId && (
+                  <div className="space-y-0.5">
+                    <p className="text-[9px] uppercase font-bold text-slate-400">Customer Lead ID</p>
+                    <p className="text-xs font-mono font-bold text-slate-700 dark:text-slate-350">{detailedFeedbackItem.leadId}</p>
+                  </div>
+                )}
+                {detailedFeedbackItem.phoneNumber && (
+                  <div className="space-y-0.5">
+                    <p className="text-[9px] uppercase font-bold text-slate-400">Phone Number</p>
+                    <p className="text-xs font-bold text-slate-700 dark:text-slate-300">{detailedFeedbackItem.phoneNumber}</p>
+                  </div>
+                )}
+                {detailedFeedbackItem.disposition && (
+                  <div className="space-y-0.5">
+                    <p className="text-[9px] uppercase font-bold text-slate-400">Reported Disposition</p>
+                    <p className="text-xs font-bold text-slate-755 dark:text-slate-300">{detailedFeedbackItem.disposition}</p>
+                  </div>
+                )}
+                {detailedFeedbackItem.callType && (
+                  <div className="space-y-0.5">
+                    <p className="text-[9px] uppercase font-bold text-slate-400">Call Type Direction</p>
+                    <p className="text-xs font-bold text-slate-700 dark:text-slate-300">{detailedFeedbackItem.callType}</p>
+                  </div>
+                )}
+              </div>
+
+              {/* Retention Savings discounts options sub-grid */}
+              {(!["clientexperience", "dataentry"].includes(coachingDepartment.toLowerCase().replace(/\s+/g, ""))) && (
+                <div className="space-y-1.5">
+                  <p className="text-[10px] uppercase font-extrabold text-slate-450 tracking-wider">Verified Products & Pitched Items</p>
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-[10px] font-bold">
+                    <div className="p-2 border rounded-lg flex justify-between bg-white dark:bg-slate-900 border-slate-150">
+                      <span className="text-slate-400">Savings Discount</span>
+                      <span className="text-slate-800 dark:text-white uppercase text-[9px]">{detailedFeedbackItem.savingsDiscount || "No"}</span>
+                    </div>
+                    <div className="p-2 border rounded-lg flex justify-between bg-white dark:bg-slate-900 border-slate-150">
+                      <span className="text-slate-400">ID Theft</span>
+                      <span className="text-slate-800 dark:text-white uppercase text-[9px]">{detailedFeedbackItem.idTheftProtection || "No"}</span>
+                    </div>
+                    <div className="p-2 border rounded-lg flex justify-between bg-white dark:bg-slate-900 border-slate-150">
+                      <span className="text-slate-400">TeleMedicine</span>
+                      <span className="text-slate-800 dark:text-white uppercase text-[9px]">{detailedFeedbackItem.teleMedicine || "No"}</span>
+                    </div>
+                    <div className="p-2 border rounded-lg flex justify-between bg-white dark:bg-slate-900 border-slate-150">
+                      <span className="text-slate-400">Magazines</span>
+                      <span className="text-slate-800 dark:text-white uppercase text-[9px]">{detailedFeedbackItem.magazine || "No"}</span>
+                    </div>
+                  </div>
+                </div>
+              )}
+
+              {/* Complete verbatim notes block */}
+              <div className="space-y-1.5">
+                <p className="text-[10px] uppercase font-extrabold text-slate-400 tracking-wider">Evaluation Comments & Verbatim Content</p>
+                <div className="bg-indigo-50/10 dark:bg-slate-950 p-4 rounded-2xl border border-dashed dark:border-slate-800 text-xs text-slate-70s dark:text-slate-200 italic leading-relaxed max-h-40 overflow-y-auto">
+                  "{detailedFeedbackItem.feedbackText || detailedFeedbackItem.qaFeedback || detailedFeedbackItem.comments || "No verbatim evaluation remarks entered."}"
+                </div>
+              </div>
+
+              {/* INTEGRATED MP3 PLAYER MODEL */}
+              {detailedFeedbackItem.recording ? (
+                <div className="bg-slate-950 text-white p-5 rounded-2xl border border-slate-800 space-y-3.5 relative overflow-hidden shadow-inner">
+                  <div className="absolute top-0 right-0 w-32 h-32 bg-indigo-600/10 rounded-full blur-2xl pointer-events-none" />
+                  
+                  <div className="flex items-center justify-between">
+                    <div className="space-y-0.5">
+                      <p className="text-[10px] text-indigo-400 uppercase font-black tracking-widest flex items-center gap-1">
+                        <i className="fas fa-compact-disc animate-spin" /> Live Audio Playback Player
+                      </p>
+                      <h5 className="text-[11px] font-bold text-slate-300 truncate max-w-[320px]">
+                        {detailedFeedbackItem.recording.split("/").pop() || "recording_track.mp3"}
+                      </h5>
+                    </div>
+
+                    {audioPlaying && activeAudioUrl === detailedFeedbackItem.recording && (
+                      <div className="flex items-end gap-0.5 h-5 px-1.5">
+                        <div className="sound-bar" style={{ animation: "soundWave 1.2s ease-in-out infinite" }} />
+                        <div className="sound-bar" style={{ animation: "soundWave 0.8s ease-in-out infinite 0.15s" }} />
+                        <div className="sound-bar" style={{ animation: "soundWave 1.4s ease-in-out infinite 0.30s" }} />
+                        <div className="sound-bar" style={{ animation: "soundWave 1.0s ease-in-out infinite 0.45s" }} />
+                      </div>
+                    )}
+                  </div>
+
+                  {/* Range Slider for progression tracker */}
+                  <div className="space-y-1">
+                    <input
+                      type="range"
+                      min="0"
+                      max="100"
+                      value={activeAudioUrl === detailedFeedbackItem.recording ? audioProgress : 0}
+                      onChange={(e) => {
+                        const pct = parseFloat(e.target.value);
+                        if (audioRef.current && audioRef.current.duration) {
+                          audioRef.current.currentTime = (pct / 100) * audioRef.current.duration;
+                          setAudioProgress(pct);
+                        }
+                      }}
+                      disabled={activeAudioUrl !== detailedFeedbackItem.recording}
+                      className="w-full accent-indigo-500 h-1 bg-slate-800 rounded-lg cursor-pointer transition-all hover:bg-slate-700"
+                    />
+                    <div className="flex justify-between text-[9px] font-bold text-slate-400 font-mono">
+                      <span>{activeAudioUrl === detailedFeedbackItem.recording ? (() => {
+                        const secs = audioRef.current?.currentTime || 0;
+                        const mins = Math.floor(secs / 60);
+                        const remainder = Math.floor(secs % 60);
+                        return `${mins}:${remainder < 10 ? '0' : ''}${remainder}`;
+                      })() : "0:00"}</span>
+                      <span>{activeAudioUrl === detailedFeedbackItem.recording ? (() => {
+                        const secs = audioDuration || 0;
+                        const mins = Math.floor(secs / 60);
+                        const remainder = Math.floor(secs % 60);
+                        return `${mins}:${remainder < 10 ? '0' : ''}${remainder}`;
+                      })() : "0:00"}</span>
+                    </div>
+                  </div>
+
+                  {/* Playback Buttons Layout */}
+                  <div className="flex items-center justify-between gap-4">
+                    <div className="flex items-center gap-2">
+                      {/* Rewind */}
+                      <button
+                        onClick={() => {
+                          if (audioRef.current) {
+                            audioRef.current.currentTime = Math.max(0, audioRef.current.currentTime - 10);
+                          }
+                        }}
+                        className="p-2 bg-slate-900 hover:bg-slate-800 text-slate-300 hover:text-white rounded-full transition-all border border-slate-800 active:scale-90"
+                        title="Rewind 10 Seconds"
+                      >
+                        <i className="fas fa-backward text-[10px]" />
+                      </button>
+
+                      {/* Main Play Action */}
+                      <button
+                        onClick={() => {
+                          if (detailedFeedbackItem && detailedFeedbackItem.recording) {
+                            handlePlayRecording(detailedFeedbackItem.recording);
+                          }
+                        }}
+                        className="p-3 bg-indigo-600 hover:bg-indigo-700 text-white rounded-full transition-all flex items-center justify-center shadow-lg active:scale-90"
+                      >
+                        {audioPlaying && activeAudioUrl === detailedFeedbackItem.recording ? (
+                          <i className="fas fa-pause text-xs" />
+                        ) : audioLoading && activeAudioUrl === detailedFeedbackItem.recording ? (
+                          <div className="animate-spin inline-block w-3.5 h-3.5 border-2 border-white border-t-transparent rounded-full" />
+                        ) : (
+                          <i className="fas fa-play text-xs pl-0.5" />
+                        )}
+                      </button>
+
+                      {/* Fast Forward */}
+                      <button
+                        onClick={() => {
+                          if (audioRef.current) {
+                            audioRef.current.currentTime = Math.min(audioRef.current.duration || 0, audioRef.current.currentTime + 10);
+                          }
+                        }}
+                        className="p-2 bg-slate-900 hover:bg-slate-805 text-slate-300 hover:text-white rounded-full transition-all border border-slate-800 active:scale-90"
+                        title="Forward 10 Seconds"
+                      >
+                        <i className="fas fa-forward text-[10px]" />
+                      </button>
+                    </div>
+
+                    {/* Volume and download Controls */}
+                    <div className="flex items-center gap-3">
+                      <div className="flex items-center gap-1 bg-slate-900 p-1 px-2 rounded-lg border border-slate-800">
+                        <i className="fas fa-volume-up text-[10px] text-slate-500" />
+                        <input
+                          type="range"
+                          min="0"
+                          max="1"
+                          step="0.05"
+                          value={audioVolume}
+                          onChange={(e) => handleAudioVolumeChange(parseFloat(e.target.value))}
+                          className="w-12 h-1 accent-indigo-500 cursor-pointer"
+                          title="Volume Control"
+                        />
+                      </div>
+
+                      {/* Download option */}
+                      <button
+                        onClick={() => {
+                          const link = document.createElement("a");
+                          link.href = detailedFeedbackItem.recording;
+                          link.target = "_blank";
+                          link.setAttribute("download", `recording_${detailedFeedbackItem.leadId || Date.now()}.mp3`);
+                          document.body.appendChild(link);
+                          link.click();
+                          document.body.removeChild(link);
+                        }}
+                        className="p-2 bg-emerald-600/20 hover:bg-emerald-650/40 text-emerald-400 hover:text-white rounded-lg border border-emerald-500/20 transition-all flex items-center justify-center active:scale-90 text-[10px] gap-1.5 font-bold cursor-pointer"
+                        title="Download Recording MP3"
+                      >
+                        <i className="fas fa-download" /> Download Call
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              ) : (
+                <div className="bg-slate-50 dark:bg-slate-950 p-4 rounded-2xl border text-center text-slate-400 text-xs font-semibold">
+                  <i className="fas fa-unlink text-slate-300 block text-lg mb-1" />
+                  No source voice recording (MP3 Link) connected or captured for this call review.
+                </div>
+              )}
+            </div>
+
+            {/* Modal Footer */}
+            <div className="bg-slate-50 dark:bg-slate-950 p-4 border-t border-slate-100 dark:border-slate-850 flex justify-end gap-2">
+              <button
+                onClick={() => setDetailedFeedbackItem(null)}
+                className="py-1.5 px-4 bg-slate-900 hover:bg-slate-850 text-white font-bold text-[11px] rounded-lg cursor-pointer"
+              >
+                Close Dialogue
+              </button>
             </div>
           </div>
         </div>

@@ -1,4 +1,5 @@
 import express from "express";
+import { GoogleGenAI, Type } from "@google/genai";
 
 const DEFAULT_GOOGLE_CHAT_WEBHOOK_URL = "https://chat.googleapis.com/v1/spaces/AAQAkJ1wo54/messages?key=AIzaSyDdI0hCZtE6vySjMm-WEfRq3CPzqKqqsHI&token=ilUMo15kYUs0WqZZruUUyi-uo_chTWNfv3ar9kipxFM";
 const DEFAULT_SUPERVISOR_WEBHOOK = "https://chat.googleapis.com/v1/spaces/AAQAZWpi318/messages?key=AIzaSyDdI0hCZtE6vySjMm-WEfRq3CPzqKqqsHI&token=40vCLoUW2NTop_xoNLXlk6zE66Ey3NW3tMn7Rq2QrBs";
@@ -167,6 +168,115 @@ app.get("/api/proxy-recording", async (req, res) => {
     res.send(buffer);
   } catch (error: any) {
     console.error("[Audio Proxy] Error processing streaming request:", error);
+    res.status(500).json({ success: false, error: error.message || String(error) });
+  }
+});
+
+// API Route: AI AOO Performance Classification & Comparison Analysis
+app.post("/api/ai-aoo-analysis", async (req, res) => {
+  try {
+    const { currentWeekFeedbacks, previousWeekFeedbacks, repName, department } = req.body;
+    
+    const apiKey = process.env.GEMINI_API_KEY;
+    if (!apiKey) {
+      return res.status(400).json({
+        success: false,
+        error: "GEMINI_API_KEY environment variable is not configured. Please add the secret key in the Secrets / Settings panel of AI Studio."
+      });
+    }
+
+    const ai = new GoogleGenAI({
+      apiKey,
+      httpOptions: {
+        headers: {
+          "User-Agent": "aistudio-build",
+        },
+      },
+    });
+
+    const formatFeedbacks = (list: any[]) => {
+      if (!Array.isArray(list)) return [];
+      return list.map(f => ({
+        date: f.date || "N/A",
+        tab: f.tabName || f.sheetName || "N/A",
+        score: f.score || f.qaPassed || "N/A",
+        leadId: f.leadId || "N/A",
+        aoo: f.aoo || "N/A",
+        comments: (f.feedbackText || f.qaFeedback || f.comments || "").substring(0, 150)
+      }));
+    };
+
+    const currentFormatted = formatFeedbacks(currentWeekFeedbacks);
+    const previousFormatted = formatFeedbacks(previousWeekFeedbacks);
+
+    const prompt = `
+You are an expert AI Performance and Quality Assurance (QA) Analyst. Analyze the Agent Order Outcome (AOO) records for representative ${repName || "Agent"} in the ${department || "Customer Retention"} department.
+We have QA data from two periods:
+1) Current Week (Searched/Selected Period):
+${JSON.stringify(currentFormatted, null, 2)}
+
+2) Previous Week (The preceding week):
+${JSON.stringify(previousFormatted, null, 2)}
+
+Identify all instances of Agent Order Outcomes (AOOs) in both weeks. Group and categorize them into clean, standardized categories of negative behaviors or indicators (e.g., Call Avoidance, Dead Air, Disposition Error, Compliance Failure, Lack of Pitch/Effort, Standard Saves Flow Deviation, Tone/De-escalation issue, etc.). If there are positive/satisfactory outcomes, you can also have a category like "Successful Save / Good Disposition" if appropriate, but focusing primarily on why calls failed or needed coaching (AOO issues).
+
+For each standardized category, provide:
+- Standardized Category Name (e.g. Call Avoidance)
+- The Count of occurrences in the Current Week.
+- The Count of occurrences in the Previous Week.
+- Explanation: bulleted trends, behaviors, or improvements observed between the weeks.
+- Examples: 2-3 specific short examples (with Lead ID if available).
+
+Also provide a brief high-level summary paragraph of their performance trend, comparing the two weeks (e.g., "improvement in Call Avoidance, but regression on Dead Air..."), and 3-4 bulleted Coaching Directives for the Supervisor to action for this representative.
+
+You MUST return a JSON response matching the following schema.
+`;
+
+    const response = await ai.models.generateContent({
+      model: "gemini-3.5-flash",
+      contents: prompt,
+      config: {
+        responseMimeType: "application/json",
+        responseSchema: {
+          type: Type.OBJECT,
+          properties: {
+            categories: {
+              type: Type.ARRAY,
+              items: {
+                type: Type.OBJECT,
+                properties: {
+                  name: { type: Type.STRING },
+                  currentCount: { type: Type.INTEGER },
+                  previousCount: { type: Type.INTEGER },
+                  explanation: { type: Type.STRING },
+                  examples: {
+                    type: Type.ARRAY,
+                    items: { type: Type.STRING }
+                  }
+                },
+                required: ["name", "currentCount", "previousCount", "explanation", "examples"]
+              }
+            },
+            summary: { type: Type.STRING },
+            coachingDirectives: {
+              type: Type.ARRAY,
+              items: { type: Type.STRING }
+            }
+          },
+          required: ["categories", "summary", "coachingDirectives"]
+        }
+      }
+    });
+
+    const resultText = response.text;
+    if (!resultText) {
+      throw new Error("Empty response returned from Gemini.");
+    }
+
+    const data = JSON.parse(resultText);
+    res.json({ success: true, analysis: data });
+  } catch (error: any) {
+    console.error("[AOO AI Analysis Error]:", error);
     res.status(500).json({ success: false, error: error.message || String(error) });
   }
 });
