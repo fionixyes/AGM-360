@@ -280,6 +280,8 @@ export default function HRToolsDashboard({ token, supervisorName, supervisorEmai
   const [coachingIncludeDoc, setCoachingIncludeDoc] = useState(true);
   const [coachingDocUrl, setCoachingDocUrl] = useState<string | null>(null);
   const [coachingResults, setCoachingResults] = useState<any | null>(null);
+  const [showCoachingPreviewModal, setShowCoachingPreviewModal] = useState(false);
+  const [previewHtml, setPreviewHtml] = useState("");
 
   // Settings & Sysowner Spreadsheet Management States
   const [selectedConfigSupEmail, setSelectedConfigSupEmail] = useState(supervisorEmail || "");
@@ -1037,6 +1039,27 @@ export default function HRToolsDashboard({ token, supervisorName, supervisorEmai
     } finally {
       setLoading(false);
     }
+  };
+
+  const handleCoachingEmailPreview = () => {
+    const rep = getCoachingSelectedRep();
+    if (!rep) {
+      onAlert("Please select a candidate representative first.", "info");
+      return;
+    }
+    const selectedFeedbacks = coachingFeedbacks.filter((_, idx) => selectedQCItems.includes(idx));
+    
+    // In preview mode we don't call createCoachingReportDoc to prevent generating spam files.
+    // Instead, we pass a mocked URL if coachingIncludeDoc is checked, so the user can see how it will render.
+    const mockDocUrl = coachingIncludeDoc ? "https://docs.google.com/document/d/mock-coaching-report-doc-id/edit" : null;
+    
+    let renderedHtml = generateCoachingHTMLBody(rep.name, selectedFeedbacks, mockDocUrl);
+    // In browser preview, we allow inline base64 images relative to the CID reference
+    if (signatureBase64) {
+      renderedHtml = renderedHtml.replace(/src="cid:signature"/g, `src="${signatureBase64}"`);
+    }
+    setPreviewHtml(renderedHtml);
+    setShowCoachingPreviewModal(true);
   };
 
   const handleSubmitSimpleTrackCoaching = async (createDraft: boolean) => {
@@ -3432,8 +3455,18 @@ export default function HRToolsDashboard({ token, supervisorName, supervisorEmai
 
                               <div className="space-y-2 pt-2 border-t border-slate-100/60 dark:border-slate-850">
                                 <div className="grid grid-cols-2 gap-2 text-center">
-                                  <div className="bg-slate-50 dark:bg-slate-950 p-1 rounded-lg">
-                                    <div className="text-[14px] font-black text-indigo-600 dark:text-indigo-400">{currentVal}</div>
+                                  <div className="bg-slate-50 dark:bg-slate-950 p-1 rounded-lg flex flex-col justify-center items-center">
+                                    <div className="text-[14px] font-black text-indigo-600 dark:text-indigo-400 flex items-center justify-center gap-1">
+                                      <span>{currentVal}</span>
+                                      {diff !== 0 && (
+                                        <i 
+                                          className={`fas ${diff > 0 ? "fa-arrow-up" : "fa-arrow-down"} text-[10px] ${
+                                            cat.trendType === "improvement" ? "text-emerald-500" : "text-red-500"
+                                          }`} 
+                                          title={cat.trendType === "improvement" ? "Positive Trend comparison" : "Negative Trend comparison"}
+                                        />
+                                      )}
+                                    </div>
                                     <div className="text-[8px] uppercase font-bold text-slate-400">Current Week</div>
                                   </div>
                                   <div className="bg-slate-50 dark:bg-slate-950 p-1 rounded-lg">
@@ -3837,6 +3870,16 @@ export default function HRToolsDashboard({ token, supervisorName, supervisorEmai
                 </button>
 
                 <div className="w-full md:w-auto flex flex-col md:flex-row gap-3">
+                  <button
+                    type="button"
+                    onClick={handleCoachingEmailPreview}
+                    disabled={loading}
+                    className="py-2.5 px-6 border border-amber-500/30 text-amber-600 hover:bg-amber-50 dark:hover:bg-amber-950/20 text-xs font-bold uppercase rounded-xl transition-all flex items-center justify-center gap-1.5"
+                  >
+                    <i className="fas fa-eye" />
+                    <span>Preview Email</span>
+                  </button>
+
                   <button
                     onClick={() => handleSubmitSimpleTrackCoaching(true)}
                     disabled={loading}
@@ -4907,6 +4950,99 @@ export default function HRToolsDashboard({ token, supervisorName, supervisorEmai
                 className="py-1.5 px-4 bg-slate-900 hover:bg-slate-850 text-white font-bold text-[11px] rounded-lg cursor-pointer"
               >
                 Close Dialogue
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* COACHING EMAIL PREVIEW RENDERING MODAL */}
+      {showCoachingPreviewModal && (
+        <div className="fixed inset-0 bg-black/60 backdrop-blur-xs flex items-center justify-center z-[10000] p-4 animate-fadeIn">
+          <div className="bg-white dark:bg-slate-900 rounded-2xl shadow-2xl max-w-4xl w-full overflow-hidden border dark:border-slate-800 flex flex-col h-[90vh]">
+            {/* Modal Header */}
+            <div className="bg-slate-900 text-white p-4 font-bold flex justify-between items-center">
+              <span className="flex items-center gap-2">
+                <i className="fas fa-eye text-amber-400" /> Coaching Follow-Up Email Rendered Preview
+              </span>
+              <button
+                type="button"
+                onClick={() => setShowCoachingPreviewModal(false)}
+                className="text-white/85 hover:text-white hover:scale-110 active:scale-95 transition-all text-sm font-bold cursor-pointer inline-flex items-center justify-center p-1 rounded-full hover:bg-white/10"
+                title="Close"
+              >
+                ✕
+              </button>
+            </div>
+
+            {/* Modal Content */}
+            <div className="p-5 flex-1 bg-slate-50 dark:bg-slate-950 overflow-y-auto flex flex-col space-y-4">
+              <div className="bg-indigo-50 dark:bg-indigo-950/40 border border-indigo-100 dark:border-indigo-900/40 p-4 rounded-xl flex items-start gap-3 text-xs shadow-xs">
+                <i className="fas fa-info-circle text-indigo-500 text-base mt-0.5 flex-shrink-0" />
+                <div className="text-slate-650 dark:text-slate-300 leading-relaxed font-semibold space-y-1">
+                  <p>
+                    Verify layout structure, metrics, supervisor branding, and optional base64 signature attachments before committing transmission.
+                  </p>
+                  <div className="pt-1.5 border-t border-indigo-100 dark:border-indigo-900/30 text-[11px] grid grid-cols-1 md:grid-cols-3 gap-y-1 gap-x-4">
+                    <p>
+                      <strong className="text-indigo-500 dark:text-indigo-400">Recipient Delivery:</strong>{" "}
+                      <span className="font-mono text-slate-700 dark:text-slate-300">{coachingToEmail}</span>
+                    </p>
+                    <p>
+                      <strong className="text-indigo-500 dark:text-indigo-400">CC Addresses:</strong>{" "}
+                      <span className="font-mono text-slate-700 dark:text-slate-300">{coachingCcEmail || "None"}</span>
+                    </p>
+                    <p>
+                      <strong className="text-indigo-500 dark:text-indigo-400">Subject Line:</strong>{" "}
+                      <span className="text-slate-700 dark:text-slate-300 font-bold col-span-3">
+                        {coachingSubject.replace(/\{\{RepName\}\}/gi, getCoachingSelectedRep()?.name || "")}
+                      </span>
+                    </p>
+                  </div>
+                </div>
+              </div>
+
+              {/* Encapsulated Content Visual */}
+              <div className="flex-1 min-h-[350px] border dark:border-slate-800 rounded-xl overflow-hidden bg-white shadow-inner flex flex-col">
+                <iframe
+                  srcDoc={previewHtml}
+                  className="w-full h-full flex-1 border-none"
+                  title="Rendered Email Follow-Up Follows"
+                />
+              </div>
+            </div>
+
+            {/* Modal Footer */}
+            <div className="bg-slate-50 dark:bg-slate-950 p-4 border-t border-slate-100 dark:border-slate-850 flex justify-end gap-3.5">
+              <button
+                type="button"
+                onClick={() => setShowCoachingPreviewModal(false)}
+                className="py-2 px-5 bg-slate-200 hover:bg-slate-300 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-750 dark:text-slate-250 font-bold text-xs uppercase rounded-xl transition-all"
+              >
+                Close Preview
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  setShowCoachingPreviewModal(false);
+                  handleSubmitSimpleTrackCoaching(true);
+                }}
+                className="py-2 px-5 bg-slate-800 hover:bg-slate-900 dark:bg-slate-750 dark:hover:bg-slate-700 text-white font-bold text-xs uppercase rounded-xl transition-all shadow-sm flex items-center gap-1"
+              >
+                📝 Save as Gmail Draft
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  setShowCoachingPreviewModal(false);
+                  handleSubmitSimpleTrackCoaching(false);
+                }}
+                className="py-2 px-6 bg-indigo-600 hover:bg-indigo-700 text-white font-black text-xs uppercase rounded-xl transition-all shadow-md flex items-center justify-center gap-1.5 active:scale-98"
+              >
+                <i className="fas fa-paper-plane" />
+                <span>Transmit & Send Live</span>
               </button>
             </div>
           </div>
