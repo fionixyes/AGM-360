@@ -368,20 +368,17 @@ export function calculateInboundSaves(
 }
 
 function buildInboundSavesTextReport(teamData: any, global: any, floorRow: any): string {
-  const W = 25;
-  const sep = () => "━".repeat(W);
-  const sectionHeader = (label: string) => `${sep()}\n${label}\n${sep()}`;
+  const sep = "━━━━━━━━━━━━━━";
   const estTime = new Date().toLocaleString("en-US", { timeZone: "America/New_York" }) + " (EST)";
 
-  let out = sectionHeader("📋 INBOUND SAVES REPORT") + "\n";
-  out += `Generated: ${estTime}\n\n`;
+  let out = `📋 INBOUND SAVES FINAL REPORT\nGenerated: ${estTime}\n${sep}\n\n`;
 
   const order = ["InternalCS", "InternalCSSV", "InternalCSGR", "InternalCSFA"];
   for (const key of order) {
     const t = teamData[key];
     if (!t) continue;
 
-    out += sectionHeader(`▸ ${t.name.toUpperCase()}`) + "\n";
+    out += `▸ ${t.name.toUpperCase()}\n`;
     for (const a of t.agents) {
       const agentTotal = a.pac + a.cc + a.upsell;
       out += `• ${a.name}: ${agentTotal} – PAC ${a.pac} | CC ${a.cc}\n`;
@@ -391,14 +388,14 @@ function buildInboundSavesTextReport(teamData: any, global: any, floorRow: any):
     const saves = t.metrics.saves;
     const pct = calls ? ((saves / calls) * 100).toFixed(2) : "0";
 
-    out += `\n📊 TEAM METRICS\n📈 ${pct}%\n📞 Calls: ${calls}\n❌ Cancel: ${t.metrics.cancel}\n⚡ Same-day cancel: ${t.metrics.sameDayCancel}\n💰 Refund/Cancel: ${t.metrics.refundCancel}\n🚫 GI/NP: ${t.metrics.giNp}\n📱 Dialer Saves: ${t.metrics.dialerSaves}\n✅ Saves: ${saves}\n\n`;
+    out += `\n📊 TEAM METRICS\n📈 ${pct}%\n📞 Calls: ${calls}\n❌ Cancel: ${t.metrics.cancel}\n⚡ Same-day cancel: ${t.metrics.sameDayCancel}\n💰 Refund/Cancel: ${t.metrics.refundCancel}\n🚫 GI/NP: ${t.metrics.giNp}\n📱 Dialer Saves: ${t.metrics.dialerSaves}\n✅ Saves: ${saves}\n`;
+    out += `${sep}\n\n`;
   }
 
   const savePct = floorRow?.totalPct || 0;
   const droppedPct = global.totalCalls ? ((global.dropped / global.totalCalls) * 100).toFixed(2) : "0";
 
-  out += sectionHeader("⭐ FLOOR TOTALS") + "\n";
-  out += `✅ Total Saves: ${floorRow.total}\n📞 Total Calls: ${floorRow.totalCalls}\n📈 Save Percentage: ${savePct}%\n📉 Dropped Percentage: ${droppedPct}%\n💳 CC: ${global.cc}\n💵 PAC: ${global.pac}`;
+  out += `⭐ FLOOR SUMMARY\n✅ Total Saves: ${floorRow.total}\n📞 Total Calls: ${floorRow.totalCalls}\n📈 Save Percentage: ${savePct}%\n📉 Dropped Percentage: ${droppedPct}%\n💳 CC: ${global.cc}\n💵 PAC: ${global.pac}`;
 
   return out.trim();
 }

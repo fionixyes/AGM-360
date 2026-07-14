@@ -129,11 +129,11 @@ export default function RefundCalculator({
       const tot = calculateRowTotal(r);
       const trialVal = parseFloat(r.trialFee) || 0;
       if (r.isTrialOnly) {
-        return `${r.order} - ${formatMoney(trialVal)} = ${formatMoney(tot)}`;
+        return `${r.order}- ${formatMoney(trialVal)} = ${formatMoney(tot)}`;
       } else if (trialVal > 0) {
-        return `${r.order} - ${formatMoney(parseFloat(r.amount) || 0)} - x${r.months} + ${formatMoney(trialVal)} = ${formatMoney(tot)}`;
+        return `${r.order}- ${formatMoney(parseFloat(r.amount) || 0)} - x${r.months} + ${formatMoney(trialVal)} = ${formatMoney(tot)}`;
       } else {
-        return `${r.order} - ${formatMoney(parseFloat(r.amount) || 0)} - x${r.months} = ${formatMoney(tot)}`;
+        return `${r.order}- ${formatMoney(parseFloat(r.amount) || 0)} - x${r.months} = ${formatMoney(tot)}`;
       }
     });
 
@@ -148,7 +148,7 @@ export default function RefundCalculator({
     const text = rows
       .map(r => {
         const tot = calculateRowTotal(r);
-        return `${r.order} - ${formatMoney(tot)}`;
+        return `${r.order}- ${formatMoney(tot)}`;
       })
       .join("\n");
     navigator.clipboard.writeText(text).then(

@@ -120,11 +120,44 @@ export default function InboundSavesPanel({ token, onAlert }: InboundSavesPanelP
 
   const getInitialHtml = () => {
     if (!savesResult) return "";
-    return (savesResult.view3.textReport || "")
-      .replace(/&/g, "&amp;")
-      .replace(/</g, "&lt;")
-      .replace(/>/g, "&gt;")
-      .replace(/\n/g, "<br />");
+    const rawText = savesResult.view3.textReport || "";
+    const lines = rawText.split("\n");
+    const processedLines = lines.map(line => {
+      const trimmed = line.trim();
+      const upper = trimmed.toUpperCase();
+      
+      // Escape HTML characters safely first
+      const escaped = line
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;");
+
+      if (upper.includes("📋 INBOUND SAVES FINAL REPORT")) {
+        return `<span style="color: #ef5350;"><strong>${escaped}</strong></span>`;
+      }
+      if (upper.startsWith("GENERATED:")) {
+        return `<span style="color: #ffc107;"><strong><em>${escaped}</em></strong></span>`;
+      }
+      if (upper.includes("▸ SAVENGERS")) {
+        return `<span style="color: #ef5350;"><strong>${escaped}</strong></span>`;
+      }
+      if (upper.includes("▸ SHARKS")) {
+        return `<span style="color: #2196f3;"><strong>${escaped}</strong></span>`;
+      }
+      if (upper.includes("▸ ELITE")) {
+        return `<span style="color: #ffc107;"><strong>${escaped}</strong></span>`;
+      }
+      if (upper.includes("▸ AGM STARS") || upper.includes("▸ STARS")) {
+        return `<span style="color: #9e9e9e;"><strong>${escaped}</strong></span>`;
+      }
+      if (upper.includes("⭐ FLOOR SUMMARY")) {
+        return `<span style="color: #4caf50;"><strong>${escaped}</strong></span>`;
+      }
+
+      return escaped;
+    });
+
+    return processedLines.join("<br />");
   };
 
   // Populate or restore editor on mount, compiling a new report, or tab changes

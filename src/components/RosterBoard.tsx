@@ -11,10 +11,23 @@ interface RosterBoardProps {
 const DAYS = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
 const DAY_LABELS = { Monday: "Mon", Tuesday: "Tue", Wednesday: "Wed", Thursday: "Thu", Friday: "Fri", Saturday: "Sat", Sunday: "Sun" };
 
+function formatTo12Hour(timeStr: string): string {
+  if (!timeStr) return "";
+  const parts = timeStr.trim().split(":");
+  if (parts.length < 2) return timeStr;
+  let hours = parseInt(parts[0], 10);
+  const minutes = parts[1];
+  const ampm = hours >= 12 ? "PM" : "AM";
+  hours = hours % 12;
+  hours = hours ? hours : 12; // '0' should be '12'
+  return `${hours}:${minutes} ${ampm}`;
+}
+
 export default function RosterBoard({ token, onAlert }: RosterBoardProps) {
   const [loading, setLoading] = useState(false);
   const [roster, setRoster] = useState<RosterSlot[]>([]);
   const [filterDay, setFilterDay] = useState<string>("all");
+  const [searchQuery, setSearchQuery] = useState("");
   const [currentTimeEST, setCurrentTimeEST] = useState("");
   const [activeSlot, setActiveSlot] = useState<any | null>(null);
   const [nextSlot, setNextSlot] = useState<any | null>(null);
@@ -54,8 +67,11 @@ export default function RosterBoard({ token, onAlert }: RosterBoardProps) {
       });
       setCurrentTimeEST(estStr);
 
-      const dayIdx = now.getDay();
-      const currentDayName = DAYS[dayIdx === 0 ? 6 : dayIdx - 1]; // EST Day Name offset
+      const estDayStr = now.toLocaleString("en-US", {
+        timeZone: "America/New_York",
+        weekday: "long"
+      });
+      const currentDayName = estDayStr;
 
       if (roster.length === 0) return;
 
@@ -236,13 +252,13 @@ export default function RosterBoard({ token, onAlert }: RosterBoardProps) {
               animate={{ opacity: 1 }}
               className="text-[11px] opacity-90 mt-2 font-mono bg-sky-900/45 p-1 px-2.5 rounded border border-white/5 inline-block w-fit text-left text-sky-100"
             >
-              Role Shift Interval: <span className="font-bold text-yellow-350">{activeSlot.startTime} – {activeSlot.endTime}</span> (EST)
+              Role Shift Interval: <span className="font-bold text-yellow-350">{formatTo12Hour(activeSlot.startTime)} – {formatTo12Hour(activeSlot.endTime)}</span> (EST)
             </motion.div>
           )}
         </div>
 
         {/* NEXT UP IN SCHEDULE */}
-        <div className="flex-1 bg-black/20 backdrop-blur-xs border border-white/5 p-4 rounded-xl z-10 flex flex-col justify-between text-center lg:text-left">
+        <div className="flex-1 bg-black/20 backdrop-blur-xs border border-white/5 p-4 rounded-xl z-10 flex flex-col justify-between text-center lg:text-left transition-all hover:bg-black/30">
           <div>
             <span className="inline-flex items-center gap-1 bg-amber-500 text-white font-bold text-[10px] tracking-widest px-2 py-0.5 rounded uppercase shadow-xs">
               Next Up
@@ -263,7 +279,7 @@ export default function RosterBoard({ token, onAlert }: RosterBoardProps) {
           </div>
           {nextSlot ? (
             <div className="text-[11px] opacity-90 mt-2 font-mono bg-black/20 p-1 px-2.5 rounded border border-white/5 inline-block w-fit text-left text-amber-100">
-              Role Shift Interval: <span className="font-bold text-amber-300">{nextSlot.startTime} – {nextSlot.endTime}</span> (EST)
+              Role Shift Interval: <span className="font-bold text-amber-300">{formatTo12Hour(nextSlot.startTime)} – {formatTo12Hour(nextSlot.endTime)}</span> (EST)
             </div>
           ) : (
             <div className="text-[11px] opacity-75 mt-2 font-mono italic">
@@ -273,8 +289,8 @@ export default function RosterBoard({ token, onAlert }: RosterBoardProps) {
         </div>
 
         {/* TIME RETENTION BLOCKS COUNTER */}
-        <div className="flex flex-col justify-between items-center bg-black/35 backdrop-blur border border-white/10 p-4 rounded-xl min-w-[280px] text-center z-10 w-full lg:w-auto divide-y divide-white/10 gap-3">
-          <div className="w-full pb-3 text-center">
+        <div className="flex flex-col justify-center items-center bg-black/35 backdrop-blur border border-white/10 p-5 rounded-xl min-w-[280px] text-center z-10 w-full lg:w-auto gap-3 transition-all hover:bg-black/45">
+          <div className="w-full text-center">
             <span className="text-[10px] font-black tracking-widest uppercase opacity-85 text-sky-200 mb-1.5 block">Shift Time Left (Expires):</span>
             {activeSlot ? (
               <div className="flex items-center gap-1.5 justify-center font-mono">
@@ -313,56 +329,54 @@ export default function RosterBoard({ token, onAlert }: RosterBoardProps) {
               </div>
             )}
           </div>
-
-          <div className="w-full pt-2.5 text-center">
-            <span className="text-[10px] font-black tracking-widest uppercase opacity-85 text-amber-200 mb-1.5 block">Time Left to Start (Next Shift):</span>
-            {nextSlot ? (
-              <div className="flex items-center gap-1.5 justify-center font-mono">
-                <div className="text-center">
-                  <span className="text-2xl font-bold font-mono text-amber-300">{nextShiftTimeLeft.hours}</span>
-                  <div className="text-[8px] uppercase tracking-wider opacity-65 text-amber-200/75">Hrs</div>
-                </div>
-                <span className="text-xl font-light opacity-50 text-amber-300/50">:</span>
-                <div className="text-center">
-                  <span className="text-2xl font-bold font-mono text-amber-300">{nextShiftTimeLeft.minutes}</span>
-                  <div className="text-[8px] uppercase tracking-wider opacity-65 text-amber-200/75">Mins</div>
-                </div>
-                <span className="text-xl font-light opacity-50 text-amber-300/50">:</span>
-                <div className="text-center">
-                  <span className="text-2xl font-bold font-mono text-amber-300">{nextShiftTimeLeft.seconds}</span>
-                  <div className="text-[8px] uppercase tracking-wider opacity-65 text-amber-200/75">Secs</div>
-                </div>
-              </div>
-            ) : (
-              <span className="text-[11px] text-slate-350 italic font-medium block mt-1">End of schedule today</span>
-            )}
-          </div>
         </div>
       </div>
 
       {/* Roster day filter options */}
       <div className="bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 p-6 rounded-2xl shadow-sm animate-fade-in">
         <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-4 mb-5 border-b border-slate-100 dark:border-slate-900 pb-4">
-          <div className="flex items-center gap-3">
+          <div className="flex flex-col sm:flex-row sm:items-center gap-3 w-full justify-between">
             <h4 className="font-bold text-gray-700 dark:text-gray-300 uppercase text-xs tracking-wider flex items-center gap-1.5">
               📅 Floor shifts coordinates roster
             </h4>
-            <motion.button
-              whileHover={{ scale: 1.05 }}
-              whileTap={{ scale: 0.95 }}
-              onClick={() => setRosterVisible(!rosterVisible)}
-              className="text-[11px] font-bold text-sky-600 dark:text-sky-400 hover:text-sky-800 dark:hover:text-sky-300 flex items-center gap-1.5 px-3 py-1 rounded-lg bg-sky-50 dark:bg-slate-900 border border-sky-100 dark:border-slate-800 transition-all cursor-pointer shadow-2xs"
-            >
-              {rosterVisible ? (
-                <>
-                  <i className="fas fa-eye-slash" /> Hide Roster
-                </>
-              ) : (
-                <>
-                  <i className="fas fa-eye" /> Show Roster
-                </>
-              )}
-            </motion.button>
+            <div className="flex flex-wrap items-center gap-2 mt-2 sm:mt-0 w-full sm:w-auto">
+              <div className="relative flex-1 sm:flex-none sm:w-60">
+                <span className="absolute inset-y-0 left-0 flex items-center pl-2.5 pointer-events-none text-slate-400 dark:text-slate-500">
+                  <i className="fas fa-search text-[10px]" />
+                </span>
+                <input
+                  type="text"
+                  placeholder="Search supervisor name..."
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                  className="pl-7 pr-7 py-1 w-full bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl text-xs outline-none focus:border-sky-500 focus:ring-1 focus:ring-sky-500 font-medium transition-all shadow-2xs"
+                />
+                {searchQuery && (
+                  <button
+                    onClick={() => setSearchQuery("")}
+                    className="absolute inset-y-0 right-0 flex items-center pr-2 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200"
+                  >
+                    <i className="fas fa-times-circle text-[10px]" />
+                  </button>
+                )}
+              </div>
+              <motion.button
+                whileHover={{ scale: 1.05 }}
+                whileTap={{ scale: 0.95 }}
+                onClick={() => setRosterVisible(!rosterVisible)}
+                className="text-[11px] font-bold text-sky-600 dark:text-sky-400 hover:text-sky-800 dark:hover:text-sky-300 flex items-center gap-1.5 px-3 py-1 rounded-xl bg-sky-50 dark:bg-slate-900 border border-sky-100 dark:border-slate-800 transition-all cursor-pointer shadow-2xs"
+              >
+                {rosterVisible ? (
+                  <>
+                    <i className="fas fa-eye-slash" /> Hide Roster
+                  </>
+                ) : (
+                  <>
+                    <i className="fas fa-eye" /> Show Roster
+                  </>
+                )}
+              </motion.button>
+            </div>
           </div>
           
           <AnimatePresence>
@@ -433,10 +447,10 @@ export default function RosterBoard({ token, onAlert }: RosterBoardProps) {
                           initial={{ opacity: 0, y: 5 }}
                           animate={{ opacity: 1, y: 0 }}
                           transition={{ duration: 0.2, delay: Math.min(i * 0.015, 0.2) }}
-                          className="hover:bg-slate-50 dark:hover:bg-slate-800/40"
+                          className="hover:bg-slate-50 dark:hover:bg-slate-800/40 transition-colors"
                         >
-                          <td className="p-3 font-bold text-sky-600 dark:text-sky-400 font-mono bg-sky-50/30 dark:bg-slate-950/20 text-center">
-                            {slot.time}
+                          <td className="p-3 font-bold text-sky-600 dark:text-sky-400 font-mono bg-sky-50/30 dark:bg-slate-950/20 text-center select-none">
+                            {formatTo12Hour(slot.time)}
                           </td>
                           {DAYS.map(day => {
                             let agent = slot[day] || "";
@@ -445,13 +459,37 @@ export default function RosterBoard({ token, onAlert }: RosterBoardProps) {
                               agent = agent.replace("__MERGED__", "");
                             }
                             const isFiltered = filterDay !== "all" && filterDay !== day;
+                            
+                            // Live matching indicators
+                            const estDayStr = new Date().toLocaleString("en-US", {
+                              timeZone: "America/New_York",
+                              weekday: "long"
+                            });
+                            const isAgentActive = activeSlot && activeSlot.agent === agent && estDayStr === day;
+                            
+                            // Search filter queries
+                            const matchesSearch = searchQuery && agent.toLowerCase().includes(searchQuery.toLowerCase());
+                            const dimDueToSearch = searchQuery && !matchesSearch;
 
                             return (
                               <td
                                 key={day}
-                                className={`p-3 text-center transition-all ${isFiltered ? "opacity-25" : ""} ${isMerged ? "text-gray-400 opacity-60 font-medium" : "font-semibold text-slate-800 dark:text-white"}`}
+                                className={`p-3 text-center transition-all duration-200 ${isFiltered ? "opacity-25" : ""} ${isAgentActive ? "bg-emerald-500/10 dark:bg-emerald-500/5 font-extrabold border-2 border-emerald-500/80 rounded-xl" : ""} ${dimDueToSearch ? "opacity-15 blur-[0.5px]" : ""} ${matchesSearch ? "bg-amber-500/20 text-amber-900 dark:text-amber-200 font-extrabold border border-amber-500/45 rounded-xl scale-[1.01]" : ""} ${isMerged ? "text-gray-400 opacity-60 font-medium" : "font-semibold text-slate-800 dark:text-white"}`}
                               >
-                                {agent ? agent : "—"}
+                                {isAgentActive ? (
+                                  <span className="inline-flex items-center gap-1 bg-emerald-500 text-white font-black text-[10px] px-2.5 py-1 rounded-full shadow-sm animate-pulse">
+                                    <span className="w-1.5 h-1.5 bg-white rounded-full animate-ping" />
+                                    {agent}
+                                  </span>
+                                ) : matchesSearch ? (
+                                  <span className="bg-amber-500 text-slate-950 dark:text-slate-950 font-black px-2.5 py-0.5 rounded shadow-sm">
+                                    {agent}
+                                  </span>
+                                ) : agent ? (
+                                  agent
+                                ) : (
+                                  "—"
+                                )}
                               </td>
                             );
                           })}

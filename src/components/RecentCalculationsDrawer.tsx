@@ -9,7 +9,9 @@ export const saveRecentCalculation = (
   data: any
 ) => {
   try {
-    const raw = localStorage.getItem("agm_recent_calcs");
+    const email = typeof window !== "undefined" ? localStorage.getItem("agm_logged_email") || "guest" : "guest";
+    const key = `agm_recent_calcs_${email}`;
+    const raw = localStorage.getItem(key);
     let list: StoredCalculation[] = raw ? JSON.parse(raw) : [];
 
     const newItem: StoredCalculation = {
@@ -27,7 +29,7 @@ export const saveRecentCalculation = (
     list.unshift(newItem);
     list = list.slice(0, 5);
 
-    localStorage.setItem("agm_recent_calcs", JSON.stringify(list));
+    localStorage.setItem(key, JSON.stringify(list));
     window.dispatchEvent(new Event("agm_recent_calcs_changed"));
   } catch (err) {
     console.error("Failed to save calculation:", err);
@@ -49,7 +51,9 @@ export default function RecentCalculationsDrawer({
   // Load calculations initially and listen to modifications
   const loadList = () => {
     try {
-      const raw = localStorage.getItem("agm_recent_calcs");
+      const email = typeof window !== "undefined" ? localStorage.getItem("agm_logged_email") || "guest" : "guest";
+      const key = `agm_recent_calcs_${email}`;
+      const raw = localStorage.getItem(key);
       setCalcs(raw ? JSON.parse(raw) : []);
     } catch (err) {
       console.error("Error loading localStorage content", err);
@@ -67,8 +71,10 @@ export default function RecentCalculationsDrawer({
   const handleDeleteItem = (id: string, e: React.MouseEvent) => {
     e.stopPropagation();
     try {
+      const email = typeof window !== "undefined" ? localStorage.getItem("agm_logged_email") || "guest" : "guest";
+      const key = `agm_recent_calcs_${email}`;
       const filtered = calcs.filter(c => c.id !== id);
-      localStorage.setItem("agm_recent_calcs", JSON.stringify(filtered));
+      localStorage.setItem(key, JSON.stringify(filtered));
       setCalcs(filtered);
       onAlert("Removed item from calculations history", "info");
     } catch (err) {
@@ -79,7 +85,9 @@ export default function RecentCalculationsDrawer({
   const handleClearAll = () => {
     if (!confirm("Are you sure you want to clear your calculations history?")) return;
     try {
-      localStorage.removeItem("agm_recent_calcs");
+      const email = typeof window !== "undefined" ? localStorage.getItem("agm_logged_email") || "guest" : "guest";
+      const key = `agm_recent_calcs_${email}`;
+      localStorage.removeItem(key);
       setCalcs([]);
       onAlert("Calculations history cleared", "success");
     } catch (err) {

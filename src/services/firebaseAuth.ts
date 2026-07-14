@@ -1,5 +1,5 @@
 import { initializeApp } from "firebase/app";
-import { getAuth, signInWithPopup, GoogleAuthProvider, onAuthStateChanged, User } from "firebase/auth";
+import { getAuth, signInWithPopup, signInWithRedirect, getRedirectResult, GoogleAuthProvider, onAuthStateChanged, User } from "firebase/auth";
 import firebaseConfig from "../../firebase-applet-config.json";
 
 // Initialize Firebase App
@@ -27,6 +27,38 @@ export const initAuth = (
   onAuthSuccess?: (user: User, token: string) => void,
   onAuthFailure?: () => void
 ) => {
+  // Check for redirect login result first to capture token upon callback
+  if (typeof window !== "undefined") {
+    getRedirectResult(auth)
+      .then((result) => {
+        if (result) {
+          const credential = GoogleAuthProvider.credentialFromResult(result);
+          if (credential?.accessToken) {
+            cachedAccessToken = credential.accessToken;
+            localStorage.setItem("google_oauth_token", cachedAccessToken);
+            sessionStorage.setItem("agm_session_active", "true");
+            if (result.user && onAuthSuccess) {
+              onAuthSuccess(result.user, cachedAccessToken);
+            }
+          }
+        }
+      })
+      .catch((err) => {
+        console.error("Redirect login result error:", err);
+      });
+  }
+
+  // Handle browser session check: if not active (brand new browser instance), log out to keep active until closed.
+  if (typeof window !== "undefined") {
+    const isSessionActive = sessionStorage.getItem("agm_session_active") === "true";
+    if (!isSessionActive) {
+      // New browser session: clear credentials
+      localStorage.removeItem("google_oauth_token");
+      cachedAccessToken = null;
+      auth.signOut();
+    }
+  }
+
   return onAuthStateChanged(auth, async (user: User | null) => {
     if (user) {
       // Refresh local variable reference if not present but available in storage
@@ -37,9 +69,18 @@ export const initAuth = (
       if (cachedAccessToken) {
         if (onAuthSuccess) onAuthSuccess(user, cachedAccessToken);
       } else if (!isSigningIn) {
-        // Access token wasn't cached yet and not in storage
-        cachedAccessToken = null;
-        if (onAuthFailure) onAuthFailure();
+        // If logged in to Firebase but missing Google access token, try silent redirect to re-acquire token
+        try {
+          isSigningIn = true;
+          sessionStorage.setItem("agm_session_active", "true");
+          await signInWithRedirect(auth, provider);
+        } catch (err) {
+          console.error("Auto redirect sign-in failed:", err);
+          cachedAccessToken = null;
+          if (onAuthFailure) onAuthFailure();
+        } finally {
+          isSigningIn = false;
+        }
       }
     } else {
       cachedAccessToken = null;
@@ -64,6 +105,7 @@ export const googleSignIn = async (): Promise<{ user: User; accessToken: string 
     cachedAccessToken = credential.accessToken;
     if (typeof window !== "undefined") {
       localStorage.setItem("google_oauth_token", cachedAccessToken);
+      sessionStorage.setItem("agm_session_active", "true");
     }
     return { user: result.user, accessToken: cachedAccessToken };
   } catch (error: any) {
@@ -86,5 +128,6 @@ export const logout = async () => {
   cachedAccessToken = null;
   if (typeof window !== "undefined") {
     localStorage.removeItem("google_oauth_token");
+    sessionStorage.removeItem("agm_session_active");
   }
 };

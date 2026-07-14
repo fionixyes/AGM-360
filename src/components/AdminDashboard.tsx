@@ -17,7 +17,7 @@ interface AdminDashboardProps {
 }
 
 export default function AdminDashboard({ token, supervisorName, supervisorEmail, onAlert }: AdminDashboardProps) {
-  const [adminTab, setAdminTab] = useState<"monitor" | "emails" | "saves" | "floor" | "users" | "messages" | "hrTools" | "admins">("monitor");
+  const [adminTab, setAdminTab] = useState<"monitor" | "emails" | "saves" | "floor" | "users" | "messages" | "hrTools" | "admins" | "exceptionForm">("monitor");
   const [loadingAlerts, setLoadingAlerts] = useState(false);
   const [alerts, setAlerts] = useState<HighRefundAlert[]>([]);
   const [processingIdx, setProcessingIdx] = useState<number | null>(null);
@@ -28,7 +28,7 @@ export default function AdminDashboard({ token, supervisorName, supervisorEmail,
   const [newMsgText, setNewMsgText] = useState("");
   const [newMsgSeverity, setNewMsgSeverity] = useState<"info" | "warning" | "success" | "danger">("info");
   const [newMsgActive, setNewMsgActive] = useState(true);
-  const [speedLevel, setSpeedLevel] = useState<number>(getGloballyControlledSpeed);
+  const [speedLevel, setSpeedLevel] = useState<number>(0.5);
 
   useEffect(() => {
     setAnnouncements(getAnnouncements());
@@ -36,7 +36,7 @@ export default function AdminDashboard({ token, supervisorName, supervisorEmail,
 
   useEffect(() => {
     const handleSpeedChanged = () => {
-      setSpeedLevel(getGloballyControlledSpeed());
+      setSpeedLevel(0.5);
     };
     window.addEventListener("agm_broadcaster_speed_changed", handleSpeedChanged);
     return () => {
@@ -45,9 +45,7 @@ export default function AdminDashboard({ token, supervisorName, supervisorEmail,
   }, []);
 
   const handleSpeedLevelChange = (level: number) => {
-    setSpeedLevel(level);
-    saveGloballyControlledSpeed(level);
-    onAlert(`Global announcements scrolling speed updated to level ${level}.`, "success");
+    onAlert("Announcements scrolling speed is locked to x0.5 for perfect readability.", "info");
   };
 
   const handleAddMessage = (e: React.FormEvent) => {
@@ -213,7 +211,7 @@ export default function AdminDashboard({ token, supervisorName, supervisorEmail,
         <div className="flex flex-wrap gap-2 border-b border-gray-250 dark:border-slate-800 pb-2 border-dashed">
           {(() => {
             const isOwner = supervisorEmail.toLowerCase().trim() === "yenesome.samuel@agmarketingflorida.com";
-            const tabsList = ["monitor", "emails", "hrTools", "saves", "floor", "users", "messages"];
+            const tabsList = ["monitor", "emails", "hrTools", "saves", "floor", "users", "messages", "exceptionForm"];
             if (isOwner) {
               tabsList.push("admins");
             }
@@ -225,6 +223,7 @@ export default function AdminDashboard({ token, supervisorName, supervisorEmail,
               floor: "🏢 Floor support schedules",
               users: "👥 Representatives register",
               messages: "📢 Scrolling Banner Messages",
+              exceptionForm: "📋 AG Marketing Exception Form",
               admins: "🔑 Admin Registry Control"
             };
             return tabsList.map((tab: any) => (
@@ -375,6 +374,51 @@ export default function AdminDashboard({ token, supervisorName, supervisorEmail,
 
         {/* TAB 5: REPRESENTATIVE USER REGISTER DATABASE */}
         {adminTab === "users" && <UserManagement token={token} onAlert={onAlert} />}
+
+        {/* TAB 5.5: AG MARKETING EXCEPTION FORM EMBEDDED DASHBOARD */}
+        {adminTab === "exceptionForm" && (
+          <div id="exception-form-embedded-panel" className="bg-white dark:bg-slate-900 border-2 border-indigo-500 rounded-3xl p-6 shadow-xl w-full mx-auto font-sans flex flex-col gap-6 animate-fadeIn">
+            <div className="flex flex-col md:flex-row justify-between items-start md:items-center border-b dark:border-slate-800 pb-4 gap-4">
+              <div>
+                <h3 className="text-xl font-bold text-slate-850 dark:text-slate-150 flex items-center gap-2">
+                  <i className="fas fa-clipboard-list text-indigo-505 animate-pulse" /> AG Marketing Exception Form Dashboard
+                </h3>
+                <p className="text-xs text-slate-400 mt-0.5 font-bold">
+                  Submit and manage corporate operational exceptions and tracker reports directly from the supervisor workspace.
+                </p>
+              </div>
+            </div>
+
+            {/* Info section with external link fallback */}
+            <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center bg-slate-50 dark:bg-slate-950 p-4 rounded-2xl border border-slate-150 dark:border-slate-850 gap-4">
+              <div>
+                <h4 className="text-sm font-extrabold text-slate-800 dark:text-slate-200">
+                  AG Marketing Exception Google Form
+                </h4>
+                <p className="text-xs text-slate-400 mt-1">
+                  If the form does not display correctly below, use the quick-access button to open the form in a new tab.
+                </p>
+              </div>
+              <a
+                href="https://docs.google.com/forms/d/e/1FAIpQLSfazqLUej2B7DBs_X3QkRjrC_X-OKayCDXBq7mt3292q6x8gQ/viewform"
+                target="_blank"
+                rel="noreferrer"
+                className="bg-indigo-50 dark:bg-slate-900 hover:bg-indigo-100 dark:hover:bg-slate-800 text-indigo-600 dark:text-indigo-400 font-extrabold text-xs px-4 py-2.5 rounded-xl border border-indigo-150 dark:border-slate-800 flex items-center gap-1.5 self-stretch sm:self-auto justify-center cursor-pointer transition-all"
+              >
+                <i className="fas fa-external-link-alt text-[10px]" /> Open in New Tab
+              </a>
+            </div>
+
+            {/* Embedded Frame Panel Container */}
+            <div className="w-full bg-slate-50 dark:bg-slate-950 border-2 border-indigo-200 dark:border-slate-800 rounded-2xl overflow-hidden shadow-inner relative flex justify-center items-center min-h-[500px]">
+              <iframe
+                src="https://docs.google.com/forms/d/e/1FAIpQLSfazqLUej2B7DBs_X3QkRjrC_X-OKayCDXBq7mt3292q6x8gQ/viewform?embedded=true"
+                className="w-full h-[750px] border-none bg-slate-100 dark:bg-slate-900"
+                title="AG Marketing Exception Form"
+              />
+            </div>
+          </div>
+        )}
 
         {/* TAB 6: SCROLLING BANNER BROADCAST MESSAGES EDITOR */}
         {adminTab === "messages" && (

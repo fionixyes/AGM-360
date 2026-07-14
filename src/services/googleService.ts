@@ -1576,6 +1576,18 @@ export async function getRosterData(token: string): Promise<RosterSlot[]> {
   return mergeRosterSlots(roster);
 }
 
+// === CS SCHEDULE 2026 ===
+
+export async function getScheduleCS2026Raw(token: string): Promise<any[][] | null> {
+  return await getSheetValues(ROSTER_SHEET_ID, "'Schedule CS 2026'!A1:AD500", token);
+}
+
+export async function saveCSAttendanceLog(rowValues: any[], token: string): Promise<any> {
+  const headers = ["Timestamp", "Report Name", "Total Scheduled", "Total Logged In", "Report Text", "Logged In Names", "Absent Names"];
+  await ensureSheetAndHeaders(ROSTER_SHEET_ID, "CS Attendance Logs", headers, token);
+  return await appendSheetRow(ROSTER_SHEET_ID, "CS Attendance Logs", rowValues, token);
+}
+
 function mergeRosterSlots(roster: RosterSlot[]): RosterSlot[] {
   if (roster.length === 0) return [];
 
@@ -3090,7 +3102,13 @@ export async function getFeedbackDataForRep(
         if (!tabs || tabs.length === 0) continue;
 
         for (const tab of tabs) {
-          const data = await getSheetValues(singleSheetId, `${tab}!A1:Z1000`, token);
+          const tabNameLower = tab.trim().toLowerCase();
+          const isSaves = tabNameLower === "saves";
+          const isCancelOther = tabNameLower === "cancel & other calls";
+          if (!isSaves && !isCancelOther) continue;
+
+          // Read the entire sheet by fetching A:AZ instead of limiting to A1:Z1000
+          const data = await getSheetValues(singleSheetId, `${tab}!A:AZ`, token);
           if (!data || data.length < 2) continue;
 
           const headersRaw = data[0].map(h => String(h || "").trim());
@@ -3113,7 +3131,18 @@ export async function getFeedbackDataForRep(
             return -1;
           };
 
-          const repIdx = findColIdx(["rep", "rep name", "agent", "agent name", "name", "representative"]);
+          // Cancel & Other Calls tab: Rep is column B (Rep ID), Representative is column I (actual Rep Name)
+          // Saves tab: Rep is column B (actual Rep Name)
+          let repIdx = -1;
+          if (isCancelOther) {
+            repIdx = findColIdx(["representative"]);
+            if (repIdx === -1) {
+              repIdx = findColIdx(["rep name", "agent", "agent name", "name"]);
+            }
+          } else {
+            repIdx = findColIdx(["rep", "rep name", "agent", "agent name", "name", "representative"]);
+          }
+
           if (repIdx === -1) continue;
 
           const dateIdx = findColIdx(["date", "evaluation date", "call date", "timestamp", "reach out date", "created"]);
@@ -3306,7 +3335,7 @@ export async function createCoachingReportDoc(
       text += `Disposition: ${f.disposition || "N/A"}\n`;
       text += `Autofail:    ${f.autofail || "No"}\n`;
       text += `AOO:         ${f.aoo || "N/A"}\n`;
-      if (f.recording) text += `Recording:   ${f.recording}\n`;
+      // Recording path omitted for compliance
       
       const programRatings = [
         ["savingsDiscount", "Savings Discount"],

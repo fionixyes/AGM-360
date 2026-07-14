@@ -13,6 +13,8 @@ import PhoneFormatter from "./components/PhoneFormatter";
 import AdminDashboard from "./components/AdminDashboard";
 import RecentCalculationsDrawer from "./components/RecentCalculationsDrawer";
 import ScrollingAnnouncements from "./components/ScrollingAnnouncements";
+import CSSchedule2026 from "./components/CSSchedule2026";
+import EscalationsForm from "./components/EscalationsForm";
 
 export default function App() {
   const [loadingApp, setLoadingApp] = useState(true);
@@ -32,7 +34,7 @@ export default function App() {
   const [popupBlocked, setPopupBlocked] = useState(false);
 
   // App Layout States
-  const [currentSection, setCurrentSection] = useState<"calculator" | "extensions" | "status" | "formatter" | "admin" | "survey">("calculator");
+  const [currentSection, setCurrentSection] = useState<"calculator" | "extensions" | "status" | "formatter" | "admin" | "survey" | "schedule" | "escalations">("calculator");
   const [selectedSurvey, setSelectedSurvey] = useState<"refund" | "save">("refund");
   const [darkMode, setDarkMode] = useState(() => {
     return localStorage.getItem("darkMode") === "true";
@@ -73,11 +75,34 @@ export default function App() {
 
   // Handle Google Workspace Session Expiration Events (401 errors)
   useEffect(() => {
-    const handleExpired = () => {
+    const handleExpired = async () => {
       localStorage.removeItem("google_oauth_token");
-      setUser(null);
+      localStorage.removeItem("agm_logged_email");
       setToken(null);
-      triggerAlert("Workspace credentials expired. Please reconnect your Google Account.", "error");
+      triggerAlert("Workspace session expired. Automatically renewing credentials...", "info");
+      
+      try {
+        const { getAuth, GoogleAuthProvider, signInWithRedirect } = await import("firebase/auth");
+        const auth = getAuth();
+        const provider = new GoogleAuthProvider();
+        provider.addScope("https://www.googleapis.com/auth/spreadsheets");
+        provider.addScope("https://www.googleapis.com/auth/gmail.send");
+        provider.addScope("https://www.googleapis.com/auth/gmail.modify");
+        provider.addScope("https://www.googleapis.com/auth/gmail.compose");
+        provider.addScope("https://www.googleapis.com/auth/userinfo.email");
+        provider.addScope("https://www.googleapis.com/auth/userinfo.profile");
+        provider.addScope("https://www.googleapis.com/auth/script.external_request");
+        provider.addScope("https://www.googleapis.com/auth/script.scriptapp");
+        provider.addScope("https://www.googleapis.com/auth/drive");
+        provider.addScope("https://www.googleapis.com/auth/documents");
+        
+        sessionStorage.setItem("agm_session_active", "true");
+        await signInWithRedirect(auth, provider);
+      } catch (err) {
+        console.error("Auto token renewal failed:", err);
+        setUser(null);
+        triggerAlert("Workspace credentials expired. Please reconnect your Google Account.", "error");
+      }
     };
     window.addEventListener("google_session_expired", handleExpired);
     return () => {
@@ -106,10 +131,19 @@ export default function App() {
       const loggedEmail = currentUser.email?.toLowerCase().trim() || "";
       if (!loggedEmail || !loggedEmail.endsWith("@agmarketingflorida.com")) {
         await logout();
+        if (typeof window !== "undefined") {
+          localStorage.removeItem("agm_logged_email");
+          window.dispatchEvent(new Event("agm_recent_calcs_changed"));
+        }
         setUser(null);
         setToken(null);
         triggerAlert(`Access Denied: Only corporate emails ending with @agmarketingflorida.com are authorized to log in. (Your email: ${loggedEmail || "Not Provided"})`, "error");
         return;
+      }
+
+      if (typeof window !== "undefined") {
+        localStorage.setItem("agm_logged_email", loggedEmail);
+        window.dispatchEvent(new Event("agm_recent_calcs_changed"));
       }
 
       // 1. Fetch supervisor database privileges list first to optimize verify and bypass states
@@ -125,6 +159,10 @@ export default function App() {
         const isActive = await checkUserActiveState(loggedEmail, accessToken);
         if (!isActive) {
           await logout();
+          if (typeof window !== "undefined") {
+            localStorage.removeItem("agm_logged_email");
+            window.dispatchEvent(new Event("agm_recent_calcs_changed"));
+          }
           setUser(null);
           setToken(null);
           triggerAlert(`Access Denied: Your representative account (${loggedEmail}) has been deactivated. Please contact an administrator.`, "error");
@@ -203,6 +241,10 @@ export default function App() {
     setLoadingApp(true);
     try {
       await logout();
+      if (typeof window !== "undefined") {
+        localStorage.removeItem("agm_logged_email");
+        window.dispatchEvent(new Event("agm_recent_calcs_changed"));
+      }
       setUser(null);
       setToken(null);
       setIsSupervisorUser(false);
@@ -380,6 +422,24 @@ export default function App() {
               className={`p-2 px-4 rounded-xl text-xs transition-all ${roleMode === "rep" && currentSection === "survey" ? "bg-indigo-600 text-white shadow-sm" : "text-slate-500 hover:bg-slate-200 dark:hover:bg-slate-900"}`}
             >
               Survey Form
+            </button>
+            <button
+              onClick={() => {
+                setRoleMode("rep");
+                setCurrentSection("schedule");
+              }}
+              className={`p-2 px-4 rounded-xl text-xs transition-all ${roleMode === "rep" && currentSection === "schedule" ? "bg-indigo-600 text-white shadow-sm" : "text-slate-500 hover:bg-slate-200 dark:hover:bg-slate-900"}`}
+            >
+              CS Schedule 2026
+            </button>
+            <button
+              onClick={() => {
+                setRoleMode("rep");
+                setCurrentSection("escalations");
+              }}
+              className={`p-2 px-4 rounded-xl text-xs transition-all ${roleMode === "rep" && currentSection === "escalations" ? "bg-indigo-600 text-white shadow-sm" : "text-slate-500 hover:bg-slate-200 dark:hover:bg-slate-900"}`}
+            >
+              CS Rep Escalations
             </button>
 
             {isSupervisorUser && (
@@ -561,6 +621,16 @@ export default function App() {
                 </div>
               </div>
             )}
+
+            {/* CS SCHEDULE 2026 CARD VIEW */}
+            {currentSection === "schedule" && (
+              <CSSchedule2026 token={token} onAlert={triggerAlert} />
+            )}
+
+            {/* CS REP ESCALATIONS PANEL */}
+            {currentSection === "escalations" && (
+              <EscalationsForm currentRepName={currentUserRepName} onAlert={triggerAlert} />
+            )}
           </div>
         )}
       </main>
@@ -573,7 +643,7 @@ export default function App() {
 
       {/* FOOTER COGNITIVE ANCHORS PANEL BRANDING */}
       <footer className="bg-white dark:bg-slate-950 border-t border-slate-200 dark:border-slate-900 py-6 text-center text-[11px] text-slate-400 font-bold uppercase tracking-wider">
-        <span>AGM 360 v5.0 • Powered by AGM Internal OPS $ WFM Team</span>
+        <span>AGM 360 v5.1 • Powered by AGM Internal OPS $ WFM Team</span>
       </footer>
     </div>
   );

@@ -3,6 +3,7 @@ import { GoogleGenAI, Type } from "@google/genai";
 
 const DEFAULT_GOOGLE_CHAT_WEBHOOK_URL = "https://chat.googleapis.com/v1/spaces/AAQAkJ1wo54/messages?key=AIzaSyDdI0hCZtE6vySjMm-WEfRq3CPzqKqqsHI&token=ilUMo15kYUs0WqZZruUUyi-uo_chTWNfv3ar9kipxFM";
 const DEFAULT_SUPERVISOR_WEBHOOK = "https://chat.googleapis.com/v1/spaces/AAQAZWpi318/messages?key=AIzaSyDdI0hCZtE6vySjMm-WEfRq3CPzqKqqsHI&token=40vCLoUW2NTop_xoNLXlk6zE66Ey3NW3tMn7Rq2QrBs";
+const DEFAULT_CS_ESCALATION_WEBHOOK_URL = "https://chat.googleapis.com/v1/spaces/AAQAvbdi2qE/messages?key=AIzaSyDdI0hCZtE6vySjMm-WEfRq3CPzqKqqsHI&token=p_LfkkDkz0whsfrHPTpuDKyjPwDqh87yqqC2pgVag40";
 
 const app = express();
 
@@ -81,6 +82,35 @@ const handleSupervisorWebhook = async (req: express.Request, res: express.Respon
 
 app.post("/api/supervisor-webhook", handleSupervisorWebhook);
 app.post("/api/supervisor-webhooks", handleSupervisorWebhook);
+
+// API Route: CS Rep Escalation Webhook Proxy
+app.post("/api/cs-escalation-webhook", async (req, res) => {
+  try {
+    const { text } = req.body;
+    if (!text) {
+      return res.status(400).json({ success: false, error: "Text content is required" });
+    }
+
+    const webhookUrl = process.env.CS_ESCALATION_WEBHOOK_URL || DEFAULT_CS_ESCALATION_WEBHOOK_URL;
+    const response = await fetch(webhookUrl, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ text }),
+    });
+
+    const responseCode = response.status;
+    const responseText = await response.text();
+
+    if (response.ok) {
+      res.json({ success: true, response: responseText });
+    } else {
+      res.status(responseCode).json({ success: false, error: `HTTP ${responseCode}: ${responseText}` });
+    }
+  } catch (error: any) {
+    console.error("Error forwarding to CS Escalation Google Chat:", error);
+    res.status(500).json({ success: false, error: error.toString() });
+  }
+});
 
 // API Route: Gmail Proxy to bypass browser CORS limits on Gmail REST API
 app.post("/api/gmail-proxy", async (req, res) => {

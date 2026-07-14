@@ -45,17 +45,6 @@ export default function ScrollingAnnouncements() {
   const [isPaused, setIsPaused] = useState(false);
   const [speedLevel, setSpeedLevel] = useState<number>(getGloballyControlledSpeed);
 
-  const SPEED_DURATIONS: Record<number, number> = {
-    1: 150, // Ultra slow (even slower option!)
-    2: 100, // Very slow
-    3: 60,  // Slow
-    4: 35,  // Normal
-    5: 20,  // Fast
-    6: 10   // Fastest
-  };
-
-  const duration = SPEED_DURATIONS[speedLevel] || 35;
-
   const loadMessages = () => {
     const list = getAnnouncements().filter(m => m.active);
     setMessages(list);
@@ -68,15 +57,9 @@ export default function ScrollingAnnouncements() {
       loadMessages();
     };
 
-    const handleSpeedUpdate = () => {
-      setSpeedLevel(getGloballyControlledSpeed());
-    };
-
     window.addEventListener("agm_announcements_changed", handleUpdate);
-    window.addEventListener("agm_broadcaster_speed_changed", handleSpeedUpdate);
     return () => {
       window.removeEventListener("agm_announcements_changed", handleUpdate);
-      window.removeEventListener("agm_broadcaster_speed_changed", handleSpeedUpdate);
     };
   }, []);
 
@@ -94,6 +77,10 @@ export default function ScrollingAnnouncements() {
       return `${severityIcon} ${m.text}`;
     })
     .join("  •  •  •  ");
+
+  // Lock scrolling speed to x0.5 regardless of message count by setting duration proportional to text length
+  // We use 8 characters per second for a perfect slow-reading experience.
+  const duration = Math.max(30, Math.round(marqueeText.length / 8));
 
   return (
     <div 
