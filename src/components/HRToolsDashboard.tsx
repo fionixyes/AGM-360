@@ -9,6 +9,8 @@ import {
   addTerminationReason,
   deleteTerminationReason,
   getCcEmails,
+  getRepsFromRepList,
+  getItTicketsQueueAddresses,
   addCcEmail,
   deleteCcEmail,
   logEmailHistory,
@@ -40,35 +42,40 @@ import {
   personalizeText,
   COMPANY_NAME
 } from "../utils/hrTemplates";
+import { translations, Language } from "../utils/translations";
 
 interface HRToolsDashboardProps {
   token: string;
   supervisorName: string;
   supervisorEmail: string;
   onAlert: (msg: string, type: "success" | "error" | "info") => void;
+  lang?: Language;
 }
 
-export default function HRToolsDashboard({ token, supervisorName, supervisorEmail, onAlert }: HRToolsDashboardProps) {
+export default function HRToolsDashboard({ token, supervisorName, supervisorEmail, onAlert, lang = "en" }: HRToolsDashboardProps) {
   const [activeTab, setActiveTab] = useState<"disciplinary" | "termination" | "payslip" | "itTicket" | "blank" | "coaching" | "manageReps" | "settings" | "history">("disciplinary");
   const [loading, setLoading] = useState(false);
   
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const [reps, setReps] = useState<Rep[]>([]);
+  const [termReps, setTermReps] = useState<Rep[]>([]);
+  const [itQueueEmails, setItQueueEmails] = useState<string[]>([]);
   const [terminationReasons, setTerminationReasons] = useState<TerminationReason[]>([]);
   const [signatureBase64, setSignatureBase64] = useState<string | null>(null);
 
   // CC Emails State Cached
-  const [ccLists, setCcLists] = useState<{ deactivation: CcEmail[]; disciplinary: CcEmail[]; termination: CcEmail[] }>({
+  const [ccLists, setCcLists] = useState<Record<string, CcEmail[]>>({
     deactivation: [],
     disciplinary: [],
-    termination: []
+    termination: [],
+    coaching: []
   });
 
   // DISCIPLINARY STATE
   const [discRepIdx, setDiscRepIdx] = useState<number | "">("");
   const [discDate, setDiscDate] = useState(new Date().toISOString().split("T")[0]);
   const [discJobTitle, setDiscJobTitle] = useState("Retention Specialist");
-  const [discManagerName, setDiscManagerName] = useState("");
+  const [discManagerName, setDiscManagerName] = useState("Maria Cano");
   const [discToEmail, setDiscToEmail] = useState("");
   const [discCcEmail, setDiscCcEmail] = useState("");
   const [discRepInitials, setDiscRepInitials] = useState("");
@@ -229,6 +236,7 @@ export default function HRToolsDashboard({ token, supervisorName, supervisorEmai
     otherDocType: ""
   });
   const [itAttachmentsList, setItAttachmentsList] = useState<{ name: string; type: string; data: string }[]>([]);
+  const [itSignatureBase64, setItSignatureBase64] = useState<string | null>(null);
 
   // SETTINGS MODALS & REASON CREATOR STATE
   const [ccManagerType, setCcManagerType] = useState<"deactivation" | "disciplinary" | "termination" | null>(null);
@@ -353,12 +361,29 @@ export default function HRToolsDashboard({ token, supervisorName, supervisorEmai
       const savedCCDeactivation = await getCcEmails("deactivation", token);
       const savedCCDisciplinary = await getCcEmails("disciplinary", token);
       const savedCCTermination = await getCcEmails("termination", token);
+      const savedCCCoaching = await getCcEmails("coaching", token);
 
       setCcLists({
         deactivation: savedCCDeactivation.emails || [],
         disciplinary: savedCCDisciplinary.emails || [],
-        termination: savedCCTermination.emails || []
+        termination: savedCCTermination.emails || [],
+        coaching: savedCCCoaching.emails || []
       });
+
+      // Load Rep List for termination letter
+      const termRepsRes = await getRepsFromRepList(supervisorName, token);
+      if (termRepsRes.success && termRepsRes.reps) {
+        setTermReps(termRepsRes.reps);
+      }
+
+      // Load IT Queue Address
+      const queueRes = await getItTicketsQueueAddresses(token);
+      if (queueRes.success && queueRes.emails) {
+        setItQueueEmails(queueRes.emails);
+        if (queueRes.emails.length > 0) {
+          setItEmail(queueRes.emails[0]);
+        }
+      }
 
       // Fetch default signature settings from supervisors table
       const meta = await getRepsForSupervisor(supervisorName, token); // gets reps
@@ -370,6 +395,17 @@ export default function HRToolsDashboard({ token, supervisorName, supervisorEmai
       // Load whitelisted supervisors for Sysowner dropdown configs
       const detailedSups = await getSupervisorsDetailed(token);
       setSupervisorsDetailed(detailedSups || []);
+      
+      // Auto load the current supervisor's signature from detailedSups
+      if (detailedSups && detailedSups.length > 0) {
+        const currentSup = detailedSups.find(s => 
+          (s.name && s.name.toLowerCase().trim() === supervisorName.toLowerCase().trim()) || 
+          (s.email && s.email.toLowerCase().trim() === supervisorEmail.toLowerCase().trim())
+        );
+        if (currentSup && currentSup.signature) {
+          setSignatureBase64(currentSup.signature);
+        }
+      }
     } catch (err: any) {
       console.warn("Failed core bootstrapping of HR environment", err);
     } finally {
@@ -1407,7 +1443,7 @@ export default function HRToolsDashboard({ token, supervisorName, supervisorEmai
       return;
     }
 
-    const rep = reps[termRepIdx as number];
+    const rep = termReps[termRepIdx as number];
     const reason = terminationReasons[termReasonIdx as number];
     const termEmailData = {
       employeeName: rep.name,
@@ -1419,7 +1455,15 @@ export default function HRToolsDashboard({ token, supervisorName, supervisorEmai
     };
 
     const finalHtml = buildTerminationEmailHtml(termEmailData);
-    const subject = `TERMINATION LETTER - ${rep.name}`;
+    // Format YYYY-MM-DD -> MM/DD/YYYY
+    const getSlashDate = (dateStr: string) => {
+      const parts = dateStr.split("-");
+      if (parts.length === 3) {
+        return `${parts[1]}/${parts[2]}/${parts[0]}`;
+      }
+      return dateStr;
+    };
+    const subject = `TERMINATION LETTER - ${rep.name} -${getSlashDate(termDate)}`;
 
     setPreviewModalPayload({
       title: "Preview Representative Termination Letter",
@@ -1433,7 +1477,7 @@ export default function HRToolsDashboard({ token, supervisorName, supervisorEmai
           // Dispatch principal termination notice
           await sendGmailHTML(
             supervisorName,
-            termToEmail || rep.personalEmail || rep.email,
+            termToEmail || rep.personalEmail,
             subject,
             finalHtml,
             token,
@@ -1672,7 +1716,8 @@ export default function HRToolsDashboard({ token, supervisorName, supervisorEmai
         recentSoftwareText: itSupportForm.recentSoftwareText,
         stepsTried: itSupportForm.stepsTried,
         recurringType: itSupportForm.recurring,
-        attachments: itAttachmentsList
+        attachments: itAttachmentsList,
+        signatureBase64: itSignatureBase64 || signatureBase64
       });
       plainTextSubject = `IT Support Request - ${itSupportForm.fullName}`;
     } else if (type === "userCreation") {
@@ -1732,7 +1777,8 @@ export default function HRToolsDashboard({ token, supervisorName, supervisorEmai
             finalHtml,
             token,
             undefined,
-            itAttachmentsList.length > 0 ? itAttachmentsList : undefined
+            itAttachmentsList.length > 0 ? itAttachmentsList : undefined,
+            itSignatureBase64 || signatureBase64 || undefined
           );
 
           await logEmailHistory({
@@ -2027,7 +2073,7 @@ export default function HRToolsDashboard({ token, supervisorName, supervisorEmai
   }
 
   return (
-    <div className="bg-slate-50 dark:bg-slate-900 border-2 border-indigo-650 p-6 rounded-3xl shadow-xl space-y-6 text-left">
+    <div className="bg-amber-50/95 dark:bg-slate-900 border-2 border-indigo-650 p-6 rounded-3xl shadow-xl space-y-6 text-left text-slate-900 dark:text-slate-100">
       
       {/* Banner Title */}
       <div className="flex justify-between items-center border-b pb-4 border-slate-205 dark:border-slate-800">
@@ -2044,20 +2090,20 @@ export default function HRToolsDashboard({ token, supervisorName, supervisorEmai
       {/* Tabs */}
       <div className="flex flex-wrap gap-1.5 border-b pb-3 border-slate-200 dark:border-slate-800">
         {[
-          { tab: "disciplinary", label: "⚠️ Disciplinary Warn", icon: "fa-gavel" },
-          { tab: "termination", label: "❌ Termination Setup", icon: "fa-user-times" },
-          { tab: "payslip", label: "💵 Bulk Payslips", icon: "fa-money-check-alt" },
-          { tab: "blank", label: "📧 Broadcaster Mails", icon: "fa-envelope" },
-          { tab: "itTicket", label: "🛠 IT Ticketing Logs", icon: "fa-headset" },
-          { tab: "coaching", label: "🎯 Coaching QC Tool", icon: "fa-bullseye" },
-          { tab: "manageReps", label: "👥 Representatives register", icon: "fa-users-cog" },
-          { tab: "settings", label: "⚙️ Rule Configs", icon: "fa-cog" },
-          { tab: "history", label: "📜 Mail audit history", icon: "fa-history" }
+          { tab: "disciplinary", label: translations[lang].disciplinary_warn, icon: "fa-gavel" },
+          { tab: "termination", label: translations[lang].termination_setup, icon: "fa-user-times" },
+          { tab: "payslip", label: translations[lang].bulk_payslips, icon: "fa-money-check-alt" },
+          { tab: "blank", label: translations[lang].broadcaster_mails, icon: "fa-envelope" },
+          { tab: "itTicket", label: translations[lang].it_ticketing_logs, icon: "fa-headset" },
+          { tab: "coaching", label: translations[lang].coaching_qc, icon: "fa-bullseye" },
+          { tab: "manageReps", label: translations[lang].reps_register, icon: "fa-users-cog" },
+          { tab: "settings", label: translations[lang].rule_configs, icon: "fa-cog" },
+          { tab: "history", label: translations[lang].mail_audit_history, icon: "fa-history" }
         ].map(t => (
           <button
             key={t.tab}
             onClick={() => setActiveTab(t.tab as any)}
-            className={`py-2 px-3.5 rounded-xl text-xs font-bold flex items-center gap-1.5 transition-all ${activeTab === t.tab ? "bg-indigo-650 text-white shadow font-black" : "text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800 border"}`}
+            className={`py-2 px-3.5 rounded-xl text-xs font-bold flex items-center gap-1.5 transition-all ${activeTab === t.tab ? "bg-indigo-600 text-white shadow font-black" : "text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800 border border-slate-250 dark:border-slate-800 bg-white dark:bg-slate-900"}`}
           >
             <i className={`fas ${t.icon}`} /> {t.label}
           </button>
@@ -2264,7 +2310,34 @@ export default function HRToolsDashboard({ token, supervisorName, supervisorEmai
                 </div>
                 <div className="flex flex-col gap-1">
                   <label className="text-[10px] font-bold text-slate-400 uppercase">CC Email List:</label>
-                  <input type="text" value={discCcEmail} onChange={e => setDiscCcEmail(e.target.value)} className="p-2 border rounded-xl dark:bg-slate-950 text-slate-500" placeholder="hr@agmarketing.com, managers..." />
+                  <input type="text" value={discCcEmail} onChange={e => setDiscCcEmail(e.target.value)} className="p-2 border rounded-xl dark:bg-slate-950 text-slate-500 font-bold text-xs" placeholder="hr@agmarketing.com, managers..." />
+                  {ccLists.disciplinary && ccLists.disciplinary.length > 0 && (
+                    <div className="flex items-center gap-1.5 mt-1 flex-wrap">
+                      <span className="text-[10px] text-slate-500 font-bold uppercase">Quick add CC:</span>
+                      <select
+                        onChange={(e) => {
+                          const val = e.target.value;
+                          if (!val) return;
+                          if (discCcEmail) {
+                            const parts = discCcEmail.split(",").map(p => p.trim()).filter(Boolean);
+                            if (!parts.includes(val)) parts.push(val);
+                            setDiscCcEmail(parts.join(", "));
+                          } else {
+                            setDiscCcEmail(val);
+                          }
+                          e.target.value = "";
+                        }}
+                        className="p-1 px-2 border rounded-lg text-[10px] bg-slate-50 dark:bg-slate-900 cursor-pointer text-slate-650 font-bold focus:outline-none"
+                      >
+                        <option value="">-- Choose CC to append --</option>
+                        {ccLists.disciplinary.map((item, idx) => (
+                          <option key={idx} value={item.email}>
+                            {item.name ? `${item.name} (${item.email})` : item.email}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  )}
                 </div>
                 <div className="flex flex-col gap-1">
                   <label className="text-[10px] font-bold text-slate-400 uppercase">User initials acknowledging receipt:</label>
@@ -2306,7 +2379,7 @@ export default function HRToolsDashboard({ token, supervisorName, supervisorEmai
                       const v = e.target.value;
                       setTermRepIdx(v === "" ? "" : Number(v));
                       if (v !== "") {
-                        const r = reps[Number(v)];
+                        const r = termReps[Number(v)];
                         setTermEmployeeName(r.name);
                         setTermToEmail(r.personalEmail || r.email || "");
                       } else {
@@ -2317,7 +2390,7 @@ export default function HRToolsDashboard({ token, supervisorName, supervisorEmai
                     className="p-2.5 border rounded-xl text-xs dark:bg-slate-950 font-bold focus:border-red-500"
                   >
                     <option value="">-- Choose Representative --</option>
-                    {reps.map((r, i) => (
+                    {termReps.map((r, i) => (
                       <option key={i} value={i}>{r.name}</option>
                     ))}
                   </select>
@@ -2365,11 +2438,54 @@ export default function HRToolsDashboard({ token, supervisorName, supervisorEmai
                 <div className="space-y-3 pt-3 border-t border-red-200 dark:border-red-900/40 grid grid-cols-1 md:grid-cols-2 gap-4">
                   <div className="flex flex-col gap-1">
                     <label className="text-[10px] font-bold text-red-700 uppercase">IT Tickets Queue Address:</label>
-                    <input type="email" value={itEmail} onChange={e => setItEmail(e.target.value)} className="p-2 border border-red-200 rounded-xl text-xs dark:bg-slate-950" />
+                    <div className="flex gap-2">
+                      {itQueueEmails.length > 0 && (
+                        <select
+                          value={itQueueEmails.includes(itEmail) ? itEmail : ""}
+                          onChange={e => {
+                            if (e.target.value) setItEmail(e.target.value);
+                          }}
+                          className="p-2 border border-red-200 rounded-xl text-xs dark:bg-slate-950 font-bold flex-1"
+                        >
+                          <option value="">-- Select Queue Email --</option>
+                          {itQueueEmails.map((email, idx) => (
+                            <option key={idx} value={email}>{email}</option>
+                          ))}
+                        </select>
+                      )}
+                      <input type="email" value={itEmail} onChange={e => setItEmail(e.target.value)} className="p-2 border border-red-200 rounded-xl text-xs dark:bg-slate-950 font-bold w-1/2" placeholder="Custom queue email..." />
+                    </div>
                   </div>
                   <div className="flex flex-col gap-1">
                     <label className="text-[10px] font-bold text-red-700 uppercase">CC audit logs addresses:</label>
-                    <input type="text" value={deactivationCcEmail} onChange={e => setDeactivationCcEmail(e.target.value)} className="p-2 border border-red-200 rounded-xl text-xs dark:bg-slate-950" placeholder="ops@agmarketing.com..." />
+                    <input type="text" value={deactivationCcEmail} onChange={e => setDeactivationCcEmail(e.target.value)} className="p-2 border border-red-200 rounded-xl text-xs dark:bg-slate-950 font-bold" placeholder="ops@agmarketing.com..." />
+                    {ccLists.deactivation && ccLists.deactivation.length > 0 && (
+                      <div className="flex items-center gap-1.5 mt-1 flex-wrap">
+                        <span className="text-[10px] text-red-600 font-bold uppercase">Quick add CC:</span>
+                        <select
+                          onChange={(e) => {
+                            const val = e.target.value;
+                            if (!val) return;
+                            if (deactivationCcEmail) {
+                              const parts = deactivationCcEmail.split(",").map(p => p.trim()).filter(Boolean);
+                              if (!parts.includes(val)) parts.push(val);
+                              setDeactivationCcEmail(parts.join(", "));
+                            } else {
+                              setDeactivationCcEmail(val);
+                            }
+                            e.target.value = "";
+                          }}
+                          className="p-1 px-2 border border-red-200 rounded-lg text-[10px] bg-red-50 dark:bg-slate-900 cursor-pointer text-red-700 font-bold focus:outline-none"
+                        >
+                          <option value="">-- Choose CC to append --</option>
+                          {ccLists.deactivation.map((item, idx) => (
+                            <option key={idx} value={item.email}>
+                              {item.name ? `${item.name} (${item.email})` : item.email}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                    )}
                   </div>
                   <div className="flex flex-col gap-1.5 col-span-2 border border-dashed border-red-200 p-3 rounded-xl">
                     <label className="text-[10px] font-bold text-red-700 uppercase">Rep Active Credentials page screenshot (PNG/JPG):</label>
@@ -2395,7 +2511,34 @@ export default function HRToolsDashboard({ token, supervisorName, supervisorEmai
                 </div>
                 <div className="flex flex-col gap-1">
                   <label className="text-[10px] font-bold text-slate-400 uppercase">CC Notification addresses:</label>
-                  <input type="text" value={termCcEmail} onChange={e => setTermCcEmail(e.target.value)} className="p-2 border rounded-xl dark:bg-slate-950" placeholder="hr@agmarketing.com..." />
+                  <input type="text" value={termCcEmail} onChange={e => setTermCcEmail(e.target.value)} className="p-2 border rounded-xl dark:bg-slate-950 font-bold" placeholder="hr@agmarketing.com..." />
+                  {ccLists.termination && ccLists.termination.length > 0 && (
+                    <div className="flex items-center gap-1.5 mt-1 flex-wrap">
+                      <span className="text-[10px] text-slate-500 font-bold uppercase">Quick add CC:</span>
+                      <select
+                        onChange={(e) => {
+                          const val = e.target.value;
+                          if (!val) return;
+                          if (termCcEmail) {
+                            const parts = termCcEmail.split(",").map(p => p.trim()).filter(Boolean);
+                            if (!parts.includes(val)) parts.push(val);
+                            setTermCcEmail(parts.join(", "));
+                          } else {
+                            setTermCcEmail(val);
+                          }
+                          e.target.value = "";
+                        }}
+                        className="p-1 px-2 border rounded-lg text-[10px] bg-slate-50 dark:bg-slate-900 cursor-pointer text-slate-650 font-bold focus:outline-none"
+                      >
+                        <option value="">-- Choose CC to append --</option>
+                        {ccLists.termination.map((item, idx) => (
+                          <option key={idx} value={item.email}>
+                            {item.name ? `${item.name} (${item.email})` : item.email}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  )}
                 </div>
 
                 <div className="flex flex-col gap-1.5 border border-dashed p-3 rounded-xl bg-slate-50 dark:bg-slate-950">
@@ -2973,6 +3116,65 @@ export default function HRToolsDashboard({ token, supervisorName, supervisorEmai
                   )}
                 </div>
 
+                {/* IMAGE SIGNATURE UPLOAD */}
+                <div className="flex flex-col gap-1.5 border border-dashed p-3 rounded-xl bg-slate-50 dark:bg-slate-900 border-slate-300 dark:border-slate-800">
+                  <div className="flex justify-between items-center">
+                    <label className="text-[10px] uppercase font-bold text-slate-400 flex items-center gap-1">
+                      <i className="fas fa-signature text-blue-500" /> Support Image Signature:
+                    </label>
+                    {signatureBase64 && !itSignatureBase64 && (
+                      <span className="text-[8px] text-amber-600 font-semibold bg-amber-50 dark:bg-amber-950/40 px-1.5 py-0.5 rounded">
+                        Using Default Signature
+                      </span>
+                    )}
+                  </div>
+                  
+                  {!itSignatureBase64 ? (
+                    <div className="relative group flex flex-col items-center justify-center border border-dashed border-slate-300 dark:border-slate-700 rounded-xl p-3 hover:border-blue-500 transition-colors bg-white dark:bg-slate-950 cursor-pointer text-center">
+                      <input 
+                        type="file" 
+                        accept="image/*" 
+                        onChange={async e => {
+                          if (e.target.files && e.target.files[0]) {
+                            const file = e.target.files[0];
+                            const base64 = await convertFileToBase64(file);
+                            setItSignatureBase64(base64);
+                          }
+                        }} 
+                        className="absolute inset-0 w-full h-full opacity-0 cursor-pointer" 
+                      />
+                      <i className="fas fa-cloud-upload-alt text-xl text-slate-400 group-hover:text-blue-500 transition-colors mb-1" />
+                      <span className="text-[9px] font-bold text-slate-600 dark:text-slate-350">
+                        Upload custom image signature
+                      </span>
+                      <span className="text-[8px] text-slate-400">
+                        Drag & drop or click to select
+                      </span>
+                    </div>
+                  ) : (
+                    <div className="flex flex-col items-center gap-2 p-2 bg-white dark:bg-slate-950 border rounded-xl relative group">
+                      <div className="bg-slate-50 dark:bg-slate-900 p-1.5 rounded border max-h-16 w-full flex items-center justify-center overflow-hidden">
+                        <img 
+                          src={itSignatureBase64} 
+                          className="max-h-12 object-contain" 
+                          alt="Uploaded IT Support Signature" 
+                        />
+                      </div>
+                      <div className="flex justify-between items-center w-full text-[9px]">
+                        <span className="text-green-600 font-semibold flex items-center gap-1">
+                          <i className="fas fa-check-circle" /> Signature Added
+                        </span>
+                        <button 
+                          onClick={() => setItSignatureBase64(null)} 
+                          className="text-red-500 font-bold hover:underline"
+                        >
+                          Remove
+                        </button>
+                      </div>
+                    </div>
+                  )}
+                </div>
+
                 <button onClick={() => handleSendItTicket(itTemplateType)} className="w-full py-3 bg-blue-600 hover:bg-blue-700 text-white font-black text-xs uppercase rounded-xl tracking-wider cursor-pointer mt-3">
                   <i className="fas fa-paper-plane" /> Dispatch IT ticket
                 </button>
@@ -3448,6 +3650,33 @@ export default function HRToolsDashboard({ token, supervisorName, supervisorEmai
                       onChange={(e) => setCoachingCcEmail(e.target.value)}
                       className="p-2 border rounded-xl text-xs dark:bg-slate-950 font-bold text-slate-600"
                     />
+                    {ccLists.coaching && ccLists.coaching.length > 0 && (
+                      <div className="flex items-center gap-1.5 mt-1 flex-wrap">
+                        <span className="text-[10px] text-slate-500 font-bold uppercase">Quick add CC:</span>
+                        <select
+                          onChange={(e) => {
+                            const val = e.target.value;
+                            if (!val) return;
+                            if (coachingCcEmail) {
+                              const parts = coachingCcEmail.split(",").map(p => p.trim()).filter(Boolean);
+                              if (!parts.includes(val)) parts.push(val);
+                              setCoachingCcEmail(parts.join(", "));
+                            } else {
+                              setCoachingCcEmail(val);
+                            }
+                            e.target.value = "";
+                          }}
+                          className="p-1 px-2 border rounded-lg text-[10px] bg-slate-50 dark:bg-slate-900 cursor-pointer text-slate-650 font-bold focus:outline-none"
+                        >
+                          <option value="">-- Choose CC to append --</option>
+                          {ccLists.coaching.map((item, idx) => (
+                            <option key={idx} value={item.email}>
+                              {item.name ? `${item.name} (${item.email})` : item.email}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                    )}
                   </div>
 
                   <div className="flex flex-col gap-1">

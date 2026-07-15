@@ -164,7 +164,7 @@ export default function ExtAndDiscountCalculator({
   };
 
   return (
-    <div className="bg-white dark:bg-slate-900 border-2 border-indigo-650 rounded-3xl p-6 shadow-xl font-sans text-slate-800 dark:text-slate-100">
+    <div className="bg-indigo-50/95 dark:bg-slate-900 border-2 border-indigo-650 rounded-3xl p-6 shadow-xl font-sans text-slate-900 dark:text-slate-100">
       <div className="flex justify-between items-center border-b-3 border-indigo-500 pb-4 mb-6">
         <h2 className="text-2xl font-black font-display text-indigo-600 flex items-center gap-2">
           <i className="fas fa-coins" /> AGM Extensions & Discounts
@@ -342,7 +342,7 @@ export default function ExtAndDiscountCalculator({
                 </div>
                 <button
                   onClick={copyWaitingBothDates}
-                  className="bg-indigo-650 hover:bg-indigo-700 text-white font-bold py-2.5 rounded-lg text-xs"
+                  className="bg-indigo-600 hover:bg-indigo-700 text-white font-bold py-2.5 rounded-lg text-xs"
                 >
                   Copy Combined Config Coordinates
                 </button>

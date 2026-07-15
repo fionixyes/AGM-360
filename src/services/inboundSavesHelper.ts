@@ -371,7 +371,15 @@ function buildInboundSavesTextReport(teamData: any, global: any, floorRow: any):
   const sep = "━━━━━━━━━━━━━━";
   const estTime = new Date().toLocaleString("en-US", { timeZone: "America/New_York" }) + " (EST)";
 
-  let out = `📋 INBOUND SAVES FINAL REPORT\nGenerated: ${estTime}\n${sep}\n\n`;
+  const estHourStr = new Date().toLocaleString("en-US", {
+    timeZone: "America/New_York",
+    hour: "numeric",
+    hour12: false
+  });
+  const estHour = parseInt(estHourStr, 10);
+  const title = estHour >= 21 ? "📋 INBOUND SAVES FINAL REPORT" : "📋 INBOUND SAVES REPORT";
+
+  let out = `${title}\nGenerated: ${estTime}\n${sep}\n\n`;
 
   const order = ["InternalCS", "InternalCSSV", "InternalCSGR", "InternalCSFA"];
   for (const key of order) {

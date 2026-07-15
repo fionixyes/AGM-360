@@ -139,11 +139,24 @@ export function buildDisciplinaryEmailHtml(data: any): string {
 
 // 2. TERMINATION LETTER
 export function buildTerminationEmailHtml(data: any): string {
-  const terminationReasonText = data.terminationTemplateText || "This decision was made following company policies.";
+  const rawReason = String(data.terminationTemplateText || "").trim();
+  let terminationReasonText = "";
+  if (rawReason) {
+    if (rawReason.toLowerCase().includes("this decision")) {
+      terminationReasonText = rawReason;
+    } else {
+      // Normalize and format
+      const cleanReason = rawReason.replace(/\.$/, "").replace(/^following\s+/i, "");
+      terminationReasonText = `This decision was made following ${cleanReason}.`;
+    }
+  } else {
+    terminationReasonText = "This decision was made following job abandonment.";
+  }
+
   const formattedDate = data.terminationDate ? formatDateMMDDYYYY(data.terminationDate) : "";
 
   const attachmentNotice = data.hasAttachment
-    ? `<div style="background-color:#eff6ff; border:1px solid #bfdbfe; border-left:4px solid #3b82f6; border-radius:8px; padding:15px; margin:20px 0;">
+    ? `<div style="background-color:#eff6ff; border:1px solid #bfdbfe; border-left:4px solid #3b82f6; border-radius:8px; padding:15px; margin:20px 0; font-family:'Inter', Arial, sans-serif;">
         <p style="margin:0; font-size:14px; color:#1e40af; font-weight:700;">📎 Attachment Included</p>
         <p style="margin:4px 0 0 0; font-size:13px; color:#60a5fa;">Supporting documentation is attached to this email.</p>
        </div>`
@@ -160,55 +173,53 @@ export function buildTerminationEmailHtml(data: any): string {
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Termination Letter</title>
 </head>
-<body style="margin:0; padding:0; font-family:'Inter', Arial, sans-serif; background-color:#f8fafc; color:#0f172a;">
+<body style="margin:0; padding:0; font-family:'Helvetica Neue', Helvetica, Arial, sans-serif; background-color:#f8fafc; color:#2d3748;">
   <table width="100%" cellpadding="0" cellspacing="0" border="0" style="background-color:#f8fafc; padding:20px 10px;">
     <tr>
       <td align="center">
-        <table width="650" cellpadding="0" cellspacing="0" border="0" style="background-color:#ffffff; border-radius:12px; border:1px solid #e2e8f0; overflow:hidden; padding:30px;">
+        <table width="600" cellpadding="0" cellspacing="0" border="0" style="background-color:#ffffff; border-radius:12px; border:1px solid #e2e8f0; overflow:hidden; box-shadow:0 4px 6px -1px rgba(0,0,0,0.1);">
           
+          <!-- Header block -->
           <tr>
-            <td>
-              <h2 style="color:#111827; font-size:18px; font-weight:800; letter-spacing:0.5px; border-bottom:2px solid #111827; padding-bottom:12px; margin:0 0 25px 0; text-transform:uppercase;">AGM NOTICE OF EMPLOYMENT TERMINATION</h2>
+            <td style="background-color:#2e3b4e; padding:25px; text-align:center;">
+              <h1 style="color:#ffffff; margin:0; font-size:24px; font-weight:bold; letter-spacing:0.5px;">AG Marketing</h1>
+              <p style="color:#cbd5e0; margin:5px 0 0 0; font-size:14px; font-weight:600; text-transform:uppercase; letter-spacing:1px;">Termination Letter</p>
             </td>
           </tr>
 
+          <!-- Content block -->
           <tr>
-            <td>
-              <p style="margin:0 0 15px 0; font-size:14px; font-weight:700; color:#111827;">Dear ${escapeHtml(data.employeeName)},</p>
+            <td style="padding:40px; font-size:15px; line-height:1.6; color:#2d3748; text-align:left;">
+              <p style="margin:0 0 20px 0;">Hello, ${escapeHtml(data.employeeName)},</p>
               
-              <div style="margin:20px 0; padding:20px; background-color:#fef2f2; border-radius:8px; border:1px solid #fee2e2; border-left:4px solid #dc2626;">
-                <p style="margin:0; font-size:14px; line-height:1.6; color:#991b1b; font-weight:600;">
-                  This letter serves as formal notification that your employment with AG Marketing is terminated effective immediately as of ${escapeHtml(formattedDate)}.
-                </p>
-              </div>
-
-              <div style="margin:20px 0; padding:20px; background-color:#f8fafc; border-radius:8px; border:1px solid #e2e8f0; border-left:4px solid #4b5563;">
-                <h3 style="margin:0 0 10px 0; color:#0f172a; font-size:13px; font-weight:800; text-transform:uppercase; letter-spacing:0.5px;">Background Context</h3>
-                <p style="margin:0; font-size:14px; color:#334155; line-height:1.6;">
-                  ${terminationReasonText}
-                </p>
-              </div>
-
-              <div style="margin:20px 0; padding:20px; background-color:#fffdf5; border-radius:8px; border:1px solid #fef3c7; border-left:4px solid #f59e0b;">
-                <h3 style="margin:0 0 10px 0; color:#0f172a; font-size:13px; font-weight:800; text-transform:uppercase; letter-spacing:0.5px;">Final Clearance</h3>
-                <p style="margin:0; font-size:14px; color:#92400e; line-height:1.6;">
-                  Your final compensation packages and check payouts, containing pay for all hours worked and legally mandatory adjustments, will be generated dynamically post-clearance.
-                </p>
-              </div>
-
+              <p style="margin:0 0 20px 0;">This letter formally informs you that your employment with AG Marketing is terminated effective immediately as of ${escapeHtml(formattedDate)}.</p>
+              
+              <p style="margin:0 0 20px 0;">${escapeHtml(terminationReasonText)}</p>
+              
+              <p style="margin:0 0 20px 0;">As of the termination date, you are no longer an employee of AG Marketing and are not authorized to perform any duties on behalf of the company.</p>
+              
+              <p style="margin:0 0 20px 0;">Your final paycheck, including any outstanding payments if applicable, will be processed according to legal requirements and company policy.</p>
+              
+              <p style="margin:0 0 20px 0;">If you have any questions regarding this matter, feel free to reach out to the operations team.</p>
+              
+              <p style="margin:0 0 20px 0;">We wish you the best in your future endeavours.</p>
+              
               ${attachmentNotice}
 
-              <div style="margin-top:35px; padding-top:20px; border-top:1px solid #e2e8f0; text-align:left;">
-                <div style="color:#64748b; font-size:14px; margin-bottom:4px;">Regards,</div>
-                <div style="font-weight:800; color:#0f172a; margin-bottom:12px; font-size:16px;">${escapeHtml(data.supervisorName || "Supervisor")}</div>
+              <hr style="border:0; border-top:1px solid #e2e8f0; margin:30px 0;" />
+              
+              <div style="text-align:left;">
+                <p style="margin:0 0 4px 0; color:#4a5568;">Regards,</p>
+                <p style="margin:0 0 15px 0; font-weight:bold; color:#1a202c; font-size:16px;">AG Marketing</p>
                 ${signatureHtml}
               </div>
             </td>
           </tr>
 
+          <!-- Footer block -->
           <tr>
-            <td style="margin-top:35px; border-top:1px solid #e2e8f0; padding-top:20px; color:#94a3b8; font-size:11px; text-align:center; font-family:monospace;">
-              Sent via AGM HR Audits Terminal &bull; Confidential
+            <td style="background-color:#f7fafc; padding:15px; text-align:center; border-top:1px solid #edf2f7; color:#a0aec0; font-size:11px; font-weight:500;">
+              AG Marketing &bull; Termination Letter &bull; Confidential
             </td>
           </tr>
           
@@ -233,51 +244,51 @@ export function buildDeactivationEmailHtml(data: any): string {
   <meta charset="UTF-8">
   <title>Deactivation Notice</title>
 </head>
-<body style="margin:0; padding:0; font-family:'Inter', Arial, sans-serif; background-color:#fef2f2; color:#0f172a;">
-  <table width="100%" cellpadding="0" cellspacing="0" border="0" style="background-color:#fef2f2; padding:20px 10px;">
+<body style="margin:0; padding:0; font-family:'Helvetica Neue', Helvetica, Arial, sans-serif; background-color:#fcfcfc; color:#2d3748;">
+  <table width="100%" cellpadding="0" cellspacing="0" border="0" style="background-color:#fcfcfc; padding:20px 10px;">
     <tr>
       <td align="center">
-        <table width="650" cellpadding="0" cellspacing="0" border="0" style="background-color:#ffffff; border-radius:12px; border:1px solid #fee2e2; overflow:hidden; padding:30px;">
+        <table width="600" cellpadding="0" cellspacing="0" border="0" style="background-color:#ffffff; border-radius:12px; border:1px solid #e2e8f0; overflow:hidden; box-shadow:0 4px 6px -1px rgba(0,0,0,0.1);">
           
+          <!-- Header block -->
           <tr>
-            <td>
-              <h2 style="color:#dc2626; font-size:18px; font-weight:800; letter-spacing:0.5px; border-bottom:2px solid #dc2626; padding-bottom:12px; margin:0 0 25px 0; text-transform:uppercase;">⚠️ URGENT: ACCESS DEACTIVATION MANDATE</h2>
+            <td style="background-color:#dc2626; padding:20px; text-align:center;">
+              <h2 style="color:#ffffff; margin:0; font-size:20px; font-weight:bold; letter-spacing:0.5px;">⚠️ URGENT: Credential Deactivation Required</h2>
             </td>
           </tr>
 
+          <!-- Content block -->
           <tr>
-            <td>
-              <p style="font-size:14px; color:#334155; line-height:1.6; margin-bottom:20px;">Hello Team,</p>
-              <p style="font-size:14px; color:#334155; line-height:1.6; margin-bottom:20px;">
-                Please deactivate all operational identity systems, tools profiles, and network access for the following employee immediately:
-              </p>
+            <td style="padding:30px; font-size:15px; line-height:1.6; color:#2d3748; text-align:left;">
+              <p style="margin:0 0 20px 0;">Hello Team,</p>
+              <p style="margin:0 0 20px 0;">Please deactivate all system credentials and access for the following terminated employee:</p>
 
-              <div style="margin:20px 0; padding:20px; background-color:#fef2f2; border-radius:8px; border:1px solid #fee2e2; border-left:4px solid #dc2626;">
-                <h3 style="margin:0 0 15px 0; color:#991b1b; font-size:13px; font-weight:800; text-transform:uppercase; letter-spacing:0.5px;">Employee Deactivation coordinates</h3>
-                <table style="width:100\%; border-collapse:collapse; font-size:14px;">
-                  <tr><td style="padding:6px 0; color:#991b1b; width:180px; font-weight:500;">Employee Name:</td><td style="padding:6px 0; font-weight:700; color:#7f1d1d; text-transform:uppercase;">${escapeHtml(data.employeeName)}</td></tr>
-                  <tr><td style="padding:6px 0; color:#991b1b; font-weight:500;">Corporate Email:</td><td style="padding:6px 0; font-weight:700; color:#7f1d1d;">${escapeHtml(data.corporateEmail || "N/A")}</td></tr>
-                  <tr><td style="padding:6px 0; color:#991b1b; font-weight:500;">Username:</td><td style="padding:6px 0; font-weight:700; color:#7f1d1d;">${escapeHtml(data.username || "N/A")}</td></tr>
-                  <tr><td style="padding:6px 0; color:#991b1b; font-weight:500;">Termination Date:</td><td style="padding:6px 0; font-weight:700; color:#7f1d1d;">${escapeHtml(formattedDate)}</td></tr>
-                  <tr><td style="padding:6px 0; color:#991b1b; font-weight:500;">Termination Type:</td><td style="padding:6px 0; font-weight:700; color:#7f1d1d; text-transform:uppercase;">${escapeHtml(data.terminationReason || "N/A")}</td></tr>
-                  <tr><td style="padding:6px 0; color:#991b1b; font-weight:500;">Supervisor:</td><td style="padding:6px 0; font-weight:700; color:#7f1d1d;">${escapeHtml(data.supervisorName)}</td></tr>
+              <div style="margin:20px 0; padding:20px; background-color:#f8fafc; border-radius:8px; border:1px solid #e2e8f0; border-left:4px solid #dc2626;">
+                <table style="width:100%; border-collapse:collapse; font-size:14px; color:#2d3748; line-height:1.5;">
+                  <tr><td style="padding:6px 0; width:160px; font-weight:bold; color:#4a5568;">Employee Name:</td><td style="padding:6px 0; font-weight:bold; color:#1a202c;">${escapeHtml(data.employeeName)}</td></tr>
+                  <tr><td style="padding:6px 0; font-weight:bold; color:#4a5568;">Corporate Email:</td><td style="padding:6px 0; color:#1d4ed8; text-decoration:underline;">${escapeHtml(data.corporateEmail || "N/A")}</td></tr>
+                  <tr><td style="padding:6px 0; font-weight:bold; color:#4a5568;">Username:</td><td style="padding:6px 0; font-weight:bold; color:#1a202c;">${escapeHtml(data.username || "N/A")}</td></tr>
+                  <tr><td style="padding:6px 0; font-weight:bold; color:#4a5568;">Termination Date:</td><td style="padding:6px 0; font-weight:bold; color:#1a202c;">${escapeHtml(formattedDate)}</td></tr>
+                  <tr><td style="padding:6px 0; font-weight:bold; color:#4a5568;">Termination Type:</td><td style="padding:6px 0; font-weight:bold; color:#1a202c;">${escapeHtml(data.terminationReason || "N/A")}</td></tr>
+                  <tr><td style="padding:6px 0; font-weight:bold; color:#4a5568;">Supervisor:</td><td style="padding:6px 0; font-weight:bold; color:#1a202c;">${escapeHtml(data.supervisorName || data.supervisor || "N/A")}</td></tr>
                 </table>
               </div>
 
-              <p style="font-size:14px; color:#334155; line-height:1.6;">
-                Please confirm once the IT deauthorizations and accounts deletions are finalized.
-              </p>
+              <p style="margin:20px 0 0 0;">Thanks for your support</p>
 
-              <div style="margin-top:35px; padding-top:20px; border-top:1px solid #e2e8f0; text-align:left;">
-                <div style="color:#64748b; font-size:14px; margin-bottom:4px;">Regards,</div>
-                <div style="font-weight:800; color:#0f172a; margin-bottom:12px; font-size:16px;">${escapeHtml(data.supervisorName || "Supervisor")}</div>
+              <hr style="border:0; border-top:1px solid #e2e8f0; margin:25px 0;" />
+
+              <div style="text-align:left;">
+                <p style="margin:0 0 4px 0; color:#4a5568;">Regards,</p>
+                <p style="margin:0 0 15px 0; font-weight:bold; color:#1a202c; font-size:16px;">${escapeHtml(data.supervisorName || data.supervisor || "Supervisor")}</p>
                 ${signatureHtml}
               </div>
             </td>
           </tr>
 
+          <!-- Footer block -->
           <tr>
-            <td style="margin-top:35px; border-top:1px solid #fee2e2; padding-top:20px; color:#fca5a5; font-size:11px; text-align:center; font-family:monospace;">
+            <td style="background-color:#f7fafc; padding:15px; text-align:center; border-top:1px solid #edf2f7; color:#a0aec0; font-size:11px;">
               Urgent IT Action Ticket &bull; Sent via AGM HR Audits Terminal
             </td>
           </tr>
@@ -500,9 +511,9 @@ export function buildItSupportTemplate(data: any): string {
         <table width="650" cellpadding="0" cellspacing="0" border="0" style="background-color:#ffffff; border-radius:12px; border:1px solid #e2e8f0; overflow:hidden; padding:30px;">
           
           <tr>
-            <td>
-              <h2 style="color:#1d4ed8; font-size:18px; font-weight:800; letter-spacing:0.5px; border-bottom:2px solid #1d4ed8; padding-bottom:12px; margin:0 0 25px 0; text-transform:uppercase;">AGM IT SUPPORT SYSTEMS TICKET</h2>
-              <p style="color:#64748b; margin:4px 0 15px 0; font-size:14px;">Submitted by supervisor: <strong>${escapeHtml(data.supervisorName || "HR")}</strong></p>
+            <td style="text-align: center;">
+              <h2 style="color:#1d4ed8; font-size:18px; font-weight:800; letter-spacing:0.5px; border-bottom:2px solid #1d4ed8; padding-bottom:12px; margin:0 auto 25px auto; text-transform:uppercase; text-align:center; display:block;">AGM IT SUPPORT SYSTEMS TICKET</h2>
+              <p style="color:#64748b; margin:4px 0 15px 0; font-size:14px; text-align:center;">Submitted by supervisor: <strong>${escapeHtml(data.supervisorName || "HR")}</strong></p>
             </td>
           </tr>
 
@@ -544,6 +555,12 @@ export function buildItSupportTemplate(data: any): string {
               </div>
 
               ${attachmentsHtml}
+
+              <div style="margin-top:35px; padding-top:20px; border-top:1px solid #e2e8f0; text-align:left;">
+                <p style="margin:0 0 4px 0; color:#4a5568;">Regards,</p>
+                <p style="margin:0 0 15px 0; font-weight:bold; color:#1a202c; font-size:16px;">${escapeHtml(data.supervisorName || "Supervisor")}</p>
+                ${data.signatureBase64 ? `<img src="cid:signature" alt="Supervisor Signature" style="max-width:200px; height:auto; margin-top:10px; display:block;" />` : ""}
+              </div>
 
             </td>
           </tr>
@@ -597,7 +614,7 @@ export function buildUserCreationTemplate(data: any): string {
           
           <tr>
             <td>
-              <h2 style="color:#059669; font-size:18px; font-weight:800; letter-spacing:0.5px; border-bottom:2px solid #059669; padding-bottom:12px; margin:0 0 25px 0; text-transform:uppercase;">AGM IT IDENTITY PROVISIONING ENDORSEMENT</h2>
+              <h2 style="color:#059669; font-size:18px; font-weight:800; letter-spacing:0.5px; border-bottom:2px solid #059669; padding-bottom:12px; margin:0 0 25px 0; text-transform:uppercase;">NEW USER CREATION REQUEST</h2>
               <p style="color:#64748b; margin:4px 0 15px 0; font-size:14px;">Submitted by: <strong>${escapeHtml(data.supervisorName || "HR")}</strong></p>
             </td>
           </tr>
@@ -685,7 +702,7 @@ export function buildScriptModificationTemplate(data: any): string {
           
           <tr>
             <td>
-              <h2 style="color:#7c3aed; font-size:18px; font-weight:800; letter-spacing:0.5px; border-bottom:2px solid #7c3aed; padding-bottom:12px; margin:0 0 25px 0; text-transform:uppercase;">AGM SCRIPT MUTATION & RE-COMPLIANCE</h2>
+              <h2 style="color:#7c3aed; font-size:18px; font-weight:800; letter-spacing:0.5px; border-bottom:2px solid #7c3aed; padding-bottom:12px; margin:0 0 25px 0; text-transform:uppercase;">SCRIPT MODIFICATION REQUEST</h2>
               <p style="color:#64748b; margin:4px 0 15px 0; font-size:14px;">Submitted by requestor: <strong>${escapeHtml(data.fullName)}</strong></p>
             </td>
           </tr>

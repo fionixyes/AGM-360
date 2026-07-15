@@ -2307,10 +2307,20 @@ export interface CcEmail {
   isDefault: boolean;
 }
 
-export async function getCcEmails(emailType: "deactivation" | "disciplinary" | "termination", token: string): Promise<{ success: boolean; emails?: CcEmail[]; error?: string }> {
+export async function getCcEmails(emailType: string, token: string): Promise<{ success: boolean; emails?: CcEmail[]; error?: string }> {
   try {
-    const sheetName = emailType === "deactivation" ? "Deactivation CC Emails" :
-                      emailType === "disciplinary" ? "Disciplinary CC Emails" : "Termination CC Emails";
+    let sheetName = "";
+    if (emailType === "deactivation") {
+      sheetName = "Deactivation CC Emails";
+    } else if (emailType === "disciplinary") {
+      sheetName = "Disciplinary CC Emails";
+    } else if (emailType === "termination") {
+      sheetName = "Termination CC Emails";
+    } else if (emailType === "coaching") {
+      sheetName = "Coaching CC Emails";
+    } else {
+      sheetName = `${emailType.charAt(0).toUpperCase()}${emailType.slice(1)} CC Emails`;
+    }
 
     await ensureSheetAndHeaders(
       REFUND_ESCALATION_SHEET_ID,
@@ -3405,5 +3415,90 @@ export async function createCoachingReportDoc(
 
   return docUrl;
 }
+
+export async function getRepsFromRepList(supervisorName: string, token: string): Promise<{ success: boolean; reps?: Rep[]; error?: string }> {
+  try {
+    await ensureSheetAndHeaders(
+      REFUND_ESCALATION_SHEET_ID,
+      "Rep List",
+      ["Rep Name", "Supervisor", "Email", "Corporate Email", "Username", "Date Added"],
+      token
+    );
+
+    const data = await getSheetValues(REFUND_ESCALATION_SHEET_ID, "Rep List!A1:L500", token);
+    if (!data || data.length < 2) {
+      return { success: true, reps: [] };
+    }
+
+    const headers = data[0].map(h => String(h || "").trim().toLowerCase());
+    const nameIdx = headers.indexOf("rep name");
+    const supIdx = headers.indexOf("supervisor");
+    const emailIdx = headers.indexOf("email");
+    const corpEmailIdx = headers.indexOf("corporate email");
+    const usernameIdx = headers.indexOf("username");
+
+    const reps: Rep[] = [];
+    for (let i = 1; i < data.length; i++) {
+      const row = data[i];
+      if (!row || row.length === 0 || !row[nameIdx]) continue;
+
+      const repName = String(row[nameIdx]).trim();
+      const sup = (supIdx !== -1) ? String(row[supIdx] || "").trim() : "";
+
+      if (supervisorName && sup.toLowerCase() !== supervisorName.toLowerCase()) {
+        continue;
+      }
+
+      const corpEmail = (corpEmailIdx !== -1) ? String(row[corpEmailIdx] || "").trim() : "";
+      const personalEmail = (emailIdx !== -1) ? String(row[emailIdx] || "").trim() : "";
+      const username = (usernameIdx !== -1 && row[usernameIdx])
+        ? String(row[usernameIdx]).trim()
+        : (corpEmail ? corpEmail.split("@")[0] : repName.toLowerCase().replace(/\s+/g, ""));
+
+      const rep: Rep = {
+        name: repName,
+        email: personalEmail || corpEmail,
+        personalEmail: personalEmail || corpEmail,
+        corporateEmail: corpEmail,
+        username,
+        firstName: repName.split(" ")[0],
+        fullName: repName,
+        rowIndex: i + 1
+      };
+      reps.push(rep);
+    }
+    return { success: true, reps };
+  } catch (err: any) {
+    return { success: false, error: err.message || String(err) };
+  }
+}
+
+export async function getItTicketsQueueAddresses(token: string): Promise<{ success: boolean; emails?: string[]; error?: string }> {
+  try {
+    await ensureSheetAndHeaders(
+      REFUND_ESCALATION_SHEET_ID,
+      "IT Tickets Queue Address",
+      ["Email"],
+      token
+    );
+
+    const data = await getSheetValues(REFUND_ESCALATION_SHEET_ID, "IT Tickets Queue Address!A1:B100", token);
+    if (!data || data.length < 2) {
+      return { success: true, emails: ["tickets-it@agmarketingflorida.com"] };
+    }
+
+    const emails: string[] = [];
+    for (let i = 1; i < data.length; i++) {
+      const row = data[i];
+      if (row && row[0]) {
+        emails.push(String(row[0]).trim());
+      }
+    }
+    return { success: true, emails };
+  } catch (err: any) {
+    return { success: false, error: err.message || String(err) };
+  }
+}
+
 
 

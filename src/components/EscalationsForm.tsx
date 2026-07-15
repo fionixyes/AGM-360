@@ -440,6 +440,7 @@ _Submitted via AGM 360 Workspace_`;
                     value={locateState.dateOfCharge}
                     onChange={(e) => setLocateState({ ...locateState, dateOfCharge: e.target.value })}
                     className="w-full p-3 bg-slate-950 border border-slate-850 rounded-xl text-xs font-bold text-white focus:outline-none focus:border-indigo-500"
+                    style={{ colorScheme: "dark" }}
                   />
                 ) : (
                   <div className="p-3 bg-slate-950 border border-dashed border-slate-850 rounded-xl text-xs font-bold text-slate-500 italic">

@@ -8,3 +8,18 @@
 
 @variant dark (.dark &);
 
+/* Ensure browser native date picker indicator icons are visible on dark input backgrounds */
+input[type="date"] {
+  color-scheme: dark;
+}
+input[type="date"]::-webkit-calendar-picker-indicator {
+  cursor: pointer;
+  filter: invert(0.8) sepia(50%) saturate(1000%) hue-rotate(190deg); /* Style it nicely as an indigo/light accent */
+  opacity: 0.8;
+  transition: opacity 0.15s ease-in-out;
+}
+input[type="date"]::-webkit-calendar-picker-indicator:hover {
+  opacity: 1;
+}
+
+

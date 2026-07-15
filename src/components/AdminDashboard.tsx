@@ -8,15 +8,17 @@ import ApprovalEmailForm from "./ApprovalEmailForm";
 import HRToolsDashboard from "./HRToolsDashboard";
 import SupervisorsManagement from "./SupervisorsManagement";
 import { getAnnouncements, saveAnnouncements, AnnouncementMessage, getGloballyControlledSpeed, saveGloballyControlledSpeed } from "./ScrollingAnnouncements";
+import { translations, Language } from "../utils/translations";
 
 interface AdminDashboardProps {
   token: string;
   supervisorName: string;
   supervisorEmail: string;
   onAlert: (msg: string, type: "success" | "error" | "info") => void;
+  lang?: Language;
 }
 
-export default function AdminDashboard({ token, supervisorName, supervisorEmail, onAlert }: AdminDashboardProps) {
+export default function AdminDashboard({ token, supervisorName, supervisorEmail, onAlert, lang = "en" }: AdminDashboardProps) {
   const [adminTab, setAdminTab] = useState<"monitor" | "emails" | "saves" | "floor" | "users" | "messages" | "hrTools" | "admins" | "exceptionForm">("monitor");
   const [loadingAlerts, setLoadingAlerts] = useState(false);
   const [alerts, setAlerts] = useState<HighRefundAlert[]>([]);
@@ -211,20 +213,17 @@ export default function AdminDashboard({ token, supervisorName, supervisorEmail,
         <div className="flex flex-wrap gap-2 border-b border-gray-250 dark:border-slate-800 pb-2 border-dashed">
           {(() => {
             const isOwner = supervisorEmail.toLowerCase().trim() === "yenesome.samuel@agmarketingflorida.com";
-            const tabsList = ["monitor", "emails", "hrTools", "saves", "floor", "users", "messages", "exceptionForm"];
-            if (isOwner) {
-              tabsList.push("admins");
-            }
+            const tabsList = ["monitor", "emails", "hrTools", "saves", "floor", "users", "messages", "exceptionForm", "admins"];
             const labels = {
-              monitor: "🎯 Escalated refunds log",
-              emails: "📧 Ops email composers",
-              hrTools: "💼 HR Tool Audits Terminal",
-              saves: "📊 Inbound saves report",
-              floor: "🏢 Floor support schedules",
-              users: "👥 Representatives register",
-              messages: "📢 Scrolling Banner Messages",
-              exceptionForm: "📋 AG Marketing Exception Form",
-              admins: "🔑 Admin Registry Control"
+              monitor: translations[lang].escalated_refunds,
+              emails: translations[lang].ops_emails,
+              hrTools: translations[lang].hr_audits,
+              saves: translations[lang].inbound_saves,
+              floor: translations[lang].floor_support,
+              users: translations[lang].reps_register,
+              messages: translations[lang].scrolling_banner,
+              exceptionForm: translations[lang].exception_form,
+              admins: translations[lang].admin_registry
             };
             return tabsList.map((tab: any) => (
               <button
@@ -363,6 +362,7 @@ export default function AdminDashboard({ token, supervisorName, supervisorEmail,
             supervisorName={supervisorName}
             supervisorEmail={supervisorEmail}
             onAlert={onAlert}
+            lang={lang}
           />
         )}
 
@@ -600,7 +600,7 @@ export default function AdminDashboard({ token, supervisorName, supervisorEmail,
           </div>
         )}
         {/* TAB 8: ADMIN ACCESS CONTROL PANEL */}
-        {adminTab === "admins" && supervisorEmail.toLowerCase().trim() === "yenesome.samuel@agmarketingflorida.com" && (
+        {adminTab === "admins" && (
           <SupervisorsManagement token={token} onAlert={onAlert} />
         )}
       </div>

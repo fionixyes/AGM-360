@@ -3,7 +3,8 @@ import { Attachment, Supervisor } from "../types";
 import {
   getSupervisors,
   createGmailDraft,
-  sendGmailHTML
+  sendGmailHTML,
+  getCcEmails
 } from "../services/googleService";
 
 interface ApprovalEmailFormProps {
@@ -29,6 +30,41 @@ export default function ApprovalEmailForm({ token, senderEmail, onAlert }: Appro
   const [selectedCc, setSelectedCc] = useState<string[]>([]);
   const [additionalTo, setAdditionalTo] = useState("");
   const [additionalCc, setAdditionalCc] = useState("");
+  const [ccSuggestions, setCcSuggestions] = useState<{ email: string; name: string }[]>([]);
+
+  useEffect(() => {
+    async function loadCcSuggestions() {
+      if (!token) return;
+      try {
+        const disc = await getCcEmails("disciplinary", token);
+        const term = await getCcEmails("termination", token);
+        const deact = await getCcEmails("deactivation", token);
+        const coach = await getCcEmails("coaching", token);
+        
+        const combined: { email: string; name: string }[] = [];
+        const seen = new Set<string>();
+        
+        const allItems = [
+          ...(disc.emails || []),
+          ...(term.emails || []),
+          ...(deact.emails || []),
+          ...(coach.emails || [])
+        ];
+        
+        allItems.forEach(item => {
+          if (item && item.email && !seen.has(item.email.toLowerCase())) {
+            seen.add(item.email.toLowerCase());
+            combined.push({ email: item.email, name: item.name });
+          }
+        });
+        
+        setCcSuggestions(combined);
+      } catch (err) {
+        console.warn("Could not load CC suggestions for Ops Form", err);
+      }
+    }
+    loadCcSuggestions();
+  }, [token]);
 
   const [signatureImage, setSignatureImage] = useState<string | null>(null);
   const [attachments, setAttachments] = useState<Attachment[]>([]);
@@ -43,7 +79,7 @@ export default function ApprovalEmailForm({ token, senderEmail, onAlert }: Appro
   const [callSummary, setCallSummary] = useState("");
   const [refundAmount, setRefundAmount] = useState("");
   const [approvalDate, setApprovalDate] = useState("");
-  const [managerReview, setManagerReview] = useState("");
+  const [managerReview, setManagerReview] = useState("Maria Cano");
 
   // 2. Law Enforcement
   const [lawPhone, setLawPhone] = useState("");
@@ -400,7 +436,7 @@ export default function ApprovalEmailForm({ token, senderEmail, onAlert }: Appro
   };
 
   return (
-    <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl p-6 shadow-xl font-sans text-slate-800 dark:text-slate-100 max-w-4xl mx-auto">
+    <div className="bg-emerald-50/95 dark:bg-slate-900 border-2 border-slate-200 dark:border-slate-800 rounded-3xl p-6 shadow-xl font-sans text-slate-900 dark:text-slate-100 max-w-4xl mx-auto">
       {/* Tab controls */}
       <div className="flex gap-2 border-b border-gray-200 dark:border-slate-800 pb-3 mb-6 font-bold">
         <button
@@ -519,6 +555,33 @@ export default function ApprovalEmailForm({ token, senderEmail, onAlert }: Appro
                 placeholder="cc@marketing.com"
                 className="p-2 border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 rounded-lg text-xs"
               />
+              {ccSuggestions && ccSuggestions.length > 0 && (
+                <div className="flex items-center gap-1.5 mt-1 flex-wrap">
+                  <span className="text-[10px] text-slate-500 font-bold uppercase">Quick add CC:</span>
+                  <select
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      if (!val) return;
+                      if (additionalCc) {
+                        const parts = additionalCc.split(",").map(p => p.trim()).filter(Boolean);
+                        if (!parts.includes(val)) parts.push(val);
+                        setAdditionalCc(parts.join(", "));
+                      } else {
+                        setAdditionalCc(val);
+                      }
+                      e.target.value = "";
+                    }}
+                    className="p-1 px-2 border rounded-lg text-[10px] bg-slate-50 dark:bg-slate-900 cursor-pointer text-slate-650 font-bold focus:outline-none"
+                  >
+                    <option value="">-- Choose CC to append --</option>
+                    {ccSuggestions.map((item, idx) => (
+                      <option key={idx} value={item.email}>
+                        {item.name ? `${item.name} (${item.email})` : item.email}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              )}
             </div>
           </div>
         </div>

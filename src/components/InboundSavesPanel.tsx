@@ -132,7 +132,7 @@ export default function InboundSavesPanel({ token, onAlert }: InboundSavesPanelP
         .replace(/</g, "&lt;")
         .replace(/>/g, "&gt;");
 
-      if (upper.includes("📋 INBOUND SAVES FINAL REPORT")) {
+      if (upper.includes("📋 INBOUND SAVES FINAL REPORT") || upper.includes("📋 INBOUND SAVES REPORT")) {
         return `<span style="color: #ef5350;"><strong>${escaped}</strong></span>`;
       }
       if (upper.startsWith("GENERATED:")) {

@@ -4,6 +4,7 @@ import { initAuth, googleSignIn, logout } from "./services/firebaseAuth";
 import { getRepsList, getSupervisors, checkUserActiveState } from "./services/googleService";
 import { Supervisor, StoredCalculation } from "./types";
 import agmLogo from "./assets/images/agm_single_logo_1781113194799.png";
+import { translations, Language } from "./utils/translations";
 
 // Modular Tools Elements Components Imports
 import RefundCalculator from "./components/RefundCalculator";
@@ -38,6 +39,9 @@ export default function App() {
   const [selectedSurvey, setSelectedSurvey] = useState<"refund" | "save">("refund");
   const [darkMode, setDarkMode] = useState(() => {
     return localStorage.getItem("darkMode") === "true";
+  });
+  const [lang, setLang] = useState<Language>(() => {
+    return (localStorage.getItem("agm_lang") as Language) || "en";
   });
 
   // UI Toast Alerts Handler State
@@ -79,6 +83,20 @@ export default function App() {
       localStorage.removeItem("google_oauth_token");
       localStorage.removeItem("agm_logged_email");
       setToken(null);
+      
+      const isInIframe = typeof window !== "undefined" && window.self !== window.top;
+      if (isInIframe) {
+        console.warn("Iframe detected on session expiration: signing out instead of redirecting.");
+        try {
+          await logout();
+        } catch (e) {
+          console.error("Logout failed during session expiration handling:", e);
+        }
+        setUser(null);
+        triggerAlert("Workspace credentials expired. Please click 'Open in New Tab' in the top right to log in safely.", "error");
+        return;
+      }
+
       triggerAlert("Workspace session expired. Automatically renewing credentials...", "info");
       
       try {
@@ -237,7 +255,7 @@ export default function App() {
   };
 
   const handleLogout = async () => {
-    if (!confirm("Are you sure you want to sign out from workspace credentials?")) return;
+    if (!confirm(translations[lang].sign_out_confirm)) return;
     setLoadingApp(true);
     try {
       await logout();
@@ -278,6 +296,21 @@ export default function App() {
     return (
       <div className="min-h-screen bg-gradient-to-tr from-slate-50 to-indigo-50/50 dark:from-slate-950 dark:to-slate-900 flex items-center justify-center p-4 font-sans text-slate-850 dark:text-slate-100">
         <div className="max-w-md w-full bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-805 rounded-3xl p-8 shadow-2xl relative overflow-hidden text-center flex flex-col items-center">
+          <div className="absolute top-2 left-2 flex items-center gap-1 bg-slate-100 dark:bg-slate-900 p-0.5 rounded-xl border border-slate-200 dark:border-slate-800">
+            <button
+              onClick={() => { setLang("en"); localStorage.setItem("agm_lang", "en"); }}
+              className={`px-1.5 py-1 rounded-lg text-[9px] font-bold uppercase transition-all ${lang === "en" ? "bg-white dark:bg-slate-850 text-indigo-600 shadow-sm" : "text-slate-400 hover:text-slate-600"}`}
+            >
+              EN
+            </button>
+            <button
+              onClick={() => { setLang("es"); localStorage.setItem("agm_lang", "es"); }}
+              className={`px-1.5 py-1 rounded-lg text-[9px] font-bold uppercase transition-all ${lang === "es" ? "bg-white dark:bg-slate-850 text-indigo-600 shadow-sm" : "text-slate-400 hover:text-slate-600"}`}
+            >
+              ES
+            </button>
+          </div>
+
           <div className="absolute top-2 right-2">
             <button
               onClick={() => setDarkMode(!darkMode)}
@@ -296,14 +329,14 @@ export default function App() {
           />
 
           <h1 className="text-3xl font-black font-display tracking-tight text-transparent bg-clip-text bg-gradient-to-r from-indigo-600 to-indigo-850">
-            AGM 360 Suite
+            {translations[lang].agm_suite}
           </h1>
           <p className="text-xs text-slate-400 font-bold uppercase tracking-widest mt-2">
-            Account Management & Operations Hub
+            {translations[lang].ops_hub}
           </p>
 
           <p className="text-sm opacity-80 mt-4 leading-relaxed max-w-xs text-slate-500">
-            Easily Calculate Discounts, Extensions & Refunds, Check Refund Status
+            {translations[lang].intro_desc}
           </p>
 
           {/* Core Gateway SSO Sign on triggers */}
@@ -312,7 +345,7 @@ export default function App() {
               onClick={handleSignInGoogle}
               className="w-full bg-gradient-to-r from-indigo-600 to-indigo-850 hover:from-indigo-700 hover:to-indigo-900 text-white font-bold py-4 px-6 rounded-2xl transition-all shadow-md flex items-center justify-center gap-3 border border-indigo-650 cursor-pointer"
             >
-              <i className="fab fa-google text-lg" /> Connect with Google Account
+              <i className="fab fa-google text-lg" /> {translations[lang].connect_google}
             </button>
             
             {popupBlocked && (
@@ -332,7 +365,7 @@ export default function App() {
 
 
             <div className="text-[10px] text-slate-400 font-semibold uppercase flex justify-center items-center gap-1.5 pt-2">
-              <i className="fas fa-shield-alt text-emerald-500" /> Authorized OAuth scopes applied
+              <i className="fas fa-shield-alt text-emerald-500" /> {translations[lang].oauth_applied}
             </div>
           </div>
         </div>
@@ -368,10 +401,10 @@ export default function App() {
             />
             <div>
               <h1 className="text-xl font-black font-display tracking-tight text-slate-950 dark:text-white">
-                AGM 360 Suite
+                {translations[lang].agm_suite}
               </h1>
               <span className="text-[10px] text-slate-400 font-bold uppercase tracking-widest block mt-0.5">
-                Authorized Cloud Console
+                {translations[lang].authorized_console}
               </span>
             </div>
           </div>
@@ -385,7 +418,7 @@ export default function App() {
               }}
               className={`p-2 px-4 rounded-xl text-xs transition-all ${roleMode === "rep" && currentSection === "calculator" ? "bg-indigo-600 text-white shadow-sm" : "text-slate-500 hover:bg-slate-200 dark:hover:bg-slate-900"}`}
             >
-              Refund Calculator
+              {translations[lang].refund_calc}
             </button>
             <button
               onClick={() => {
@@ -394,7 +427,7 @@ export default function App() {
               }}
               className={`p-2 px-4 rounded-xl text-xs transition-all ${roleMode === "rep" && currentSection === "extensions" ? "bg-indigo-600 text-white shadow-sm" : "text-slate-500 hover:bg-slate-200 dark:hover:bg-slate-900"}`}
             >
-              Billing Extension
+              {translations[lang].billing_ext}
             </button>
             <button
               onClick={() => {
@@ -403,7 +436,7 @@ export default function App() {
               }}
               className={`p-2 px-4 rounded-xl text-xs transition-all ${roleMode === "rep" && currentSection === "status" ? "bg-indigo-600 text-white shadow-sm" : "text-slate-500 hover:bg-slate-200 dark:hover:bg-slate-900"}`}
             >
-              Status Tracker
+              {translations[lang].status_tracker}
             </button>
             <button
               onClick={() => {
@@ -412,7 +445,7 @@ export default function App() {
               }}
               className={`p-2 px-4 rounded-xl text-xs transition-all ${roleMode === "rep" && currentSection === "formatter" ? "bg-indigo-600 text-white shadow-sm" : "text-slate-500 hover:bg-slate-200 dark:hover:bg-slate-900"}`}
             >
-              Phone Formatter
+              {translations[lang].phone_formatter}
             </button>
             <button
               onClick={() => {
@@ -421,7 +454,7 @@ export default function App() {
               }}
               className={`p-2 px-4 rounded-xl text-xs transition-all ${roleMode === "rep" && currentSection === "survey" ? "bg-indigo-600 text-white shadow-sm" : "text-slate-500 hover:bg-slate-200 dark:hover:bg-slate-900"}`}
             >
-              Survey Form
+              {translations[lang].survey_form}
             </button>
             <button
               onClick={() => {
@@ -430,7 +463,7 @@ export default function App() {
               }}
               className={`p-2 px-4 rounded-xl text-xs transition-all ${roleMode === "rep" && currentSection === "schedule" ? "bg-indigo-600 text-white shadow-sm" : "text-slate-500 hover:bg-slate-200 dark:hover:bg-slate-900"}`}
             >
-              CS Schedule 2026
+              {translations[lang].cs_schedule}
             </button>
             <button
               onClick={() => {
@@ -439,24 +472,38 @@ export default function App() {
               }}
               className={`p-2 px-4 rounded-xl text-xs transition-all ${roleMode === "rep" && currentSection === "escalations" ? "bg-indigo-600 text-white shadow-sm" : "text-slate-500 hover:bg-slate-200 dark:hover:bg-slate-900"}`}
             >
-              CS Rep Escalations
+              {translations[lang].cs_escalations}
             </button>
 
-            {isSupervisorUser && (
-              <button
-                onClick={() => {
-                  setRoleMode("admin");
-                  setCurrentSection("admin");
-                }}
-                className={`p-2 px-4 rounded-xl text-xs transition-all ${roleMode === "admin" ? "bg-gradient-to-r from-indigo-700 to-indigo-900 text-white shadow-sm" : "text-amber-650 hover:bg-amber-100"}`}
-              >
-                🚨 Supervisor Panel
-              </button>
-            )}
+            <button
+              onClick={() => {
+                setRoleMode("admin");
+                setCurrentSection("admin");
+              }}
+              className={`p-2 px-4 rounded-xl text-xs transition-all ${roleMode === "admin" ? "bg-gradient-to-r from-indigo-700 to-indigo-900 text-white shadow-sm" : "text-amber-650 hover:bg-amber-100"}`}
+            >
+              {translations[lang].supervisor_panel}
+            </button>
           </nav>
 
           {/* User profile actions button */}
           <div className="flex items-center gap-3 font-semibold text-xs border-l-2 dark:border-slate-800 pl-4 w-full md:w-auto justify-end">
+            {/* Elegant Language Selector */}
+            <div className="flex items-center gap-1 bg-slate-100 dark:bg-slate-900 p-0.5 rounded-xl border border-slate-200 dark:border-slate-800">
+              <button
+                onClick={() => { setLang("en"); localStorage.setItem("agm_lang", "en"); }}
+                className={`px-1.5 py-1 rounded-lg text-[9px] font-bold uppercase transition-all ${lang === "en" ? "bg-white dark:bg-slate-850 text-indigo-600 shadow-sm" : "text-slate-400 hover:text-slate-600"}`}
+              >
+                EN
+              </button>
+              <button
+                onClick={() => { setLang("es"); localStorage.setItem("agm_lang", "es"); }}
+                className={`px-1.5 py-1 rounded-lg text-[9px] font-bold uppercase transition-all ${lang === "es" ? "bg-white dark:bg-slate-850 text-indigo-600 shadow-sm" : "text-slate-400 hover:text-slate-600"}`}
+              >
+                ES
+              </button>
+            </div>
+
             <button
               onClick={() => setDarkMode(!darkMode)}
               className="p-2.5 rounded-full hover:bg-slate-100 dark:hover:bg-slate-900 text-slate-500 dark:text-slate-300"
@@ -488,6 +535,7 @@ export default function App() {
             supervisorName={user.displayName || "Admin Supervisor"}
             supervisorEmail={user.email || ""}
             onAlert={triggerAlert}
+            lang={lang}
           />
         ) : roleMode === "admin" ? (
           <div className="bg-white dark:bg-slate-900 border-2 border-red-500 rounded-3xl p-8 shadow-xl max-w-lg mx-auto text-center font-sans mt-10">
@@ -495,19 +543,19 @@ export default function App() {
               <i className="fas fa-lock" />
             </div>
             <h3 className="font-bold text-slate-800 dark:text-slate-100 text-xl mb-3">
-              Access Restricted
+              {translations[lang].access_restricted}
             </h3>
             <p className="text-sm text-slate-500 mb-8 max-w-xs mx-auto">
-              Your logged-in account (<strong>{user.email}</strong>) does not have Supervisor permissions in the corporate registry.
+              {translations[lang].no_permission.replace("{email}", user.email || "")}
             </p>
             <button
               onClick={() => {
                 setRoleMode("rep");
                 setCurrentSection("calculator");
               }}
-              className="bg-indigo-650 hover:bg-indigo-705 text-white font-bold py-3 px-6 rounded-2xl text-xs tracking-wider uppercase transition-all"
+              className="bg-indigo-600 hover:bg-indigo-700 text-white font-bold py-3 px-6 rounded-2xl text-xs tracking-wider uppercase transition-all"
             >
-              Return to Representative Tools
+              {translations[lang].return_rep_tools}
             </button>
           </div>
         ) : (
@@ -545,7 +593,7 @@ export default function App() {
 
             {/* SURVEY GOOGLE FORM EMBEDDED DASHBOARD SCREEN PANEL */}
             {currentSection === "survey" && (
-              <div id="survey-embedded-panel" className="bg-white dark:bg-slate-900 border-2 border-indigo-500 rounded-3xl p-6 shadow-xl w-full mx-auto font-sans flex flex-col gap-6 animate-fadeIn">
+              <div id="survey-embedded-panel" className="bg-violet-50/95 dark:bg-slate-900 border-2 border-indigo-500 rounded-3xl p-6 shadow-xl w-full mx-auto font-sans flex flex-col gap-6 animate-fadeIn text-slate-900 dark:text-slate-100">
                 <div className="flex flex-col md:flex-row justify-between items-start md:items-center border-b dark:border-slate-800 pb-4 gap-4">
                   <div>
                     <h3 className="text-xl font-bold text-slate-850 dark:text-slate-150 flex items-center gap-2">

@@ -98,7 +98,7 @@ export default function StatusChecker({ token, onAlert }: StatusCheckerProps) {
   };
 
   return (
-    <div className="bg-white dark:bg-slate-900 border-2 border-blue-600 rounded-3xl p-6 shadow-xl font-sans text-slate-800 dark:text-slate-100">
+    <div className="bg-sky-50/95 dark:bg-slate-900 border-2 border-blue-600 rounded-3xl p-6 shadow-xl font-sans text-slate-900 dark:text-slate-100">
       <div className="flex justify-between items-center border-b-3 border-blue-600 pb-4 mb-6">
         <h2 className="text-2xl font-black font-display text-blue-600 flex items-center gap-2">
           <i className="fas fa-search text-yellow-500" /> AGM Refund Status Checker

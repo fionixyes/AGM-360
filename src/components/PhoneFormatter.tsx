@@ -50,7 +50,7 @@ export default function PhoneFormatter({ onAlert }: PhoneFormatterProps) {
   };
 
   return (
-    <div className="bg-white dark:bg-slate-900 border-2 border-sky-500 rounded-3xl p-6 shadow-xl font-sans text-slate-800 dark:text-slate-100">
+    <div className="bg-cyan-50/95 dark:bg-slate-900 border-2 border-sky-500 rounded-3xl p-6 shadow-xl font-sans text-slate-900 dark:text-slate-100">
       <div className="flex justify-between items-center border-b-3 border-sky-500 pb-4 mb-6">
         <h2 className="text-2xl font-black font-display text-sky-600 flex items-center gap-2">
           <i className="fas fa-phone" /> CS Calls Phone Number Formatter
