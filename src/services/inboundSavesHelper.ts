@@ -403,7 +403,7 @@ function buildInboundSavesTextReport(teamData: any, global: any, floorRow: any):
   const savePct = floorRow?.totalPct || 0;
   const droppedPct = global.totalCalls ? ((global.dropped / global.totalCalls) * 100).toFixed(2) : "0";
 
-  out += `⭐ FLOOR SUMMARY\n✅ Total Saves: ${floorRow.total}\n📞 Total Calls: ${floorRow.totalCalls}\n📈 Save Percentage: ${savePct}%\n📉 Dropped Percentage: ${droppedPct}%\n💳 CC: ${global.cc}\n💵 PAC: ${global.pac}`;
+  out += `⭐ FLOOR SUMMARY\n✅ Total Saves: ${floorRow.total}\n📞 Total Calls: ${floorRow.totalCalls}\n📈 Save Percentage: ${savePct}%\n📉 Dropped Percentage: ${droppedPct}%\n💳 CC: ${global.cc}\n💵 PAC: ${global.pac + global.upsell}`;
 
   return out.trim();
 }
