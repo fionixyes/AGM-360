@@ -371,13 +371,28 @@ function buildInboundSavesTextReport(teamData: any, global: any, floorRow: any):
   const sep = "━━━━━━━━━━━━━━";
   const estTime = new Date().toLocaleString("en-US", { timeZone: "America/New_York" }) + " (EST)";
 
+  const estDayName = new Intl.DateTimeFormat("en-US", {
+    timeZone: "America/New_York",
+    weekday: "long"
+  }).format(new Date());
+
   const estHourStr = new Date().toLocaleString("en-US", {
     timeZone: "America/New_York",
     hour: "numeric",
     hour12: false
   });
   const estHour = parseInt(estHourStr, 10);
-  const title = estHour >= 21 ? "📋 INBOUND SAVES FINAL REPORT" : "📋 INBOUND SAVES REPORT";
+
+  let isFinal = false;
+  if (estDayName === "Saturday") {
+    isFinal = estHour >= 20;
+  } else if (estDayName === "Sunday") {
+    isFinal = estHour >= 17;
+  } else {
+    isFinal = estHour >= 21;
+  }
+
+  const title = isFinal ? "📋 INBOUND SAVES FINAL REPORT" : "📋 INBOUND SAVES REPORT";
 
   let out = `${title}\nGenerated: ${estTime}\n${sep}\n\n`;
 

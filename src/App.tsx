@@ -16,6 +16,7 @@ import RecentCalculationsDrawer from "./components/RecentCalculationsDrawer";
 import ScrollingAnnouncements from "./components/ScrollingAnnouncements";
 import CSSchedule2026 from "./components/CSSchedule2026";
 import EscalationsForm from "./components/EscalationsForm";
+import HelpCenter from "./components/HelpCenter";
 
 export default function App() {
   const [loadingApp, setLoadingApp] = useState(true);
@@ -43,6 +44,7 @@ export default function App() {
   const [lang, setLang] = useState<Language>(() => {
     return (localStorage.getItem("agm_lang") as Language) || "en";
   });
+  const [showHelpCenter, setShowHelpCenter] = useState(false);
 
   // UI Toast Alerts Handler State
   const [alert, setAlert] = useState<{ msg: string; type: "success" | "error" | "info" } | null>(null);
@@ -488,6 +490,16 @@ export default function App() {
 
           {/* User profile actions button */}
           <div className="flex items-center gap-3 font-semibold text-xs border-l-2 dark:border-slate-800 pl-4 w-full md:w-auto justify-end">
+            {/* Elegant Help Center Manual Trigger */}
+            <button
+              onClick={() => setShowHelpCenter(true)}
+              className="p-2 bg-indigo-50 hover:bg-indigo-100 dark:bg-slate-900 border border-indigo-200 dark:border-slate-800 text-indigo-700 dark:text-indigo-400 rounded-xl transition-all font-bold flex items-center gap-1.5 cursor-pointer shadow-xs"
+              title={lang === "en" ? "Open System Guides & Manual" : "Abrir Manual del Sistema"}
+            >
+              <i className="fas fa-question-circle text-sm" />
+              <span className="hidden sm:inline text-[10px] uppercase tracking-wide font-sans">{lang === "en" ? "Help Guide" : "Ayuda"}</span>
+            </button>
+
             {/* Elegant Language Selector */}
             <div className="flex items-center gap-1 bg-slate-100 dark:bg-slate-900 p-0.5 rounded-xl border border-slate-200 dark:border-slate-800">
               <button
@@ -687,6 +699,13 @@ export default function App() {
       <RecentCalculationsDrawer
         onLoadCalculation={handleLoadCalculation}
         onAlert={triggerAlert}
+      />
+
+      {/* Help Manual Center Component */}
+      <HelpCenter
+        isOpen={showHelpCenter}
+        onClose={() => setShowHelpCenter(false)}
+        lang={lang}
       />
 
       {/* FOOTER COGNITIVE ANCHORS PANEL BRANDING */}
