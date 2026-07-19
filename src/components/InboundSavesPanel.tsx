@@ -151,7 +151,112 @@ export default function InboundSavesPanel({ token, onAlert }: InboundSavesPanelP
         return `<span style="color: #9e9e9e;"><strong>${escaped}</strong></span>`;
       }
       if (upper.includes("⭐ FLOOR SUMMARY")) {
-        return `<span style="color: #4caf50;"><strong>${escaped}</strong></span>`;
+        return `<span style="color: #ffc107;"><strong>${escaped}</strong></span>`;
+      }
+      if (upper.includes("📊 TEAM METRICS")) {
+        return `<span style="color: #ffc107;"><strong>${escaped}</strong></span>`;
+      }
+      if (upper.includes("📈 SAVE PERCENTAGE")) {
+        const val = parseFloat(trimmed.replace(/[^\d.]/g, "")) || 0;
+        if (val > 0) {
+          return `<span style="color: #4caf50;"><strong>${escaped}</strong></span>`;
+        } else {
+          return `<strong>${escaped}</strong>`;
+        }
+      }
+      if (trimmed.startsWith("📈")) {
+        const val = parseFloat(trimmed.replace(/[^\d.]/g, "")) || 0;
+        if (val > 0) {
+          return `<span style="color: #4caf50;"><strong>${escaped}</strong></span>`;
+        } else {
+          return `<strong>${escaped}</strong>`;
+        }
+      }
+      if (upper.includes("📞 TOTAL CALLS")) {
+        const val = parseFloat(trimmed.replace(/[^\d.]/g, "")) || 0;
+        if (val > 0) {
+          return `<span style="color: #2196f3;"><strong>${escaped}</strong></span>`;
+        } else {
+          return `<strong>${escaped}</strong>`;
+        }
+      }
+      if (upper.startsWith("📞 CALLS")) {
+        const val = parseFloat(trimmed.replace(/[^\d.]/g, "")) || 0;
+        if (val > 0) {
+          return `<span style="color: #2196f3;"><strong>${escaped}</strong></span>`;
+        } else {
+          return `<strong>${escaped}</strong>`;
+        }
+      }
+      if (upper.startsWith("❌ CANCEL")) {
+        const val = parseFloat(trimmed.replace(/[^\d.]/g, "")) || 0;
+        if (val > 0) {
+          return `<span style="color: #ef5350;"><strong>${escaped}</strong></span>`;
+        } else {
+          return `<strong>${escaped}</strong>`;
+        }
+      }
+      if (upper.startsWith("⚡ SAME-DAY CANCEL")) {
+        const val = parseFloat(trimmed.replace(/[^\d.]/g, "")) || 0;
+        if (val > 0) {
+          return `<span style="color: #ef5350;"><strong>${escaped}</strong></span>`;
+        } else {
+          return `<strong>${escaped}</strong>`;
+        }
+      }
+      if (upper.startsWith("💰 REFUND/CANCEL")) {
+        const val = parseFloat(trimmed.replace(/[^\d.]/g, "")) || 0;
+        if (val > 0) {
+          return `<span style="color: #ef5350;"><strong>${escaped}</strong></span>`;
+        } else {
+          return `<strong>${escaped}</strong>`;
+        }
+      }
+      if (upper.startsWith("🚫 GI/NP")) {
+        const val = parseFloat(trimmed.replace(/[^\d.]/g, "")) || 0;
+        if (val > 0) {
+          return `<span style="color: #2196f3;"><strong>${escaped}</strong></span>`;
+        } else {
+          return `<strong>${escaped}</strong>`;
+        }
+      }
+      if (upper.startsWith("📱 DIALER SAVES")) {
+        const val = parseFloat(trimmed.replace(/[^\d.]/g, "")) || 0;
+        if (val > 0) {
+          return `<span style="color: #4caf50;"><strong>${escaped}</strong></span>`;
+        } else {
+          return `<strong>${escaped}</strong>`;
+        }
+      }
+      if (upper.startsWith("✅ TOTAL SAVES")) {
+        const val = parseFloat(trimmed.replace(/[^\d.]/g, "")) || 0;
+        if (val > 0) {
+          return `<span style="color: #4caf50;"><strong>${escaped}</strong></span>`;
+        } else {
+          return `<strong>${escaped}</strong>`;
+        }
+      }
+      if (upper.startsWith("✅ SAVES")) {
+        const val = parseFloat(trimmed.replace(/[^\d.]/g, "")) || 0;
+        if (val > 0) {
+          return `<span style="color: #4caf50;"><strong>${escaped}</strong></span>`;
+        } else {
+          return `<strong>${escaped}</strong>`;
+        }
+      }
+      if (upper.includes("📉 DROPPED PERCENTAGE")) {
+        const val = parseFloat(trimmed.replace(/[^\d.]/g, "")) || 0;
+        if (val > 3.0) {
+          return `<span style="color: #ef5350;"><strong>${escaped}</strong></span>`;
+        } else {
+          return `<strong>${escaped}</strong>`;
+        }
+      }
+      if (upper.startsWith("💳 CC")) {
+        return `<span style="color: #ffc107;"><strong>${escaped}</strong></span>`;
+      }
+      if (upper.startsWith("💵 PAC")) {
+        return `<span style="color: #ffc107;"><strong>${escaped}</strong></span>`;
       }
 
       return escaped;
