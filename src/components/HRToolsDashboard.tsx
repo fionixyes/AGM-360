@@ -157,6 +157,8 @@ export default function HRToolsDashboard({ token, supervisorName, supervisorEmai
   const [termReasonIdx, setTermReasonIdx] = useState<number | "">("");
   const [termToEmail, setTermToEmail] = useState("");
   const [termCcEmail, setTermCcEmail] = useState("");
+  const [termUsername, setTermUsername] = useState("");
+  const [termCorporateEmail, setTermCorporateEmail] = useState("");
   const [saveSignatureCheck, setSaveSignatureCheck] = useState(true);
   const [sendDeactivationCheck, setSendDeactivationCheck] = useState(false);
   const [itEmail, setItEmail] = useState("tickets-it@agmarketingflorida.com");
@@ -325,6 +327,19 @@ export default function HRToolsDashboard({ token, supervisorName, supervisorEmai
   // MODAL LIVE COMPILE EMAIL PREVIEW
   const [previewModalPayload, setPreviewModalPayload] = useState<{ title: string; html: string; onConfirm: () => void } | null>(null);
   const [selectedHistoryItem, setSelectedHistoryItem] = useState<HistoryRecord | null>(null);
+
+  // Memoized merged list of reps for termination (termReps from Rep List + reps from REPS_USERS fallback)
+  const finalTermReps = useMemo(() => {
+    const merged = [...termReps];
+    const seenNames = new Set(merged.map(r => r.name.toLowerCase()));
+    for (const r of reps) {
+      if (!seenNames.has(r.name.toLowerCase())) {
+        merged.push(r);
+        seenNames.add(r.name.toLowerCase());
+      }
+    }
+    return merged;
+  }, [termReps, reps]);
 
   // 1. Initial Load Hook
   useEffect(() => {
@@ -1443,7 +1458,7 @@ export default function HRToolsDashboard({ token, supervisorName, supervisorEmai
       return;
     }
 
-    const rep = termReps[termRepIdx as number];
+    const rep = finalTermReps[termRepIdx as number];
     const reason = terminationReasons[termReasonIdx as number];
     const termEmailData = {
       employeeName: rep.name,
@@ -1496,8 +1511,8 @@ export default function HRToolsDashboard({ token, supervisorName, supervisorEmai
           if (sendDeactivationCheck) {
             const deactivationHtml = buildDeactivationEmailHtml({
               employeeName: rep.name,
-              corporateEmail: rep.corporateEmail,
-              username: rep.username,
+              corporateEmail: termCorporateEmail || rep.corporateEmail || "N/A",
+              username: termUsername || rep.username || "N/A",
               terminationDate: termDate,
               terminationReason: reason.reason,
               supervisorName: supervisorName,
@@ -2379,18 +2394,22 @@ export default function HRToolsDashboard({ token, supervisorName, supervisorEmai
                       const v = e.target.value;
                       setTermRepIdx(v === "" ? "" : Number(v));
                       if (v !== "") {
-                        const r = termReps[Number(v)];
+                        const r = finalTermReps[Number(v)];
                         setTermEmployeeName(r.name);
                         setTermToEmail(r.personalEmail || r.email || "");
+                        setTermUsername(r.username || "");
+                        setTermCorporateEmail(r.corporateEmail || "");
                       } else {
                         setTermEmployeeName("");
                         setTermToEmail("");
+                        setTermUsername("");
+                        setTermCorporateEmail("");
                       }
                     }}
                     className="p-2.5 border rounded-xl text-xs dark:bg-slate-950 font-bold focus:border-red-500"
                   >
                     <option value="">-- Choose Representative --</option>
-                    {termReps.map((r, i) => (
+                    {finalTermReps.map((r, i) => (
                       <option key={i} value={i}>{r.name}</option>
                     ))}
                   </select>
@@ -2398,6 +2417,26 @@ export default function HRToolsDashboard({ token, supervisorName, supervisorEmai
                 <div className="flex flex-col gap-1">
                   <label className="text-[10px] font-bold text-slate-400 uppercase">Effective termination date:</label>
                   <input type="date" value={termDate} onChange={e => setTermDate(e.target.value)} className="p-2 border rounded-xl text-xs dark:bg-slate-950" />
+                </div>
+                <div className="flex flex-col gap-1">
+                  <label className="text-[10px] font-bold text-slate-400 uppercase">Corporate Email:</label>
+                  <input
+                    type="email"
+                    value={termCorporateEmail}
+                    onChange={e => setTermCorporateEmail(e.target.value)}
+                    placeholder="e.g. employee@agmarketingflorida.com"
+                    className="p-2 border rounded-xl text-xs dark:bg-slate-950 font-bold focus:border-red-500"
+                  />
+                </div>
+                <div className="flex flex-col gap-1">
+                  <label className="text-[10px] font-bold text-slate-400 uppercase">Username (from Column E of Rep List):</label>
+                  <input
+                    type="text"
+                    value={termUsername}
+                    onChange={e => setTermUsername(e.target.value)}
+                    placeholder="Username for deactivation"
+                    className="p-2 border rounded-xl text-xs dark:bg-slate-950 font-bold focus:border-red-500"
+                  />
                 </div>
                 <div className="flex flex-col gap-1 col-span-2">
                   <label className="text-[10px] font-bold text-slate-400 uppercase">Justification reason Scenario:</label>

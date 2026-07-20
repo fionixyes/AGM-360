@@ -22,4 +22,26 @@ input[type="date"]::-webkit-calendar-picker-indicator:hover {
   opacity: 1;
 }
 
+/* Accessibility Highlight: Crisp, high-contrast outline rings for all focused interactive elements */
+button:focus-visible, 
+[role="button"]:focus-visible,
+select:focus-visible,
+input:focus-visible,
+textarea:focus-visible {
+  outline: 3px solid #0ea5e9 !important; /* Sky-500 high-visibility ring */
+  outline-offset: 2px !important;
+  box-shadow: 0 0 0 4px rgba(14, 165, 233, 0.25) !important;
+}
+
+/* High-contrast Hover Feedback: Ensure all buttons stand out clearly when highlighted */
+button:hover {
+  filter: brightness(1.12);
+  transition: filter 0.15s ease-in-out, transform 0.15s ease-in-out, box-shadow 0.15s ease-in-out;
+}
+
+/* Tactile Active feedback */
+button:active {
+  transform: scale(0.97);
+}
+
 

@@ -47,6 +47,9 @@ function parseCountry(countryStr: string) {
   if (cleanCode === "PH" || norm.includes("PH") || norm.includes("PHILIPPINES") || norm.includes("PHIL")) {
     return { name: "Philippines", flag: "🇵🇭" };
   }
+  if (cleanCode === "NI" || cleanCode === "NIC" || norm.includes("NICARAGUA") || norm.includes("NICARAGUAN")) {
+    return { name: "Nicaragua", flag: "🇳🇮" };
+  }
   
   // Extra mapping resilience for common countries
   const lower = norm.toLowerCase();

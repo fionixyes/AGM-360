@@ -61,6 +61,10 @@ export interface InboundSaveRow {
 
 // === GENERIC GOOGLE API REQUESTS ===
 
+// In-memory cache for GET requests to mitigate Google Sheets API 429 quota limits.
+const googleApiCache = new Map<string, { data: any; expiry: number }>();
+const CACHE_TTL_MS = 6000; // Cache GET reads for 6 seconds
+
 async function callGoogleAPI(endpoint: string, options: RequestInit, token: string): Promise<any> {
   let targetUrl = endpoint;
   let fetchOptions = { ...options };
@@ -91,19 +95,71 @@ async function callGoogleAPI(endpoint: string, options: RequestInit, token: stri
     };
   }
 
-  const response = await fetch(targetUrl, fetchOptions);
-  if (!response.ok) {
-    const errorBody = await response.text();
-    if (response.status === 401) {
-      if (typeof window !== "undefined") {
-        window.dispatchEvent(new CustomEvent("google_session_expired", { detail: errorBody }));
-      }
+  const method = (options.method || "GET").toUpperCase();
+  const isGet = method === "GET";
+  const cacheKey = `${token}_${targetUrl}`;
+
+  // Invalidate cache on any mutation (POST, PUT, DELETE, etc.)
+  if (!isGet) {
+    googleApiCache.clear();
+  } else {
+    const cached = googleApiCache.get(cacheKey);
+    if (cached && cached.expiry > Date.now()) {
+      return cached.data;
     }
-    throw new Error(`Google API Error (${response.status}): ${errorBody}`);
   }
 
-  if (response.status === 204) return null; // No Content
-  return await response.json();
+  let lastError: any = null;
+  const maxRetries = 4;
+  const initialDelay = 1000;
+
+  for (let attempt = 0; attempt <= maxRetries; attempt++) {
+    try {
+      const response = await fetch(targetUrl, fetchOptions);
+
+      if (response.status === 429) {
+        if (attempt === maxRetries) {
+          throw new Error(`Google API Error (429): Quota exceeded. Max retries reached.`);
+        }
+        const backoffDelay = initialDelay * Math.pow(2, attempt) + Math.random() * 500;
+        console.warn(`Google Sheets API 429 Rate Limited. Retrying attempt ${attempt + 1}/${maxRetries} after ${Math.round(backoffDelay)}ms...`);
+        await new Promise(resolve => setTimeout(resolve, backoffDelay));
+        continue;
+      }
+
+      if (!response.ok) {
+        const errorBody = await response.text();
+        if (response.status === 401) {
+          if (typeof window !== "undefined") {
+            window.dispatchEvent(new CustomEvent("google_session_expired", { detail: errorBody }));
+          }
+        }
+        throw new Error(`Google API Error (${response.status}): ${errorBody}`);
+      }
+
+      if (response.status === 204) return null; // No Content
+      const data = await response.json();
+
+      if (isGet) {
+        googleApiCache.set(cacheKey, {
+          data,
+          expiry: Date.now() + CACHE_TTL_MS
+        });
+      }
+
+      return data;
+    } catch (error: any) {
+      lastError = error;
+      const is429 = error?.message?.includes("429") || false;
+      if (attempt === maxRetries || !is429) {
+        throw error;
+      }
+      const backoffDelay = initialDelay * Math.pow(2, attempt) + Math.random() * 500;
+      await new Promise(resolve => setTimeout(resolve, backoffDelay));
+    }
+  }
+
+  throw lastError || new Error("Failed to call Google API after retries");
 }
 
 /**

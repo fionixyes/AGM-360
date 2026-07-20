@@ -220,6 +220,29 @@ export default function App() {
       }
     } catch (err: any) {
       console.error("Load Workspace Metadata error:", err);
+      const errMsg = String(err?.message || err);
+      if (
+        errMsg.includes("401") ||
+        errMsg.includes("UNAUTHENTICATED") ||
+        errMsg.includes("auth credentials") ||
+        errMsg.includes("authentication credentials")
+      ) {
+        try {
+          await logout();
+        } catch (_) {}
+        if (typeof window !== "undefined") {
+          localStorage.removeItem("agm_logged_email");
+          localStorage.removeItem("google_oauth_token");
+          window.dispatchEvent(new Event("agm_recent_calcs_changed"));
+        }
+        setUser(null);
+        setToken(null);
+        setIsSupervisorUser(false);
+        setCurrentUserRepName("");
+        triggerAlert("Workspace session expired or authentication credentials are invalid. Please click the Google Sign-In button to re-authorize.", "error");
+      } else {
+        triggerAlert("Failed to load workspace metadata: " + errMsg, "error");
+      }
     }
   };
 
