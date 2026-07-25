@@ -97,6 +97,7 @@ export default function AdminDashboard({ token, supervisorName, supervisorEmail,
   const ESCALATION_SPREADSHEET_ID = "1BMrFqjehyon1-mDZe5hFZHSXdK6qnlRzkGu8Ecvr3pI";
 
   const fetchAlertsFromSheet = async (showLoading = true) => {
+    if (!token) return;
     if (showLoading) setLoadingAlerts(true);
     try {
       // Fetch headers and rows from ADMIN_LOGS sheet
@@ -134,14 +135,17 @@ export default function AdminDashboard({ token, supervisorName, supervisorEmail,
   };
 
   useEffect(() => {
-    fetchAlertsFromSheet();
+    if (token) {
+      fetchAlertsFromSheet();
+    }
   }, [token]);
 
-  // Automated scheduling polling: monitors high refund actions and updates sheet metrics every 5 seconds
+  // Automated scheduling polling: monitors high refund actions and updates sheet metrics every 15 seconds when authenticated
   useEffect(() => {
+    if (!token) return;
     const poll = setInterval(() => {
       fetchAlertsFromSheet(false);
-    }, 5000); // 5s interval
+    }, 15000); // 15s interval
 
     return () => clearInterval(poll);
   }, [token]);

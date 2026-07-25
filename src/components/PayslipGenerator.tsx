@@ -32,29 +32,35 @@ export const PayslipGenerator: React.FC<PayslipGeneratorProps> = ({
   // Custom email composition
   const [emailSubject, setEmailSubject] = useState<string>("AG Marketing - Payslip for {{Month}}");
   const [emailBody, setEmailBody] = useState<string>(
-    "Dear {{FirstName}},\n\nPlease find attached your official payslip for {{Month}}.\n\nKindly review the details. If you have any questions or discrepancies, please contact supervisor team.\n\nBest regards,\nAG Marketing Operations Team"
+    "Dear {{FirstName}},\n\nPlease find attached your payslip for {{Month}}.\n\nKindly review and acknowledge receipt.\n\nIf you have any questions regarding your payment, please don't hesitate to reach out."
   );
   const [signatureImg, setSignatureImg] = useState<string | null>(() => {
     return localStorage.getItem("agm_email_signature_img") || null;
   });
 
-  // Helper to build formatted email HTML matching AGM Official Correspondence Memo
+  // Helper to build formatted email HTML matching AG Marketing Internal Memo
   const buildFormattedEmailHTML = (
     repName: string,
-    month: string,
+    rawMonth: string,
     rawBody: string,
     sigImg: string | null
   ): string => {
     const firstName = repName.split(" ")[0] || repName;
-    const monthText = month || "Current Period";
+    const cleanMonth = (rawMonth || "Current Period")
+      .replace(/\s*payslip.*$/i, "")
+      .replace(/\.\.*$/g, "")
+      .trim() || "Current Period";
 
     const parsedBody = rawBody
       .replace(/\{\{FirstName\}\}/g, firstName)
       .replace(/\{\{FullName\}\}/g, repName)
-      .replace(/\{\{Month\}\}/g, monthText);
+      .replace(/\{\{Month\}\}/g, cleanMonth);
 
     // Clean up greeting at beginning if present to avoid duplication
     let contentText = parsedBody.replace(/^(Dear|Hello)\s+[^,\n]+,\s*/i, "");
+
+    // Clean up sign-off / complimentary close at end if present to avoid duplication
+    contentText = contentText.replace(/(Best\s+regards|Regards|Sincerely|Thanks|Best),?\s*(AG\s+Marketing\s+Operations\s*(Team)?)?\s*$/i, "").trim();
 
     const paragraphs = contentText
       .trim()
@@ -67,14 +73,14 @@ export const PayslipGenerator: React.FC<PayslipGeneratorProps> = ({
         <!-- Centralized Header -->
         <div style="text-align: center; margin-bottom: 20px;">
           <h2 style="margin: 0; font-family: Arial, sans-serif; font-size: 18px; font-weight: 800; color: #0B213F; letter-spacing: 0.5px; text-transform: uppercase;">
-            AGM OFFICIAL CORRESPONDENCE MEMO
+            AG MARKETING INTERNAL MEMO
           </h2>
           <div style="height: 2px; background-color: #0B213F; width: 100%; margin-top: 8px;"></div>
         </div>
 
         <!-- Cycle Period -->
         <div style="color: #D97706; font-weight: 700; font-size: 14px; margin-bottom: 14px; font-family: Arial, sans-serif;">
-          Cycle Period: ${monthText}
+          Cycle Period: ${cleanMonth}
         </div>
 
         <!-- Greeting -->
@@ -166,7 +172,35 @@ export const PayslipGenerator: React.FC<PayslipGeneratorProps> = ({
   // Toggle BBB 5 Star Reviews for a specific rep
   const toggleBBBReview = (repId: string) => {
     setReps(prev =>
-      prev.map(r => (r.id === repId ? { ...r, includeBBBReview: !r.includeBBBReview } : r))
+      prev.map(r => {
+        if (r.id !== repId) return r;
+        const nextIncluded = !r.includeBBBReview;
+        const count = nextIncluded ? (r.bbbCount && r.bbbCount > 0 ? r.bbbCount : 1) : 0;
+        return {
+          ...r,
+          includeBBBReview: nextIncluded,
+          bbbCount: count,
+          bbbReviewAmount: `$${(count * 5).toFixed(2)}`
+        };
+      })
+    );
+  };
+
+  // Update BBB Review Count ($5 each)
+  const updateBBBCount = (repId: string, count: number) => {
+    const safeCount = Math.max(0, count);
+    setReps(prev =>
+      prev.map(r => {
+        if (r.id !== repId) return r;
+        const includeBBBReview = safeCount > 0;
+        const totalAmt = `$${(safeCount * 5).toFixed(2)}`;
+        return {
+          ...r,
+          bbbCount: safeCount,
+          includeBBBReview,
+          bbbReviewAmount: totalAmt
+        };
+      })
     );
   };
 
@@ -191,13 +225,18 @@ export const PayslipGenerator: React.FC<PayslipGeneratorProps> = ({
     const repName = rep ? rep.name : "Representative";
     const month = rep ? rep.month : "Payslip";
 
-    // Capture using html2canvasSafe with high scale for crisp print quality
-    const canvas = await html2canvasSafe(el, {
-      scale: 2.5,
-      useCORS: true,
-      logging: false,
-      backgroundColor: "#ffffff"
-    });
+    // Capture using html2canvasSafe with 15s race timeout to prevent UI freezes
+    const canvas = await Promise.race([
+      html2canvasSafe(el, {
+        scale: 2,
+        useCORS: true,
+        logging: false,
+        backgroundColor: "#ffffff"
+      }),
+      new Promise<never>((_, reject) =>
+        setTimeout(() => reject(new Error("PDF generation timed out. Please try again.")), 15000)
+      )
+    ]);
 
     const imgData = canvas.toDataURL("image/png");
     const pdf = new jsPDF({
@@ -215,9 +254,14 @@ export const PayslipGenerator: React.FC<PayslipGeneratorProps> = ({
     pdf.addImage(imgData, "PNG", margin, 15, maxImgWidth, imgHeight);
 
     const base64 = pdf.output("datauristring").split(",")[1];
-    const safeName = repName.replace(/[^a-zA-Z0-9_-]/g, "_");
-    const safeMonth = month.replace(/[^a-zA-Z0-9_-]/g, "_");
-    const filename = `Payslip_${safeName}_${safeMonth}.pdf`;
+    const cleanRepName = (repName || "Representative").replace(/[\\/:*?"<>|]/g, "").trim();
+    const cleanMonth = (month || "Current Period")
+      .replace(/\s*payslip.*$/i, "")
+      .replace(/\.\.*$/g, "")
+      .replace(/[\\/:*?"<>|]/g, "")
+      .trim() || "Current Period";
+
+    const filename = `${cleanRepName} - ${cleanMonth} - AGM Payslip.pdf`;
 
     return { pdf, base64, filename };
   };
@@ -264,7 +308,7 @@ export const PayslipGenerator: React.FC<PayslipGeneratorProps> = ({
   // Single Rep Email Send
   const handleSendSingleEmail = async (rep: PayslipRepData) => {
     if (!token) {
-      triggerAlert("Google Auth token missing. Please sign in.", "error");
+      triggerAlert("Google Auth token missing. Please sign in with Google.", "error");
       return;
     }
     if (!rep.email) {
@@ -277,10 +321,11 @@ export const PayslipGenerator: React.FC<PayslipGeneratorProps> = ({
       const { base64, filename } = await generatePdfBlob(rep.id);
 
       const firstName = rep.name.split(" ")[0] || rep.name;
+      const cleanMonth = (rep.month || "Current Period").replace(/\s*payslip.*$/i, "").replace(/\.\.*$/g, "").trim() || "Current Period";
       const parsedSubject = emailSubject
         .replace(/\{\{FirstName\}\}/g, firstName)
         .replace(/\{\{FullName\}\}/g, rep.name)
-        .replace(/\{\{Month\}\}/g, rep.month || "Current Period")
+        .replace(/\{\{Month\}\}/g, cleanMonth)
         .replace(/\{\{TotalPay\}\}/g, String(rep.total));
 
       const htmlBody = buildFormattedEmailHTML(
@@ -300,18 +345,23 @@ export const PayslipGenerator: React.FC<PayslipGeneratorProps> = ({
         [{ name: filename, mimeType: "application/pdf", data: base64 }]
       );
 
-      // Log in audit log
-      await logEmailHistory({
-        supervisor: supervisorName,
-        repName: rep.name,
-        repEmail: rep.email,
-        emailType: "Payslip PDF",
-        hasAttachment: "Yes",
-        details: `Payslip PDF (${filename}) sent to corporate email ${rep.email} for ${rep.month}`
-      }, token);
+      // Non-blocking Audit log attempt
+      try {
+        await logEmailHistory({
+          supervisor: supervisorName,
+          repName: rep.name,
+          repEmail: rep.email,
+          emailType: "Payslip PDF",
+          hasAttachment: "Yes",
+          details: `Payslip PDF (${filename}) sent to corporate email ${rep.email} for ${rep.month}`
+        }, token);
+      } catch (logErr) {
+        console.warn("Could not log email history to sheet:", logErr);
+      }
 
       triggerAlert(`PDF payslip sent successfully to ${rep.name} at corporate email (${rep.email})`, "success");
     } catch (err: any) {
+      console.error("Single email error:", err);
       triggerAlert(`Failed to send email to ${rep.name}: ${err.message || String(err)}`, "error");
     } finally {
       setSendingEmailId(null);
@@ -321,7 +371,7 @@ export const PayslipGenerator: React.FC<PayslipGeneratorProps> = ({
   // Bulk Send Emails to Selected Reps
   const handleBulkSendEmails = async () => {
     if (!token) {
-      triggerAlert("Google Auth token missing. Please sign in.", "error");
+      triggerAlert("Google Auth token missing. Please sign in with Google.", "error");
       return;
     }
 
@@ -350,10 +400,11 @@ export const PayslipGenerator: React.FC<PayslipGeneratorProps> = ({
         const { base64, filename } = await generatePdfBlob(rep.id);
 
         const firstName = rep.name.split(" ")[0] || rep.name;
+        const cleanMonth = (rep.month || "Current Period").replace(/\s*payslip.*$/i, "").replace(/\.\.*$/g, "").trim() || "Current Period";
         const parsedSubject = emailSubject
           .replace(/\{\{FirstName\}\}/g, firstName)
           .replace(/\{\{FullName\}\}/g, rep.name)
-          .replace(/\{\{Month\}\}/g, rep.month || "Current Period")
+          .replace(/\{\{Month\}\}/g, cleanMonth)
           .replace(/\{\{TotalPay\}\}/g, String(rep.total));
 
         const htmlBody = buildFormattedEmailHTML(
@@ -373,17 +424,22 @@ export const PayslipGenerator: React.FC<PayslipGeneratorProps> = ({
           [{ name: filename, mimeType: "application/pdf", data: base64 }]
         );
 
-        await logEmailHistory({
-          supervisor: supervisorName,
-          repName: rep.name,
-          repEmail: rep.email,
-          emailType: "Payslip PDF",
-          hasAttachment: "Yes",
-          details: `Payslip PDF (${filename}) sent to corporate email ${rep.email} for ${rep.month}`
-        }, token);
+        try {
+          await logEmailHistory({
+            supervisor: supervisorName,
+            repName: rep.name,
+            repEmail: rep.email,
+            emailType: "Payslip PDF",
+            hasAttachment: "Yes",
+            details: `Payslip PDF (${filename}) sent to corporate email ${rep.email} for ${rep.month}`
+          }, token);
+        } catch (logErr) {
+          console.warn("Could not log email history to sheet:", logErr);
+        }
 
         results.push({ name: rep.name, email: rep.email, status: "sent" });
       } catch (err: any) {
+        console.error(`Bulk email send failed for ${rep.name}:`, err);
         results.push({ name: rep.name, email: rep.email, status: "failed", error: err.message || String(err) });
       }
       setBulkResults([...results]);
@@ -400,7 +456,7 @@ export const PayslipGenerator: React.FC<PayslipGeneratorProps> = ({
   return (
     <div className="space-y-6 animate-fadeIn">
       {/* Hidden container for crisp rendering of all rep cards to PDF */}
-      <div className="fixed -left-[9999px] -top-[9999px] pointer-events-none opacity-0">
+      <div style={{ position: "fixed", top: 0, left: "-9999px", width: "420px", zIndex: -9999, pointerEvents: "none", visibility: "visible", opacity: 1 }}>
         {reps.map(rep => (
           <div
             key={`card-render-${rep.id}`}
@@ -522,11 +578,11 @@ export const PayslipGenerator: React.FC<PayslipGeneratorProps> = ({
             {rep.includeBBBReview && (
               <div className="mt-3">
                 <div className="grid grid-cols-12 border-2 border-black text-xs font-bold">
-                  <div className="col-span-5 bg-[#133B6E] text-white px-3 py-1.5 flex items-center border-r-2 border-black">
-                    BBB 5 Star Reviews
+                  <div className="col-span-6 bg-[#133B6E] text-white px-3 py-1.5 flex items-center border-r-2 border-black">
+                    BBB 5 Star Reviews {rep.bbbCount && rep.bbbCount > 1 ? `(${rep.bbbCount})` : ""}
                   </div>
-                  <div className="col-span-7 bg-white text-black px-3 py-1.5 flex items-center justify-center font-black text-sm">
-                    {formatCurrency(rep.bbbReviewAmount || "$5.00")}
+                  <div className="col-span-6 bg-white text-black px-3 py-1.5 flex items-center justify-center font-black text-sm">
+                    {formatCurrency((rep.bbbCount !== undefined && rep.bbbCount > 0) ? rep.bbbCount * 5 : (rep.bbbReviewAmount || "$5.00"))}
                   </div>
                 </div>
                 <p className="text-[9px] font-black italic text-black mt-1">
@@ -697,16 +753,35 @@ export const PayslipGenerator: React.FC<PayslipGeneratorProps> = ({
 
                       {/* Controls: BBB Review Toggle + Individual Actions */}
                       <div className="flex flex-wrap items-center gap-2 self-end sm:self-center">
-                        {/* BBB 5 Star Reviews Checkbox / Toggle */}
-                        <label className="flex items-center gap-1.5 px-2.5 py-1 bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800/60 rounded-xl text-[11px] font-bold text-amber-800 dark:text-amber-300 cursor-pointer hover:bg-amber-100 transition-all select-none">
-                          <input
-                            type="checkbox"
-                            checked={!!rep.includeBBBReview}
-                            onChange={() => toggleBBBReview(rep.id)}
-                            className="rounded text-amber-600 focus:ring-amber-500 w-3.5 h-3.5 cursor-pointer"
-                          />
-                          <span>BBB 5★ Review</span>
-                        </label>
+                        {/* BBB 5 Star Reviews Checkbox / Count Selector */}
+                        <div className="flex items-center gap-1.5 px-2.5 py-1 bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800/60 rounded-xl text-[11px] font-bold text-amber-900 dark:text-amber-300">
+                          <label className="flex items-center gap-1.5 cursor-pointer select-none">
+                            <input
+                              type="checkbox"
+                              checked={!!rep.includeBBBReview}
+                              onChange={() => toggleBBBReview(rep.id)}
+                              className="rounded text-amber-600 focus:ring-amber-500 w-3.5 h-3.5 cursor-pointer"
+                            />
+                            <span>BBB 5★ Review</span>
+                          </label>
+
+                          {rep.includeBBBReview && (
+                            <div className="flex items-center gap-1 ml-1 pl-1.5 border-l border-amber-300 dark:border-amber-800">
+                              <span className="text-[10px] text-amber-700 dark:text-amber-400">Qty:</span>
+                              <select
+                                value={rep.bbbCount || 1}
+                                onChange={(e) => updateBBBCount(rep.id, parseInt(e.target.value, 10))}
+                                className="px-1.5 py-0.5 bg-white dark:bg-slate-900 border border-amber-300 dark:border-amber-700 rounded text-[11px] font-extrabold text-amber-900 dark:text-amber-200 focus:outline-none focus:ring-1 focus:ring-amber-500 cursor-pointer"
+                              >
+                                {[1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map((num) => (
+                                  <option key={num} value={num}>
+                                    {num} (${num * 5}.00)
+                                  </option>
+                                ))}
+                              </select>
+                            </div>
+                          )}
+                        </div>
 
                         {/* Actions */}
                         <button

@@ -67,6 +67,9 @@ const googleApiCache = new Map<string, { data: any; expiry: number }>();
 const CACHE_TTL_MS = 6000; // Cache GET reads for 6 seconds
 
 async function callGoogleAPI(endpoint: string, options: RequestInit, token: string): Promise<any> {
+  if (!token || token.trim() === "" || token === "null" || token === "undefined") {
+    throw new Error("Google authentication token is missing. Please sign in with Google.");
+  }
   let targetUrl = endpoint;
   let fetchOptions = { ...options };
 
@@ -261,6 +264,9 @@ export async function getSheetValues(
   range: string,
   token: string
 ): Promise<any[][] | null> {
+  if (!token || token.trim() === "" || token === "null" || token === "undefined") {
+    return null;
+  }
   try {
     const data = await callGoogleAPI(
       `https://sheets.googleapis.com/v4/spreadsheets/${spreadsheetId}/values/${encodeURIComponent(range)}`,
@@ -2528,7 +2534,7 @@ export async function logEmailHistory(data: Partial<HistoryRecord>, token: strin
       sheetName = "Disciplinary Log";
     } else if (data.emailType === "Termination") {
       sheetName = "Termination Log";
-    } else if (data.emailType === "Payslip") {
+    } else if (data.emailType === "Payslip" || (data.emailType && data.emailType.startsWith("Payslip"))) {
       sheetName = "Payslip Log";
     } else if (data.emailType === "Coaching" || data.emailType === "Coaching Draft" || data.emailType === "Pre-Coaching Notice") {
       sheetName = "Coaching Log";
@@ -3576,6 +3582,7 @@ export interface PayslipRepData {
   total: string | number;
   bbbReviewAmount: string | number;
   includeBBBReview?: boolean;
+  bbbCount?: number;
   rawData?: { [key: string]: any };
 }
 
@@ -3813,7 +3820,24 @@ export async function getPayslipSheetReps(token: string, selectedTab?: string): 
       const deductions = getVal(deductionsIdx, "$0.00");
       const otherBonus = getVal(otherBonusIdx, "-");
       const total = getVal(totalIdx, "$0.00");
-      const bbbReviewAmount = getVal(bbbIdx, "$5.00");
+      const bbbValStr = getVal(bbbIdx, "");
+      let bbbCount = 1;
+      let includeBBB = false;
+      let bbbReviewAmount = "$5.00";
+
+      if (bbbValStr && bbbValStr !== "-" && bbbValStr !== "$0.00" && bbbValStr !== "0") {
+        const num = parseFloat(bbbValStr.replace(/[^0-9.-]/g, ""));
+        if (!isNaN(num) && num > 0) {
+          includeBBB = true;
+          if (num >= 5) {
+            bbbCount = Math.round(num / 5);
+            bbbReviewAmount = `$${num.toFixed(2)}`;
+          } else {
+            bbbCount = Math.round(num);
+            bbbReviewAmount = `$${(bbbCount * 5).toFixed(2)}`;
+          }
+        }
+      }
 
       reps.push({
         id: `payslip-rep-${i}`,
@@ -3833,7 +3857,8 @@ export async function getPayslipSheetReps(token: string, selectedTab?: string): 
         otherBonus,
         total,
         bbbReviewAmount,
-        includeBBBReview: false
+        includeBBBReview: includeBBB,
+        bbbCount: bbbCount || 1
       });
     }
 
