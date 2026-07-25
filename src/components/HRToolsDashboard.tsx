@@ -43,6 +43,7 @@ import {
   COMPANY_NAME
 } from "../utils/hrTemplates";
 import { translations, Language } from "../utils/translations";
+import { PayslipGenerator } from "./PayslipGenerator";
 
 interface HRToolsDashboardProps {
   token: string;
@@ -53,7 +54,7 @@ interface HRToolsDashboardProps {
 }
 
 export default function HRToolsDashboard({ token, supervisorName, supervisorEmail, onAlert, lang = "en" }: HRToolsDashboardProps) {
-  const [activeTab, setActiveTab] = useState<"disciplinary" | "termination" | "payslip" | "itTicket" | "blank" | "coaching" | "manageReps" | "settings" | "history">("disciplinary");
+  const [activeTab, setActiveTab] = useState<"disciplinary" | "termination" | "payslipGen" | "payslip" | "itTicket" | "blank" | "coaching" | "manageReps" | "settings" | "history">("disciplinary");
   const [loading, setLoading] = useState(false);
   
   const audioRef = useRef<HTMLAudioElement | null>(null);
@@ -2107,6 +2108,7 @@ export default function HRToolsDashboard({ token, supervisorName, supervisorEmai
         {[
           { tab: "disciplinary", label: translations[lang].disciplinary_warn, icon: "fa-gavel" },
           { tab: "termination", label: translations[lang].termination_setup, icon: "fa-user-times" },
+          { tab: "payslipGen", label: translations[lang].payslip_generator, icon: "fa-file-invoice-dollar" },
           { tab: "payslip", label: translations[lang].bulk_payslips, icon: "fa-money-check-alt" },
           { tab: "blank", label: translations[lang].broadcaster_mails, icon: "fa-envelope" },
           { tab: "itTicket", label: translations[lang].it_ticketing_logs, icon: "fa-headset" },
@@ -2609,6 +2611,17 @@ export default function HRToolsDashboard({ token, supervisorName, supervisorEmai
             </div>
           </div>
         </div>
+      )}
+
+      {/* TAB: PAYSLIP GENERATOR (FROM GOOGLE SHEET) */}
+      {activeTab === "payslipGen" && (
+        <PayslipGenerator
+          token={token}
+          supervisorName={supervisorName}
+          supervisorEmail={supervisorEmail}
+          triggerAlert={onAlert}
+          lang={lang}
+        />
       )}
 
       {/* TAB 3: BULK PAYSLIPS BROADCAST */}

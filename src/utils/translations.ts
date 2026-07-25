@@ -40,6 +40,7 @@ export const translations = {
     // HR Tools Sub Tabs
     disciplinary_warn: "⚠️ Disciplinary Warn",
     termination_setup: "❌ Termination Setup",
+    payslip_generator: "📄 Payslip Generator",
     bulk_payslips: "💵 Bulk Payslips",
     broadcaster_mails: "📧 Broadcaster Mails",
     it_ticketing_logs: "🛠 IT Ticketing Logs",
@@ -88,6 +89,7 @@ export const translations = {
     // HR Tools Sub Tabs
     disciplinary_warn: "⚠️ Advertencia disciplinaria",
     termination_setup: "❌ Configuración de terminación",
+    payslip_generator: "📄 Generador de Recibos",
     bulk_payslips: "💵 Recibos de nómina masivos",
     broadcaster_mails: "📧 Correos de difusión",
     it_ticketing_logs: "🛠 Registros de tickets de TI",

@@ -1,0 +1,1050 @@
+import React, { useState, useEffect, useRef } from "react";
+import { 
+  getPayslipSheetReps, 
+  PayslipRepData, 
+  sendGmailHTML, 
+  logEmailHistory,
+  PAYSLIP_DETAILS_SHEET_ID 
+} from "../services/googleService";
+import jsPDF from "jspdf";
+import { html2canvasSafe } from "../utils/html2canvasSafe";
+
+interface PayslipGeneratorProps {
+  token: string | null;
+  supervisorName: string;
+  supervisorEmail: string;
+  triggerAlert: (message: string, type?: "success" | "error" | "info") => void;
+  lang?: "en" | "es";
+}
+
+export const PayslipGenerator: React.FC<PayslipGeneratorProps> = ({
+  token,
+  supervisorName,
+  supervisorEmail,
+  triggerAlert
+}) => {
+  const [loading, setLoading] = useState<boolean>(false);
+  const [tabs, setTabs] = useState<string[]>([]);
+  const [activeTab, setActiveTab] = useState<string>("");
+  const [reps, setReps] = useState<PayslipRepData[]>([]);
+  const [selectedIds, setSelectedIds] = useState<string[]>([]);
+  
+  // Custom email composition
+  const [emailSubject, setEmailSubject] = useState<string>("AG Marketing - Payslip for {{Month}}");
+  const [emailBody, setEmailBody] = useState<string>(
+    "Dear {{FirstName}},\n\nPlease find attached your official payslip for {{Month}}.\n\nKindly review the details. If you have any questions or discrepancies, please contact supervisor team.\n\nBest regards,\nAG Marketing Operations Team"
+  );
+  const [signatureImg, setSignatureImg] = useState<string | null>(() => {
+    return localStorage.getItem("agm_email_signature_img") || null;
+  });
+
+  // Helper to build formatted email HTML matching AGM Official Correspondence Memo
+  const buildFormattedEmailHTML = (
+    repName: string,
+    month: string,
+    rawBody: string,
+    sigImg: string | null
+  ): string => {
+    const firstName = repName.split(" ")[0] || repName;
+    const monthText = month || "Current Period";
+
+    const parsedBody = rawBody
+      .replace(/\{\{FirstName\}\}/g, firstName)
+      .replace(/\{\{FullName\}\}/g, repName)
+      .replace(/\{\{Month\}\}/g, monthText);
+
+    // Clean up greeting at beginning if present to avoid duplication
+    let contentText = parsedBody.replace(/^(Dear|Hello)\s+[^,\n]+,\s*/i, "");
+
+    const paragraphs = contentText
+      .trim()
+      .split(/\n\s*\n/)
+      .map(p => `<p style="margin: 0 0 12px 0; font-family: Arial, sans-serif; font-size: 13.5px; color: #334155; line-height: 1.65;">${p.replace(/\n/g, "<br/>")}</p>`)
+      .join("");
+
+    return `
+      <div style="max-width: 600px; margin: 0 auto; font-family: Arial, sans-serif; color: #1e293b; background-color: #ffffff; padding: 24px; border: 1px solid #e2e8f0; border-radius: 12px; box-shadow: 0 4px 6px -1px rgba(0,0,0,0.05);">
+        <!-- Centralized Header -->
+        <div style="text-align: center; margin-bottom: 20px;">
+          <h2 style="margin: 0; font-family: Arial, sans-serif; font-size: 18px; font-weight: 800; color: #0B213F; letter-spacing: 0.5px; text-transform: uppercase;">
+            AGM OFFICIAL CORRESPONDENCE MEMO
+          </h2>
+          <div style="height: 2px; background-color: #0B213F; width: 100%; margin-top: 8px;"></div>
+        </div>
+
+        <!-- Cycle Period -->
+        <div style="color: #D97706; font-weight: 700; font-size: 14px; margin-bottom: 14px; font-family: Arial, sans-serif;">
+          Cycle Period: ${monthText}
+        </div>
+
+        <!-- Greeting -->
+        <div style="font-weight: 700; font-size: 14px; color: #1E293B; margin-bottom: 14px; font-family: Arial, sans-serif;">
+          Hello ${firstName},
+        </div>
+
+        <!-- Styled Card Box Matching Reference Image -->
+        <div style="background-color: #F0F7FF; border-left: 4px solid #0B213F; border-radius: 6px; padding: 20px 22px; margin-bottom: 22px;">
+          ${paragraphs}
+        </div>
+
+        <!-- Separator -->
+        <hr style="border: none; border-top: 1px solid #E2E8F0; margin: 22px 0 16px 0;" />
+
+        <!-- Complimentary Close -->
+        <div style="font-family: Arial, sans-serif; font-size: 13px; color: #64748b; margin-bottom: 4px;">
+          Regards,
+        </div>
+        <div style="font-family: Arial, sans-serif; font-size: 14.5px; font-weight: 800; color: #0F172A; margin-bottom: 6px;">
+          AG Marketing Operations Team
+        </div>
+
+        <!-- Image Signature -->
+        ${
+          sigImg
+            ? `<div style="margin-top: 10px;"><img src="${sigImg}" alt="Email Signature" style="max-height: 80px; max-width: 260px; display: block; object-fit: contain;" /></div>`
+            : ""
+        }
+      </div>
+    `;
+  };
+
+  // Preview & Processing state
+  const [previewRepId, setPreviewRepId] = useState<string | null>(null);
+  const [generatingPdfId, setGeneratingPdfId] = useState<string | null>(null);
+  const [sendingEmailId, setSendingEmailId] = useState<string | null>(null);
+  const [bulkSending, setBulkSending] = useState<boolean>(false);
+  const [bulkResults, setBulkResults] = useState<{ name: string; email: string; status: "sent" | "failed"; error?: string }[] | null>(null);
+
+  // Hidden/Offscreen DOM refs for capturing canvas
+  const cardRefs = useRef<{ [key: string]: HTMLDivElement | null }>({});
+
+  // Helper currency formatter
+  const formatCurrency = (val: string | number | undefined): string => {
+    if (val === undefined || val === null || val === "" || val === "-") return "-";
+    const str = String(val).trim();
+    if (str === "-") return "-";
+    const num = parseFloat(str.replace(/[^0-9.-]/g, ""));
+    if (isNaN(num)) return str;
+    return `$${num.toFixed(2)}`;
+  };
+
+  // Load data from Google Sheet 17Sh2wRIF0ZUdmaKsaCaQUL0AtwFwWhi-MaSCPaKqU80
+  const fetchSheetData = async (tabToLoad?: string) => {
+    if (!token) {
+      triggerAlert("Please connect your Google Account to fetch payslip details from Sheet.", "error");
+      return;
+    }
+    setLoading(true);
+    setBulkResults(null);
+    try {
+      const res = await getPayslipSheetReps(token, tabToLoad);
+      if (res.success && res.reps) {
+        setReps(res.reps);
+        setSelectedIds(res.reps.map(r => r.id));
+        if (res.reps.length > 0) {
+          setPreviewRepId(res.reps[0].id);
+        }
+        if (res.tabs) setTabs(res.tabs);
+        if (res.activeTab) setActiveTab(res.activeTab);
+        triggerAlert(`Extracted ${res.reps.length} representatives from tab "${res.activeTab || 'Sheet1'}".`, "success");
+      } else {
+        triggerAlert(`Failed to extract data: ${res.error || 'Unknown error'}`, "error");
+      }
+    } catch (err: any) {
+      triggerAlert(`Error extracting sheet data: ${err.message || String(err)}`, "error");
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    if (token) {
+      fetchSheetData();
+    }
+  }, [token]);
+
+  // Toggle BBB 5 Star Reviews for a specific rep
+  const toggleBBBReview = (repId: string) => {
+    setReps(prev =>
+      prev.map(r => (r.id === repId ? { ...r, includeBBBReview: !r.includeBBBReview } : r))
+    );
+  };
+
+  // Toggle selection checkbox for a rep
+  const toggleSelectRep = (repId: string) => {
+    setSelectedIds(prev =>
+      prev.includes(repId) ? prev.filter(id => id !== repId) : [...prev, repId]
+    );
+  };
+
+  const selectAllReps = () => setSelectedIds(reps.map(r => r.id));
+  const deselectAllReps = () => setSelectedIds([]);
+
+  // Generate PDF object from DOM element
+  const generatePdfBlob = async (repId: string): Promise<{ pdf: jsPDF; base64: string; filename: string }> => {
+    const el = cardRefs.current[repId];
+    if (!el) {
+      throw new Error("Payslip card element not found for rendering.");
+    }
+
+    const rep = reps.find(r => r.id === repId);
+    const repName = rep ? rep.name : "Representative";
+    const month = rep ? rep.month : "Payslip";
+
+    // Capture using html2canvasSafe with high scale for crisp print quality
+    const canvas = await html2canvasSafe(el, {
+      scale: 2.5,
+      useCORS: true,
+      logging: false,
+      backgroundColor: "#ffffff"
+    });
+
+    const imgData = canvas.toDataURL("image/png");
+    const pdf = new jsPDF({
+      orientation: "portrait",
+      unit: "mm",
+      format: "a4"
+    });
+
+    // Center image on A4 page
+    const pageWidth = 210;
+    const margin = 15;
+    const maxImgWidth = pageWidth - margin * 2;
+    const imgHeight = (canvas.height * maxImgWidth) / canvas.width;
+
+    pdf.addImage(imgData, "PNG", margin, 15, maxImgWidth, imgHeight);
+
+    const base64 = pdf.output("datauristring").split(",")[1];
+    const safeName = repName.replace(/[^a-zA-Z0-9_-]/g, "_");
+    const safeMonth = month.replace(/[^a-zA-Z0-9_-]/g, "_");
+    const filename = `Payslip_${safeName}_${safeMonth}.pdf`;
+
+    return { pdf, base64, filename };
+  };
+
+  // Single Rep PDF Download
+  const handleDownloadPdf = async (rep: PayslipRepData) => {
+    setGeneratingPdfId(rep.id);
+    try {
+      const { pdf, filename } = await generatePdfBlob(rep.id);
+      pdf.save(filename);
+      triggerAlert(`Downloaded PDF payslip for ${rep.name}`, "success");
+    } catch (err: any) {
+      triggerAlert(`Failed to generate PDF: ${err.message || String(err)}`, "error");
+    } finally {
+      setGeneratingPdfId(null);
+    }
+  };
+
+  // Bulk Download selected PDFs
+  const handleBulkDownload = async () => {
+    const selectedReps = reps.filter(r => selectedIds.includes(r.id));
+    if (selectedReps.length === 0) {
+      triggerAlert("Please select at least one rep to download.", "error");
+      return;
+    }
+
+    setLoading(true);
+    let downloadedCount = 0;
+    for (const rep of selectedReps) {
+      try {
+        const { pdf, filename } = await generatePdfBlob(rep.id);
+        pdf.save(filename);
+        downloadedCount++;
+        // Short pause between downloads to prevent browser popup block
+        await new Promise(res => setTimeout(res, 400));
+      } catch (err) {
+        console.error(`Error downloading PDF for ${rep.name}:`, err);
+      }
+    }
+    setLoading(false);
+    triggerAlert(`Successfully downloaded ${downloadedCount} PDF payslips.`, "success");
+  };
+
+  // Single Rep Email Send
+  const handleSendSingleEmail = async (rep: PayslipRepData) => {
+    if (!token) {
+      triggerAlert("Google Auth token missing. Please sign in.", "error");
+      return;
+    }
+    if (!rep.email) {
+      triggerAlert(`No email address specified for ${rep.name}. Please enter an email address.`, "error");
+      return;
+    }
+
+    setSendingEmailId(rep.id);
+    try {
+      const { base64, filename } = await generatePdfBlob(rep.id);
+
+      const firstName = rep.name.split(" ")[0] || rep.name;
+      const parsedSubject = emailSubject
+        .replace(/\{\{FirstName\}\}/g, firstName)
+        .replace(/\{\{FullName\}\}/g, rep.name)
+        .replace(/\{\{Month\}\}/g, rep.month || "Current Period")
+        .replace(/\{\{TotalPay\}\}/g, String(rep.total));
+
+      const htmlBody = buildFormattedEmailHTML(
+        rep.name,
+        rep.month || "Current Period",
+        emailBody,
+        signatureImg
+      );
+
+      await sendGmailHTML(
+        supervisorName || "AG Marketing HR",
+        rep.email,
+        parsedSubject,
+        htmlBody,
+        token,
+        undefined,
+        [{ name: filename, mimeType: "application/pdf", data: base64 }]
+      );
+
+      // Log in audit log
+      await logEmailHistory({
+        supervisor: supervisorName,
+        repName: rep.name,
+        repEmail: rep.email,
+        emailType: "Payslip PDF",
+        hasAttachment: "Yes",
+        details: `Payslip PDF (${filename}) sent to corporate email ${rep.email} for ${rep.month}`
+      }, token);
+
+      triggerAlert(`PDF payslip sent successfully to ${rep.name} at corporate email (${rep.email})`, "success");
+    } catch (err: any) {
+      triggerAlert(`Failed to send email to ${rep.name}: ${err.message || String(err)}`, "error");
+    } finally {
+      setSendingEmailId(null);
+    }
+  };
+
+  // Bulk Send Emails to Selected Reps
+  const handleBulkSendEmails = async () => {
+    if (!token) {
+      triggerAlert("Google Auth token missing. Please sign in.", "error");
+      return;
+    }
+
+    const selectedReps = reps.filter(r => selectedIds.includes(r.id));
+    if (selectedReps.length === 0) {
+      triggerAlert("Please select at least one representative to email.", "error");
+      return;
+    }
+
+    if (!confirm(`Are you sure you want to send payslip emails to ${selectedReps.length} selected representatives?`)) {
+      return;
+    }
+
+    setBulkSending(true);
+    setBulkResults([]);
+    const results: { name: string; email: string; status: "sent" | "failed"; error?: string }[] = [];
+
+    for (const rep of selectedReps) {
+      if (!rep.email) {
+        results.push({ name: rep.name, email: "N/A", status: "failed", error: "Missing email address" });
+        setBulkResults([...results]);
+        continue;
+      }
+
+      try {
+        const { base64, filename } = await generatePdfBlob(rep.id);
+
+        const firstName = rep.name.split(" ")[0] || rep.name;
+        const parsedSubject = emailSubject
+          .replace(/\{\{FirstName\}\}/g, firstName)
+          .replace(/\{\{FullName\}\}/g, rep.name)
+          .replace(/\{\{Month\}\}/g, rep.month || "Current Period")
+          .replace(/\{\{TotalPay\}\}/g, String(rep.total));
+
+        const htmlBody = buildFormattedEmailHTML(
+          rep.name,
+          rep.month || "Current Period",
+          emailBody,
+          signatureImg
+        );
+
+        await sendGmailHTML(
+          supervisorName || "AG Marketing HR",
+          rep.email,
+          parsedSubject,
+          htmlBody,
+          token,
+          undefined,
+          [{ name: filename, mimeType: "application/pdf", data: base64 }]
+        );
+
+        await logEmailHistory({
+          supervisor: supervisorName,
+          repName: rep.name,
+          repEmail: rep.email,
+          emailType: "Payslip PDF",
+          hasAttachment: "Yes",
+          details: `Payslip PDF (${filename}) sent to corporate email ${rep.email} for ${rep.month}`
+        }, token);
+
+        results.push({ name: rep.name, email: rep.email, status: "sent" });
+      } catch (err: any) {
+        results.push({ name: rep.name, email: rep.email, status: "failed", error: err.message || String(err) });
+      }
+      setBulkResults([...results]);
+      // Small pause to comply with rate limits
+      await new Promise(r => setTimeout(r, 600));
+    }
+
+    setBulkSending(false);
+    triggerAlert(`Finished sending ${results.filter(r => r.status === "sent").length}/${selectedReps.length} payslips via email.`, "success");
+  };
+
+  const previewRep = reps.find(r => r.id === previewRepId) || reps[0];
+
+  return (
+    <div className="space-y-6 animate-fadeIn">
+      {/* Hidden container for crisp rendering of all rep cards to PDF */}
+      <div className="fixed -left-[9999px] -top-[9999px] pointer-events-none opacity-0">
+        {reps.map(rep => (
+          <div
+            key={`card-render-${rep.id}`}
+            ref={el => { cardRefs.current[rep.id] = el; }}
+            className="bg-white text-black p-5 w-[420px] font-sans border-2 border-black"
+            style={{ boxSizing: "border-box" }}
+          >
+            {/* Header logo banner */}
+            <div className="bg-[#0B213F] text-white py-3.5 px-4 flex items-center justify-center border-b-2 border-black">
+              <div className="text-xl font-bold tracking-[0.2em] uppercase font-sans text-white leading-none">
+                AG MARKETING
+              </div>
+            </div>
+
+            {/* Month Bar */}
+            <div className="bg-[#133B6E] text-white text-center py-1.5 font-bold text-xs tracking-wider border-b-2 border-black uppercase">
+              {rep.month || activeTab || "June 2026"}
+            </div>
+
+            {/* Name Row */}
+            <div className="grid grid-cols-12 border-b-2 border-black text-xs font-bold">
+              <div className="col-span-4 bg-[#2E68A8] text-white px-3 py-2 flex items-center border-r-2 border-black">
+                Name:
+              </div>
+              <div className="col-span-8 bg-white text-black px-3 py-2 flex items-center justify-center font-black text-sm">
+                {rep.name}
+              </div>
+            </div>
+
+            {/* Salary Header */}
+            <div className="bg-[#133B6E] text-white text-center py-1 font-bold text-xs uppercase border-b-2 border-black">
+              Salary
+            </div>
+
+            {/* Salary Rows */}
+            <div className="grid grid-cols-12 border-b-2 border-black text-xs">
+              <div className="col-span-4 bg-[#2E68A8] text-white px-3 py-1.5 font-bold border-r-2 border-black flex items-center">
+                Days Worked
+              </div>
+              <div className="col-span-8 bg-white text-black px-3 py-1.5 text-center font-bold flex items-center justify-center border-b border-black">
+                {rep.daysWorked || "30"}
+              </div>
+              
+              <div className="col-span-4 bg-[#2E68A8] text-white px-3 py-1.5 font-bold border-r-2 border-black flex items-center">
+                Monthly Pay
+              </div>
+              <div className="col-span-8 bg-white text-black px-3 py-1.5 text-center font-black flex items-center justify-center">
+                {formatCurrency(rep.monthlyPay)}
+              </div>
+            </div>
+
+            {/* Bonus Header */}
+            <div className="bg-[#133B6E] text-white text-center py-1 font-bold text-xs uppercase border-b-2 border-black">
+              Bonus
+            </div>
+
+            {/* Bonus Rows */}
+            <div className="grid grid-cols-12 border-b-2 border-black text-xs">
+              {[
+                { label: "Commission", val: rep.commission },
+                { label: "Total Spiffs", val: rep.totalSpiffs },
+                { label: "Top Performer", val: rep.topPerformer },
+                { label: "CSAT Bonus", val: rep.csatBonus },
+                { label: "Floor Support", val: rep.floorSupport },
+                { label: "Total Bonus", val: rep.totalBonus, isBold: true }
+              ].map((item, idx, arr) => (
+                <React.Fragment key={`bonus-${rep.id}-${idx}`}>
+                  <div className="col-span-4 bg-[#2E68A8] text-white px-3 py-1.5 font-bold border-r-2 border-black flex items-center">
+                    {item.label}
+                  </div>
+                  <div className={`col-span-8 bg-white text-black px-3 py-1.5 text-center flex items-center justify-center ${item.isBold ? "font-black" : "font-bold"} ${idx < arr.length - 1 ? "border-b border-black" : ""}`}>
+                    {formatCurrency(item.val)}
+                  </div>
+                </React.Fragment>
+              ))}
+            </div>
+
+            {/* OT Row */}
+            <div className="grid grid-cols-12 border-b-2 border-black text-xs font-bold">
+              <div className="col-span-4 bg-[#3B72B0] text-white px-3 py-1.5 flex items-center border-r-2 border-black">
+                OT
+              </div>
+              <div className="col-span-8 bg-white text-black px-3 py-1.5 flex items-center justify-center font-black">
+                {formatCurrency(rep.ot)}
+              </div>
+            </div>
+
+            {/* Deductions Row */}
+            <div className="grid grid-cols-12 border-b-2 border-black text-xs font-bold">
+              <div className="col-span-4 bg-[#B22222] text-white px-3 py-1.5 flex items-center border-r-2 border-black">
+                Deductions
+              </div>
+              <div className="col-span-8 bg-white text-black px-3 py-1.5 flex items-center justify-center font-black">
+                {formatCurrency(rep.deductions)}
+              </div>
+            </div>
+
+            {/* Other / Bonus Row */}
+            <div className="grid grid-cols-12 border-b-2 border-black text-xs font-bold">
+              <div className="col-span-4 bg-[#2E68A8] text-white px-3 py-1.5 flex items-center border-r-2 border-black">
+                Other / Bonus
+              </div>
+              <div className="col-span-8 bg-white text-black px-3 py-1.5 flex items-center justify-center font-bold">
+                {formatCurrency(rep.otherBonus)}
+              </div>
+            </div>
+
+            {/* Total Row */}
+            <div className="grid grid-cols-12 border-2 border-black text-sm mt-0.5">
+              <div className="col-span-4 bg-[#0F2C59] text-white px-3 py-2.5 flex items-center justify-center font-black text-base border-r-2 border-black">
+                Total
+              </div>
+              <div className="col-span-8 bg-white text-black px-3 py-2.5 flex items-center justify-center font-black text-lg">
+                {formatCurrency(rep.total)}
+              </div>
+            </div>
+
+            {/* BBB 5 Star Reviews Conditional Block */}
+            {rep.includeBBBReview && (
+              <div className="mt-3">
+                <div className="grid grid-cols-12 border-2 border-black text-xs font-bold">
+                  <div className="col-span-5 bg-[#133B6E] text-white px-3 py-1.5 flex items-center border-r-2 border-black">
+                    BBB 5 Star Reviews
+                  </div>
+                  <div className="col-span-7 bg-white text-black px-3 py-1.5 flex items-center justify-center font-black text-sm">
+                    {formatCurrency(rep.bbbReviewAmount || "$5.00")}
+                  </div>
+                </div>
+                <p className="text-[9px] font-black italic text-black mt-1">
+                  *BBB Spiff is Included Inside the Total Spiffs amount
+                </p>
+              </div>
+            )}
+          </div>
+        ))}
+      </div>
+
+      {/* Top Controls Header */}
+      <div className="bg-white dark:bg-slate-900 p-5 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm space-y-4">
+        <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-4 border-b pb-4 border-slate-200 dark:border-slate-800">
+          <div>
+            <h3 className="text-lg font-black text-slate-800 dark:text-white flex items-center gap-2">
+              <i className="fas fa-file-invoice-dollar text-indigo-600" /> Payslip PDF Generator
+            </h3>
+            <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+              Extract representative payment details from Google Sheet (<code className="text-indigo-600 font-mono text-[11px]">{PAYSLIP_DETAILS_SHEET_ID}</code>), toggle BBB 5 Star Reviews, download PDFs, or send generated PDF payslips directly to reps' corporate emails (<code className="text-indigo-600 font-mono text-[11px]">@agmarketingflorida.com</code>).
+            </p>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            {tabs.length > 0 && (
+              <select
+                value={activeTab}
+                onChange={e => {
+                  setActiveTab(e.target.value);
+                  fetchSheetData(e.target.value);
+                }}
+                disabled={loading}
+                className="px-3 py-2 bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-xl text-xs font-bold text-slate-700 dark:text-slate-200 focus:outline-none focus:border-indigo-500"
+              >
+                {tabs.map(t => (
+                  <option key={t} value={t}>Tab: {t}</option>
+                ))}
+              </select>
+            )}
+
+            <button
+              onClick={() => fetchSheetData(activeTab)}
+              disabled={loading}
+              className="px-4 py-2 bg-indigo-50 dark:bg-indigo-950/40 text-indigo-600 dark:text-indigo-400 border border-indigo-200 dark:border-indigo-800 hover:bg-indigo-100 rounded-xl text-xs font-bold flex items-center gap-1.5 transition-all cursor-pointer"
+            >
+              <i className={`fas fa-sync-alt ${loading ? "fa-spin" : ""}`} /> Extract Data from Sheet
+            </button>
+          </div>
+        </div>
+
+        {/* Action Toolbar */}
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-2">
+            <span className="text-xs font-bold text-slate-600 dark:text-slate-300">
+              Selected: <strong className="text-indigo-600">{selectedIds.length}</strong> / {reps.length} Reps
+            </span>
+            <button
+              onClick={selectAllReps}
+              className="px-2.5 py-1 text-[11px] font-bold text-indigo-600 bg-indigo-50 hover:bg-indigo-100 dark:bg-indigo-950/50 dark:text-indigo-300 rounded-lg border border-indigo-200 dark:border-indigo-800"
+            >
+              Select All
+            </button>
+            <button
+              onClick={deselectAllReps}
+              className="px-2.5 py-1 text-[11px] font-bold text-slate-600 bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:text-slate-300 rounded-lg border border-slate-300 dark:border-slate-700"
+            >
+              Clear
+            </button>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              onClick={handleBulkDownload}
+              disabled={loading || selectedIds.length === 0}
+              className="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-bold shadow flex items-center gap-1.5 disabled:opacity-50 transition-all cursor-pointer"
+            >
+              <i className="fas fa-file-download" /> Download Selected PDFs ({selectedIds.length})
+            </button>
+
+            <button
+              onClick={handleBulkSendEmails}
+              disabled={bulkSending || selectedIds.length === 0}
+              className="px-4 py-2 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl text-xs font-bold shadow flex items-center gap-1.5 disabled:opacity-50 transition-all cursor-pointer"
+            >
+              <i className={`fas ${bulkSending ? "fa-spinner fa-spin" : "fa-paper-plane"}`} />
+              Email Payslips to Selected Reps ({selectedIds.length})
+            </button>
+          </div>
+        </div>
+      </div>
+
+      {/* Main Grid: Left = Rep List with BBB Toggle | Right = Live Preview & Email Template */}
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+        {/* Left Column: Extracted Representatives List */}
+        <div className="lg:col-span-7 space-y-4">
+          <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm overflow-hidden">
+            <div className="p-4 border-b border-slate-200 dark:border-slate-800 flex justify-between items-center bg-slate-50 dark:bg-slate-950">
+              <h4 className="text-xs font-black uppercase tracking-wider text-slate-700 dark:text-slate-300 flex items-center gap-1.5">
+                <i className="fas fa-users text-indigo-500" /> Extracted Representatives ({reps.length})
+              </h4>
+              <span className="text-[11px] font-bold text-slate-400">
+                Check box to include BBB 5 Star Reviews
+              </span>
+            </div>
+
+            {loading ? (
+              <div className="p-12 text-center text-slate-500 dark:text-slate-400">
+                <i className="fas fa-spinner fa-spin text-2xl text-indigo-600 mb-2 block" />
+                <p className="text-xs font-bold">Extracting representative details from Google Sheet...</p>
+              </div>
+            ) : reps.length === 0 ? (
+              <div className="p-12 text-center text-slate-400 dark:text-slate-500 space-y-2">
+                <i className="fas fa-folder-open text-3xl block" />
+                <p className="text-xs font-bold">No representatives extracted yet.</p>
+                <button
+                  onClick={() => fetchSheetData(activeTab)}
+                  className="px-3 py-1.5 bg-indigo-600 text-white rounded-lg text-xs font-bold hover:bg-indigo-700"
+                >
+                  Fetch Sheet Data
+                </button>
+              </div>
+            ) : (
+              <div className="divide-y divide-slate-100 dark:divide-slate-800 max-h-[600px] overflow-y-auto">
+                {reps.map((rep) => {
+                  const isSelected = selectedIds.includes(rep.id);
+                  const isPreviewing = previewRepId === rep.id;
+
+                  return (
+                    <div
+                      key={rep.id}
+                      className={`p-3.5 transition-all flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3 ${
+                        isPreviewing ? "bg-indigo-50/50 dark:bg-indigo-950/30 border-l-4 border-indigo-600" : "hover:bg-slate-50 dark:hover:bg-slate-850"
+                      }`}
+                    >
+                      <div className="flex items-start gap-3">
+                        <input
+                          type="checkbox"
+                          checked={isSelected}
+                          onChange={() => toggleSelectRep(rep.id)}
+                          className="mt-1 rounded text-indigo-600 focus:ring-indigo-500 cursor-pointer w-4 h-4"
+                        />
+                        <div>
+                          <div className="flex items-center gap-2">
+                            <strong className="text-xs font-black text-slate-800 dark:text-slate-100">
+                              {rep.name}
+                            </strong>
+                            <span className="text-[10px] bg-slate-100 dark:bg-slate-800 px-2 py-0.5 rounded font-mono font-bold text-slate-600 dark:text-slate-300">
+                              Total: {formatCurrency(rep.total)}
+                            </span>
+                          </div>
+
+                          <div className="flex flex-wrap items-center gap-x-3 gap-y-1 mt-1 text-[11px] text-slate-500 dark:text-slate-400">
+                            <input
+                              type="email"
+                              value={rep.email}
+                              onChange={e => {
+                                const newEmail = e.target.value;
+                                setReps(prev => prev.map(r => r.id === rep.id ? { ...r, email: newEmail } : r));
+                              }}
+                              placeholder="Corporate Email (@agmarketingflorida.com)"
+                              className="px-2 py-0.5 border border-slate-200 dark:border-slate-700 rounded text-[11px] bg-white dark:bg-slate-950 font-mono w-56 focus:outline-none focus:border-indigo-500"
+                            />
+                            <span>Base: {formatCurrency(rep.monthlyPay)}</span>
+                            <span>Bonus: {formatCurrency(rep.totalBonus)}</span>
+                          </div>
+                        </div>
+                      </div>
+
+                      {/* Controls: BBB Review Toggle + Individual Actions */}
+                      <div className="flex flex-wrap items-center gap-2 self-end sm:self-center">
+                        {/* BBB 5 Star Reviews Checkbox / Toggle */}
+                        <label className="flex items-center gap-1.5 px-2.5 py-1 bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800/60 rounded-xl text-[11px] font-bold text-amber-800 dark:text-amber-300 cursor-pointer hover:bg-amber-100 transition-all select-none">
+                          <input
+                            type="checkbox"
+                            checked={!!rep.includeBBBReview}
+                            onChange={() => toggleBBBReview(rep.id)}
+                            className="rounded text-amber-600 focus:ring-amber-500 w-3.5 h-3.5 cursor-pointer"
+                          />
+                          <span>BBB 5★ Review</span>
+                        </label>
+
+                        {/* Actions */}
+                        <button
+                          onClick={() => setPreviewRepId(rep.id)}
+                          className={`px-2.5 py-1 text-[11px] font-bold rounded-lg border transition-all ${
+                            isPreviewing
+                              ? "bg-indigo-600 text-white border-indigo-600"
+                              : "bg-slate-100 text-slate-700 border-slate-200 dark:bg-slate-800 dark:text-slate-200 dark:border-slate-700 hover:bg-slate-200"
+                          }`}
+                        >
+                          <i className="fas fa-eye" /> Preview
+                        </button>
+
+                        <button
+                          onClick={() => handleDownloadPdf(rep)}
+                          disabled={generatingPdfId === rep.id}
+                          title="Download PDF"
+                          className="p-1.5 px-2 bg-emerald-50 text-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800 hover:bg-emerald-100 rounded-lg text-xs font-bold cursor-pointer"
+                        >
+                          <i className={`fas ${generatingPdfId === rep.id ? "fa-spinner fa-spin" : "fa-download"}`} />
+                        </button>
+
+                        <button
+                          onClick={() => handleSendSingleEmail(rep)}
+                          disabled={sendingEmailId === rep.id}
+                          title="Email to Rep"
+                          className="p-1.5 px-2 bg-indigo-50 text-indigo-700 dark:bg-indigo-950/40 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800 hover:bg-indigo-100 rounded-lg text-xs font-bold cursor-pointer"
+                        >
+                          <i className={`fas ${sendingEmailId === rep.id ? "fa-spinner fa-spin" : "fa-paper-plane"}`} />
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+
+          {/* Email Body Composer Settings */}
+          <div className="bg-white dark:bg-slate-900 p-4 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm space-y-4">
+            <h4 className="text-xs font-black uppercase text-slate-700 dark:text-slate-300 flex items-center gap-1.5 border-b pb-2">
+              <i className="fas fa-envelope-open-text text-indigo-500" /> Email Broadcast Composition Template & Signature
+            </h4>
+
+            <div className="space-y-3">
+              <div>
+                <label className="text-[10px] font-bold text-slate-400 uppercase">Subject line:</label>
+                <input
+                  type="text"
+                  value={emailSubject}
+                  onChange={e => setEmailSubject(e.target.value)}
+                  className="w-full p-2 border border-slate-200 dark:border-slate-800 rounded-xl text-xs bg-slate-50 dark:bg-slate-950 font-bold text-slate-800 dark:text-slate-100 focus:outline-none focus:border-indigo-500"
+                />
+              </div>
+
+              <div>
+                <label className="text-[10px] font-bold text-slate-400 uppercase">Email Message Body:</label>
+                <textarea
+                  rows={5}
+                  value={emailBody}
+                  onChange={e => setEmailBody(e.target.value)}
+                  className="w-full p-2 border border-slate-200 dark:border-slate-800 rounded-xl text-xs bg-slate-50 dark:bg-slate-950 font-mono text-slate-800 dark:text-slate-200 focus:outline-none focus:border-indigo-500"
+                />
+                <p className="text-[9px] text-slate-400 italic mt-1">
+                  Placeholders: <code className="text-indigo-500">{"{{FirstName}}"}</code>, <code className="text-indigo-500">{"{{FullName}}"}</code>, <code className="text-indigo-500">{"{{Month}}"}</code>, <code className="text-indigo-500">{"{{TotalPay}}"}</code>
+                </p>
+              </div>
+
+              {/* Upload Image Signature Field */}
+              <div className="pt-3 border-t border-slate-100 dark:border-slate-800 space-y-2">
+                <div className="flex items-center justify-between">
+                  <label className="text-[10px] font-bold text-slate-400 uppercase flex items-center gap-1">
+                    <i className="fas fa-signature text-indigo-500" /> Email Image Signature (App Setup):
+                  </label>
+                  {signatureImg && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setSignatureImg(null);
+                        localStorage.removeItem("agm_email_signature_img");
+                        triggerAlert("Image signature removed.", "info");
+                      }}
+                      className="text-red-500 hover:text-red-600 text-[10px] font-bold cursor-pointer"
+                    >
+                      <i className="fas fa-trash-alt mr-1" /> Remove Signature
+                    </button>
+                  )}
+                </div>
+
+                <div className="flex flex-col sm:flex-row items-start sm:items-center gap-3">
+                  <input
+                    type="file"
+                    accept="image/*"
+                    onChange={(e) => {
+                      const file = e.target.files?.[0];
+                      if (!file) return;
+                      if (file.size > 2 * 1024 * 1024) {
+                        triggerAlert("Image file must be under 2MB.", "error");
+                        return;
+                      }
+                      const reader = new FileReader();
+                      reader.onload = () => {
+                        const res = reader.result as string;
+                        setSignatureImg(res);
+                        localStorage.setItem("agm_email_signature_img", res);
+                        triggerAlert("Email image signature uploaded and saved to setup!", "success");
+                      };
+                      reader.readAsDataURL(file);
+                    }}
+                    className="text-xs text-slate-600 dark:text-slate-300 file:mr-3 file:py-1.5 file:px-3 file:rounded-xl file:border-0 file:text-xs file:font-bold file:bg-indigo-50 file:text-indigo-700 dark:file:bg-indigo-950/60 dark:file:text-indigo-300 hover:file:bg-indigo-100 cursor-pointer"
+                  />
+                  {signatureImg && (
+                    <div className="p-1.5 bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-xl flex items-center gap-2">
+                      <span className="text-[9px] font-bold text-slate-400">Preview:</span>
+                      <img src={signatureImg} alt="Signature" className="h-8 max-w-[120px] object-contain" />
+                    </div>
+                  )}
+                </div>
+              </div>
+
+              {/* Visual Correspondence Memo Email Box Preview */}
+              <div className="pt-3 border-t border-slate-100 dark:border-slate-800 space-y-2">
+                <label className="text-[10px] font-bold text-slate-400 uppercase flex items-center gap-1">
+                  <i className="fas fa-eye text-indigo-500" /> Correspondence Memo Email Layout Preview:
+                </label>
+                <div
+                  className="p-4 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 overflow-x-auto text-xs"
+                  dangerouslySetInnerHTML={{
+                    __html: buildFormattedEmailHTML(
+                      previewRep ? previewRep.name : "Emmanuel",
+                      previewRep ? (previewRep.month || "July 2026") : "July 2026",
+                      emailBody,
+                      signatureImg
+                    )
+                  }}
+                />
+              </div>
+            </div>
+          </div>
+
+          {/* Bulk Results Log */}
+          {bulkResults && bulkResults.length > 0 && (
+            <div className="bg-white dark:bg-slate-900 p-4 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm space-y-2">
+              <h4 className="text-xs font-black uppercase text-slate-700 dark:text-slate-300 flex items-center gap-1.5 border-b pb-2">
+                <i className="fas fa-list-check text-indigo-500" /> Email Broadcast Results
+              </h4>
+              <div className="space-y-1.5 max-h-48 overflow-y-auto text-xs">
+                {bulkResults.map((res, i) => (
+                  <div
+                    key={i}
+                    className={`p-2 rounded-xl flex justify-between items-center ${
+                      res.status === "sent" ? "bg-emerald-50 text-emerald-800 dark:bg-emerald-950/40 dark:text-emerald-300" : "bg-red-50 text-red-800 dark:bg-red-950/40 dark:text-red-300"
+                    }`}
+                  >
+                    <span><strong>{res.name}</strong> ({res.email})</span>
+                    <span className="font-bold text-[10px] uppercase">{res.status === "sent" ? "✅ Sent" : `❌ ${res.error}`}</span>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+        </div>
+
+        {/* Right Column: Live Payslip Visual Preview */}
+        <div className="lg:col-span-5 space-y-4">
+          <div className="bg-slate-100 dark:bg-slate-950 p-4 rounded-2xl border border-slate-300 dark:border-slate-800 shadow-inner space-y-3">
+            <div className="flex justify-between items-center border-b pb-2 border-slate-300 dark:border-slate-800">
+              <h4 className="text-xs font-black uppercase tracking-wider text-slate-700 dark:text-slate-300 flex items-center gap-1.5">
+                <i className="fas fa-search-dollar text-indigo-500" /> Live Payslip Preview
+              </h4>
+              {previewRep && (
+                <button
+                  onClick={() => handleDownloadPdf(previewRep)}
+                  className="px-3 py-1 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-xs font-bold shadow flex items-center gap-1 cursor-pointer"
+                >
+                  <i className="fas fa-download" /> Download PDF
+                </button>
+              )}
+            </div>
+
+            {previewRep ? (
+              <div className="flex flex-col items-center justify-center py-2">
+                {/* Visual Card Display matching the image precisely */}
+                <div className="bg-white text-black p-4 w-[380px] sm:w-[400px] font-sans border-2 border-black shadow-xl rounded-sm">
+                  {/* Top Logo Banner */}
+                  <div className="bg-[#0B213F] text-white py-3 px-4 flex items-center justify-center border-b-2 border-black">
+                    <div className="text-lg font-bold tracking-[0.2em] uppercase font-sans text-white leading-none">
+                      AG MARKETING
+                    </div>
+                  </div>
+
+                  {/* Month Bar */}
+                  <div className="bg-[#133B6E] text-white text-center py-1.5 font-bold text-xs tracking-wider border-b-2 border-black uppercase">
+                    {previewRep.month || activeTab || "June 2026"}
+                  </div>
+
+                  {/* Name Row */}
+                  <div className="grid grid-cols-12 border-b-2 border-black text-xs font-bold">
+                    <div className="col-span-4 bg-[#2E68A8] text-white px-3 py-2 flex items-center border-r-2 border-black">
+                      Name:
+                    </div>
+                    <div className="col-span-8 bg-white text-black px-3 py-2 flex items-center justify-center font-black text-sm">
+                      {previewRep.name}
+                    </div>
+                  </div>
+
+                  {/* Salary Header */}
+                  <div className="bg-[#133B6E] text-white text-center py-1 font-bold text-xs uppercase border-b-2 border-black">
+                    Salary
+                  </div>
+
+                  {/* Salary Rows */}
+                  <div className="grid grid-cols-12 border-b-2 border-black text-xs">
+                    <div className="col-span-4 bg-[#2E68A8] text-white px-3 py-1.5 font-bold border-r-2 border-black flex items-center">
+                      Days Worked
+                    </div>
+                    <div className="col-span-8 bg-white text-black px-3 py-1.5 text-center font-bold flex items-center justify-center border-b border-black">
+                      {previewRep.daysWorked || "30"}
+                    </div>
+                    
+                    <div className="col-span-4 bg-[#2E68A8] text-white px-3 py-1.5 font-bold border-r-2 border-black flex items-center">
+                      Monthly Pay
+                    </div>
+                    <div className="col-span-8 bg-white text-black px-3 py-1.5 text-center font-black flex items-center justify-center">
+                      {formatCurrency(previewRep.monthlyPay)}
+                    </div>
+                  </div>
+
+                  {/* Bonus Header */}
+                  <div className="bg-[#133B6E] text-white text-center py-1 font-bold text-xs uppercase border-b-2 border-black">
+                    Bonus
+                  </div>
+
+                  {/* Bonus Rows */}
+                  <div className="grid grid-cols-12 border-b-2 border-black text-xs">
+                    {[
+                      { label: "Commission", val: previewRep.commission },
+                      { label: "Total Spiffs", val: previewRep.totalSpiffs },
+                      { label: "Top Performer", val: previewRep.topPerformer },
+                      { label: "CSAT Bonus", val: previewRep.csatBonus },
+                      { label: "Floor Support", val: previewRep.floorSupport },
+                      { label: "Total Bonus", val: previewRep.totalBonus, isBold: true }
+                    ].map((item, idx, arr) => (
+                      <React.Fragment key={`prev-bonus-${idx}`}>
+                        <div className="col-span-4 bg-[#2E68A8] text-white px-3 py-1.5 font-bold border-r-2 border-black flex items-center">
+                          {item.label}
+                        </div>
+                        <div className={`col-span-8 bg-white text-black px-3 py-1.5 text-center flex items-center justify-center ${item.isBold ? "font-black" : "font-bold"} ${idx < arr.length - 1 ? "border-b border-black" : ""}`}>
+                          {formatCurrency(item.val)}
+                        </div>
+                      </React.Fragment>
+                    ))}
+                  </div>
+
+                  {/* OT Row */}
+                  <div className="grid grid-cols-12 border-b-2 border-black text-xs font-bold">
+                    <div className="col-span-4 bg-[#3B72B0] text-white px-3 py-1.5 flex items-center border-r-2 border-black">
+                      OT
+                    </div>
+                    <div className="col-span-8 bg-white text-black px-3 py-1.5 flex items-center justify-center font-black">
+                      {formatCurrency(previewRep.ot)}
+                    </div>
+                  </div>
+
+                  {/* Deductions Row */}
+                  <div className="grid grid-cols-12 border-b-2 border-black text-xs font-bold">
+                    <div className="col-span-4 bg-[#B22222] text-white px-3 py-1.5 flex items-center border-r-2 border-black">
+                      Deductions
+                    </div>
+                    <div className="col-span-8 bg-white text-black px-3 py-1.5 flex items-center justify-center font-black">
+                      {formatCurrency(previewRep.deductions)}
+                    </div>
+                  </div>
+
+                  {/* Other / Bonus Row */}
+                  <div className="grid grid-cols-12 border-b-2 border-black text-xs font-bold">
+                    <div className="col-span-4 bg-[#2E68A8] text-white px-3 py-1.5 flex items-center border-r-2 border-black">
+                      Other / Bonus
+                    </div>
+                    <div className="col-span-8 bg-white text-black px-3 py-1.5 flex items-center justify-center font-bold">
+                      {formatCurrency(previewRep.otherBonus)}
+                    </div>
+                  </div>
+
+                  {/* Total Row */}
+                  <div className="grid grid-cols-12 border-2 border-black text-sm mt-0.5">
+                    <div className="col-span-4 bg-[#0F2C59] text-white px-3 py-2 flex items-center justify-center font-black text-base border-r-2 border-black">
+                      Total
+                    </div>
+                    <div className="col-span-8 bg-white text-black px-3 py-2 flex items-center justify-center font-black text-lg">
+                      {formatCurrency(previewRep.total)}
+                    </div>
+                  </div>
+
+                  {/* BBB 5 Star Reviews Block */}
+                  {previewRep.includeBBBReview ? (
+                    <div className="mt-3">
+                      <div className="grid grid-cols-12 border-2 border-black text-xs font-bold">
+                        <div className="col-span-5 bg-[#133B6E] text-white px-3 py-1.5 flex items-center border-r-2 border-black">
+                          BBB 5 Star Reviews
+                        </div>
+                        <div className="col-span-7 bg-white text-black px-3 py-1.5 flex items-center justify-center font-black text-sm">
+                          {formatCurrency(previewRep.bbbReviewAmount || "$5.00")}
+                        </div>
+                      </div>
+                      <p className="text-[9px] font-black italic text-black mt-1">
+                        *BBB Spiff is Included Inside the Total Spiffs amount
+                      </p>
+                    </div>
+                  ) : (
+                    <div className="mt-2 text-center">
+                      <span className="text-[10px] text-slate-400 italic">
+                        (BBB 5 Star Reviews box disabled for this rep)
+                      </span>
+                    </div>
+                  )}
+                </div>
+
+                <div className="mt-3 flex items-center gap-2">
+                  <label className="flex items-center gap-2 bg-amber-100 text-amber-900 border border-amber-300 px-3 py-1.5 rounded-xl text-xs font-bold cursor-pointer shadow-sm">
+                    <input
+                      type="checkbox"
+                      checked={!!previewRep.includeBBBReview}
+                      onChange={() => toggleBBBReview(previewRep.id)}
+                      className="rounded text-amber-600 focus:ring-amber-500 w-4 h-4 cursor-pointer"
+                    />
+                    <span>Toggle BBB 5 Star Reviews for {previewRep.name}</span>
+                  </label>
+                </div>
+              </div>
+            ) : (
+              <div className="p-8 text-center text-slate-400">
+                Select a representative from the list to preview their payslip.
+              </div>
+            )}
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+};

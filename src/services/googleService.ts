@@ -9,6 +9,7 @@ export const REFUND_ESCALATION_SHEET_ID = "1BMrFqjehyon1-mDZe5hFZHSXdK6qnlRzkGu8
 export const INBOUND_SAVES_SHEET_ID = "1FnKTs3YzOaehdfqh-aCGat3ri_Ti8QYQZPEfawvpGMs";
 export const ROSTER_SHEET_ID = "1Z7hXglpOcxld0M8ibcBNTupLFJbnzNNaoc-ALsKebaU";
 export const NEW_REFUND_SHEET_ID = "1SZBKU-QsROHrqCuUNtvWrslt2XX6JqaAZDJyX3c7sVI";
+export const PAYSLIP_DETAILS_SHEET_ID = "17Sh2wRIF0ZUdmaKsaCaQUL0AtwFwWhi-MaSCPaKqU80";
 
 export interface RepUser {
   name: string;
@@ -3551,6 +3552,292 @@ export async function getItTicketsQueueAddresses(token: string): Promise<{ succe
       }
     }
     return { success: true, emails };
+  } catch (err: any) {
+    return { success: false, error: err.message || String(err) };
+  }
+}
+
+export interface PayslipRepData {
+  id: string;
+  name: string;
+  email: string;
+  month: string;
+  daysWorked: string | number;
+  monthlyPay: string | number;
+  commission: string | number;
+  totalSpiffs: string | number;
+  topPerformer: string | number;
+  csatBonus: string | number;
+  floorSupport: string | number;
+  totalBonus: string | number;
+  ot: string | number;
+  deductions: string | number;
+  otherBonus: string | number;
+  total: string | number;
+  bbbReviewAmount: string | number;
+  includeBBBReview?: boolean;
+  rawData?: { [key: string]: any };
+}
+
+export async function getPayslipSheetTabs(token: string): Promise<{ success: boolean; tabs?: string[]; error?: string }> {
+  try {
+    const spreadsheetInfo = await callGoogleAPI(
+      `https://sheets.googleapis.com/v4/spreadsheets/${PAYSLIP_DETAILS_SHEET_ID}`,
+      { method: "GET" },
+      token
+    );
+    if (spreadsheetInfo && spreadsheetInfo.sheets && spreadsheetInfo.sheets.length > 0) {
+      const tabs = spreadsheetInfo.sheets.map((s: any) => s.properties.title);
+      return { success: true, tabs };
+    }
+    return { success: true, tabs: ["Sheet1"] };
+  } catch (err: any) {
+    return { success: false, error: err.message || String(err) };
+  }
+}
+
+export async function getPayslipSheetReps(token: string, selectedTab?: string): Promise<{ success: boolean; reps?: PayslipRepData[]; tabs?: string[]; activeTab?: string; error?: string }> {
+  try {
+    let tab = selectedTab;
+    let availableTabs: string[] = [];
+    
+    const tabsRes = await getPayslipSheetTabs(token);
+    if (tabsRes.success && tabsRes.tabs && tabsRes.tabs.length > 0) {
+      availableTabs = tabsRes.tabs;
+      if (!tab || !availableTabs.includes(tab)) {
+        tab = availableTabs[0];
+      }
+    } else {
+      tab = tab || "Sheet1";
+    }
+
+    const range = `'${tab}'!A1:AZ500`;
+    const data = await getSheetValues(PAYSLIP_DETAILS_SHEET_ID, range, token);
+    
+    if (!data || data.length < 2) {
+      return { success: true, reps: [], tabs: availableTabs, activeTab: tab };
+    }
+
+    let headerRowIdx = 1; // Default to Row 2 (index 1) if headers are on Row 2
+    let maxScore = -1;
+
+    for (let r = 0; r < Math.min(5, data.length); r++) {
+      const rowStr = (data[r] || []).map((c: any) => String(c || "").toLowerCase().replace(/[^a-z0-9]/g, "")).join(" ");
+      let score = 0;
+      if (rowStr.includes("legalname") || rowStr.includes("name")) score += 4;
+      if (rowStr.includes("daysworked") || rowStr.includes("days")) score += 2;
+      if (rowStr.includes("monthlypay") || rowStr.includes("salary")) score += 2;
+      if (rowStr.includes("commission")) score += 2;
+      if (rowStr.includes("spiffs")) score += 2;
+      if (rowStr.includes("topperformer")) score += 1;
+      if (rowStr.includes("csatbonus") || rowStr.includes("csat")) score += 1;
+      if (rowStr.includes("floorsupport")) score += 1;
+      if (rowStr.includes("totalbonus")) score += 1;
+      if (rowStr.includes("deductions")) score += 2;
+      if (rowStr.includes("total")) score += 1;
+
+      if (score > maxScore) {
+        maxScore = score;
+        headerRowIdx = r;
+      }
+    }
+
+    const headersRow = data[headerRowIdx] || data[0];
+    const headers = headersRow.map((h: any) => String(h || "").trim());
+
+    const findRawCol = (...targets: string[]): number => {
+      for (const target of targets) {
+        const cleanTarget = target.toLowerCase().trim();
+        const idx = headers.findIndex(h => h.toLowerCase().trim() === cleanTarget);
+        if (idx !== -1) return idx;
+      }
+      for (const target of targets) {
+        const cleanTarget = target.toLowerCase().trim();
+        const idx = headers.findIndex(h => h.toLowerCase().trim().includes(cleanTarget));
+        if (idx !== -1) return idx;
+      }
+      return -1;
+    };
+
+    const nameIdx = findRawCol("legal name", "name", "employee name", "rep") !== -1 
+      ? findRawCol("legal name", "name", "employee name", "rep") 
+      : 0;
+
+    const emailIdx = findRawCol("email", "mail", "personal email", "corporate email");
+    const monthIdx = findRawCol("month", "period", "date");
+
+    const daysWorkedIdx = findRawCol("days worked", "days") !== -1 
+      ? findRawCol("days worked", "days") 
+      : 1;
+
+    const monthlyPayIdx = findRawCol("monthly pay", "base pay", "salary") !== -1 
+      ? findRawCol("monthly pay", "base pay", "salary") 
+      : 2;
+
+    const commissionIdx = findRawCol("commission", "comm") !== -1 
+      ? findRawCol("commission", "comm") 
+      : 3;
+
+    const totalSpiffsIdx = findRawCol("total spiffs", "spiffs", "spiff") !== -1 
+      ? findRawCol("total spiffs", "spiffs", "spiff") 
+      : 4;
+
+    const topPerformerIdx = findRawCol("top performer", "performer") !== -1 
+      ? findRawCol("top performer", "performer") 
+      : 5;
+
+    const csatBonusIdx = findRawCol("csat bonus", "csat") !== -1 
+      ? findRawCol("csat bonus", "csat") 
+      : 6;
+
+    const floorSupportIdx = findRawCol("floor support", "floor support bonus", "floor") !== -1 
+      ? findRawCol("floor support", "floor support bonus", "floor") 
+      : 7;
+
+    const totalBonusIdx = findRawCol("total bonus", "bonus") !== -1 
+      ? findRawCol("total bonus", "bonus") 
+      : 8;
+
+    // Column J (index 9) is OT (counts). Column K (index 10) is OT($) (dollar amount for PDF).
+    let otIdx = findRawCol("ot($)", "ot ($)", "otdollar", "ot dollar", "overtime ($)");
+    if (otIdx === -1) {
+      if (headers.length > 10) otIdx = 10;
+      else otIdx = findRawCol("ot", "overtime");
+    }
+
+    // Column L (index 11) is Deductions (counts). Column M (index 12) is Deductions ($) (dollar amount for PDF).
+    let deductionsIdx = findRawCol("deductions ($)", "deductions($)", "deduction ($)", "deduction($)", "deductionsdollar");
+    if (deductionsIdx === -1) {
+      if (headers.length > 12) deductionsIdx = 12;
+      else deductionsIdx = findRawCol("deductions", "deduction");
+    }
+
+    const otherBonusIdx = findRawCol("other bonus", "other");
+    const totalIdx = findRawCol("total", "total pay", "net pay") !== -1 
+      ? findRawCol("total", "total pay", "net pay") 
+      : 13;
+
+    const bbbIdx = findRawCol("bbb 5 star reviews", "bbb 5 star", "bbb star", "bbb reviews", "bbb");
+
+    const reps: PayslipRepData[] = [];
+
+    // Fetch corporate email mapping from Rep List tab in sheet 1BMrFqjehyon1-mDZe5hFZHSXdK6qnlRzkGu8Ecvr3pI
+    const repCorporateEmailMap = new Map<string, string>();
+    try {
+      const repListData = await getSheetValues(REFUND_ESCALATION_SHEET_ID, "Rep List!A1:L500", token);
+      if (repListData && repListData.length > 1) {
+        const repHeaders = repListData[0].map((h: any) => String(h || "").trim().toLowerCase());
+        const repNameIdx = repHeaders.indexOf("rep name") !== -1 ? repHeaders.indexOf("rep name") : 0;
+        let corpEmailIdx = repHeaders.indexOf("corporate email");
+        if (corpEmailIdx === -1) corpEmailIdx = 3; // Column D (0-indexed as 3)
+
+        for (let r = 1; r < repListData.length; r++) {
+          const rRow = repListData[r];
+          if (!rRow) continue;
+          const rName = String(rRow[repNameIdx] || "").trim().toLowerCase();
+          const rCorpEmail = String(rRow[corpEmailIdx] || "").trim();
+          if (rName && rCorpEmail && rCorpEmail.includes("@")) {
+            repCorporateEmailMap.set(rName, rCorpEmail);
+          }
+        }
+      }
+    } catch (e) {
+      console.warn("Could not fetch Rep List for corporate emails:", e);
+    }
+
+    for (let i = headerRowIdx + 1; i < data.length; i++) {
+      const row = data[i];
+      if (!row || row.length === 0) continue;
+      
+      const getVal = (idx: number, defaultVal: string = "-") => {
+        if (idx !== -1 && row[idx] !== undefined && row[idx] !== null && String(row[idx]).trim() !== "") {
+          return String(row[idx]).trim();
+        }
+        return defaultVal;
+      };
+
+      const name = nameIdx !== -1 ? getVal(nameIdx, "") : (row[0] || "");
+      const cleanName = name.trim().toLowerCase();
+      
+      if (
+        !cleanName || 
+        cleanName === "legal name" || 
+        cleanName === "name" || 
+        cleanName === "legal name / rep" || 
+        cleanName === "employee name" ||
+        cleanName.includes("total") ||
+        cleanName.includes("summary") ||
+        cleanName.includes("average")
+      ) {
+        continue;
+      }
+
+      // Fetch corporate email from Rep List tab (Column D in sheet 1BMrFqjehyon1-mDZe5hFZHSXdK6qnlRzkGu8Ecvr3pI)
+      let email = repCorporateEmailMap.get(cleanName) || "";
+      if (!email) {
+        for (const [rName, rEmail] of repCorporateEmailMap.entries()) {
+          if (rName.includes(cleanName) || cleanName.includes(rName)) {
+            email = rEmail;
+            break;
+          }
+        }
+      }
+
+      if (!email && emailIdx !== -1) {
+        email = getVal(emailIdx, "");
+      }
+
+      // Fallback to formatted corporate email address (@agmarketingflorida.com)
+      if (!email || email === "-" || !email.includes("@")) {
+        const cleanSlug = cleanName.replace(/[^a-z0-9]/g, "");
+        if (cleanSlug) {
+          const parts = cleanName.split(/\s+/).filter(Boolean);
+          if (parts.length >= 2) {
+            email = `${parts[0]}.${parts[parts.length - 1]}@agmarketingflorida.com`;
+          } else {
+            email = `${cleanSlug}@agmarketingflorida.com`;
+          }
+        }
+      }
+      const month = tab || (monthIdx !== -1 ? getVal(monthIdx, "June 2026") : "June 2026");
+
+      const daysWorked = getVal(daysWorkedIdx, "30");
+      const monthlyPay = getVal(monthlyPayIdx, "$0.00");
+      const commission = getVal(commissionIdx, "$0.00");
+      const totalSpiffs = getVal(totalSpiffsIdx, "$0.00");
+      const topPerformer = getVal(topPerformerIdx, "$0.00");
+      const csatBonus = getVal(csatBonusIdx, "$0.00");
+      const floorSupport = getVal(floorSupportIdx, "-");
+      const totalBonus = getVal(totalBonusIdx, "$0.00");
+      const ot = getVal(otIdx, "$0.00");
+      const deductions = getVal(deductionsIdx, "$0.00");
+      const otherBonus = getVal(otherBonusIdx, "-");
+      const total = getVal(totalIdx, "$0.00");
+      const bbbReviewAmount = getVal(bbbIdx, "$5.00");
+
+      reps.push({
+        id: `payslip-rep-${i}`,
+        name,
+        email,
+        month,
+        daysWorked,
+        monthlyPay,
+        commission,
+        totalSpiffs,
+        topPerformer,
+        csatBonus,
+        floorSupport,
+        totalBonus,
+        ot,
+        deductions,
+        otherBonus,
+        total,
+        bbbReviewAmount,
+        includeBBBReview: false
+      });
+    }
+
+    return { success: true, reps, tabs: availableTabs, activeTab: tab };
   } catch (err: any) {
     return { success: false, error: err.message || String(err) };
   }
