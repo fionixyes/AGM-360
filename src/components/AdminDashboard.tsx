@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from "react";
 import { HighRefundAlert } from "../types";
 import { getSheetValues, updateSheetRange } from "../services/googleService";
+import { logout } from "../services/firebaseAuth";
 import UserManagement from "./UserManagement";
 import InboundSavesPanel from "./InboundSavesPanel";
 import RosterBoard from "./RosterBoard";
@@ -19,7 +20,14 @@ interface AdminDashboardProps {
 }
 
 export default function AdminDashboard({ token, supervisorName, supervisorEmail, onAlert, lang = "en" }: AdminDashboardProps) {
+  const isOwner = (supervisorEmail || "").toLowerCase().trim() === "yenesome.samuel@agmarketingflorida.com";
   const [adminTab, setAdminTab] = useState<"monitor" | "emails" | "saves" | "floor" | "users" | "messages" | "hrTools" | "admins" | "exceptionForm">("monitor");
+
+  useEffect(() => {
+    if (!isOwner && adminTab === "admins") {
+      setAdminTab("monitor");
+    }
+  }, [isOwner, adminTab]);
   const [loadingAlerts, setLoadingAlerts] = useState(false);
   const [alerts, setAlerts] = useState<HighRefundAlert[]>([]);
   const [processingIdx, setProcessingIdx] = useState<number | null>(null);
@@ -134,6 +142,15 @@ export default function AdminDashboard({ token, supervisorName, supervisorEmail,
     }
   };
 
+  const handleLogout = async () => {
+    try {
+      await logout();
+    } catch (e) {
+      console.error("Logout error:", e);
+    }
+    window.location.reload();
+  };
+
   useEffect(() => {
     if (token) {
       fetchAlertsFromSheet();
@@ -180,45 +197,24 @@ export default function AdminDashboard({ token, supervisorName, supervisorEmail,
   return (
     <div className="bg-slate-50 dark:bg-slate-950 min-h-screen p-4 md:p-6 font-sans">
       <div className="max-w-7xl mx-auto space-y-6">
-        {/* Supervisor Profile banner */}
-        <div className="bg-gradient-to-r from-indigo-900 to-indigo-950 text-white rounded-3xl p-6 shadow-xl flex flex-col md:flex-row justify-between items-center gap-4 relative overflow-hidden">
-          <div className="z-10 text-center md:text-left">
-            <span className="bg-indigo-500/30 text-indigo-300 border border-indigo-500 text-[10px] tracking-widest font-bold px-3 py-1 rounded-full uppercase">
-              <i className="fas fa-crown" /> Corporate Administrator Privilege
-            </span>
-            <h2 className="text-2xl font-black font-display tracking-tight mt-3">
-              Good day, {supervisorName} (System Administrator)
+        {/* Supervisor Panel Header & Module Navigation */}
+        <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-4 shadow-sm space-y-4">
+          <div className="flex flex-col items-center justify-center text-center border-b border-slate-100 dark:border-slate-800 pb-3">
+            <h2 className="text-xl font-black text-slate-900 dark:text-white flex items-center justify-center gap-2">
+              <span className="w-2.5 h-2.5 rounded-full bg-blue-500 animate-pulse" />
+              Supervisor Command Center
             </h2>
-            <p className="text-xs text-indigo-200 mt-1">{supervisorEmail}</p>
+            <p className="text-xs md:text-sm text-slate-500 dark:text-slate-400 font-medium mt-0.5">
+              Manage escalations, HR audits, agent whitelists, rosters, and operational tools.
+            </p>
           </div>
-          <div className="flex flex-wrap gap-2 z-10">
-            <button
-              onClick={() => setAdminTab("monitor")}
-              className={`p-3 px-4 rounded-2xl text-xs font-bold transition-all flex items-center gap-1.5 ${adminTab === "monitor" ? "bg-white text-indigo-950 shadow" : "bg-white/10 text-white hover:bg-white/20"}`}
-            >
-              <i className="fas fa-shield-alt" /> High Value Escapes
-            </button>
-            <button
-              onClick={() => setAdminTab("emails")}
-              className={`p-3 px-4 rounded-2xl text-xs font-bold transition-all flex items-center gap-1.5 ${adminTab === "emails" ? "bg-white text-indigo-950 shadow" : "bg-white/10 text-white hover:bg-white/20"}`}
-            >
-              <i className="fas fa-envelope-open-text" /> Ops Email Composers
-            </button>
-            <button
-              onClick={() => setAdminTab("hrTools")}
-              className={`p-3 px-4 rounded-2xl text-xs font-bold transition-all flex items-center gap-1.5 ${adminTab === "hrTools" ? "bg-white text-indigo-950 shadow" : "bg-white/10 text-white hover:bg-white/20"}`}
-            >
-              <i className="fas fa-file-contract text-red-400" /> HR Tool Audits
-            </button>
-          </div>
-        </div>
 
-        {/* Global Nav Menu tabs for general corporate databases */}
-        <div className="flex flex-wrap gap-2 border-b border-gray-250 dark:border-slate-800 pb-2 border-dashed">
+          {/* Supervisor Action Tabs */}
+          <div className="flex flex-wrap items-center gap-2">
           {(() => {
             const isOwner = supervisorEmail.toLowerCase().trim() === "yenesome.samuel@agmarketingflorida.com";
             const tabsList = ["monitor", "emails", "hrTools", "saves", "floor", "users", "messages", "exceptionForm", "admins"];
-            const labels = {
+            const labels: Record<string, string> = {
               monitor: translations[lang].escalated_refunds,
               emails: translations[lang].ops_emails,
               hrTools: translations[lang].hr_audits,
@@ -229,20 +225,29 @@ export default function AdminDashboard({ token, supervisorName, supervisorEmail,
               exceptionForm: translations[lang].exception_form,
               admins: translations[lang].admin_registry
             };
-            return tabsList.map((tab: any) => (
+
+            const filteredTabs = tabsList.filter((tab) => {
+              if (!isOwner && tab === "admins") return false;
+              return true;
+            });
+
+            return filteredTabs.map((tab) => (
               <button
                 key={tab}
-                onClick={() => setAdminTab(tab)}
-                className={`py-2 px-4 rounded-xl text-xs font-bold capitalize transition-all ${
-                  adminTab === tab 
-                    ? tab === "admins" ? "bg-rose-600 text-white shadow-md scale-102" : "bg-indigo-600 text-white shadow"
-                    : "text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-900 border border-transparent"
+                onClick={() => setAdminTab(tab as any)}
+                className={`py-2 px-4 rounded-xl text-xs font-bold capitalize transition-all cursor-pointer ${
+                  adminTab === tab
+                    ? tab === "admins"
+                      ? "bg-rose-600 text-white shadow-md scale-102"
+                      : "bg-blue-600 text-white shadow-md scale-102"
+                    : "text-slate-600 dark:text-slate-400 bg-white dark:bg-slate-900 hover:bg-slate-100 dark:hover:bg-slate-800 border border-slate-200 dark:border-slate-800"
                 }`}
               >
-                {labels[tab as keyof typeof labels]}
+                {labels[tab]}
               </button>
             ));
           })()}
+          </div>
         </div>
 
         {/* TAB 1: HIGH REFUND MONITOR LIST PANEL */}
@@ -604,7 +609,7 @@ export default function AdminDashboard({ token, supervisorName, supervisorEmail,
           </div>
         )}
         {/* TAB 8: ADMIN ACCESS CONTROL PANEL */}
-        {adminTab === "admins" && (
+        {adminTab === "admins" && isOwner && (
           <SupervisorsManagement token={token} onAlert={onAlert} />
         )}
       </div>

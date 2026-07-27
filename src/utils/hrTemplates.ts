@@ -64,8 +64,8 @@ export function buildDisciplinaryEmailHtml(data: any): string {
         <table width="650" cellpadding="0" cellspacing="0" border="0" style="background-color:#ffffff; border-radius:12px; border:1px solid #e2e8f0; overflow:hidden; padding:30px;">
           
           <tr>
-            <td>
-              <h2 style="color:#dc2626; font-size:18px; font-weight:800; letter-spacing:0.5px; border-bottom:2px solid #dc2626; padding-bottom:12px; margin:0 0 25px 0; text-transform:uppercase;">AGM PROGRESSIVE DISCIPLINARY WARNING</h2>
+            <td align="center" style="text-align: center;">
+              <h2 style="color:#dc2626; font-size:18px; font-weight:800; letter-spacing:0.5px; border-bottom:2px solid #dc2626; padding-bottom:12px; margin:0 0 25px 0; text-transform:uppercase; text-align:center;">AGM PROGRESSIVE DISCIPLINARY WARNING</h2>
             </td>
           </tr>
 

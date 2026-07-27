@@ -607,46 +607,85 @@ export async function getSupervisors(token: string): Promise<{ name: string; ema
   }
 }
 
-export async function getSupervisorsDetailed(token: string): Promise<{ name: string; email: string; password?: string; signature?: string }[]> {
+export interface SupervisorDetailed {
+  name: string;
+  email: string;
+  password?: string;
+  signature?: string;
+  signatureImage?: string;
+  canAccessPayslip?: boolean;
+}
+
+export async function getSupervisorsDetailed(token: string): Promise<SupervisorDetailed[]> {
   try {
     await ensureSheetAndHeaders(
       REFUND_ESCALATION_SHEET_ID,
       "SUPERVISORS",
-      ["Name", "Email", "Password", "Signature"],
+      ["Name", "Email", "Password", "Signature", "SignatureImage", "CanAccessPayslip"],
       token
     );
 
-    const data = await getSheetValues(REFUND_ESCALATION_SHEET_ID, "SUPERVISORS!A1:D100", token);
+    const data = await getSheetValues(REFUND_ESCALATION_SHEET_ID, "SUPERVISORS!A1:F100", token);
+    const defaultAllowed = [
+      "mcano@agmarketingflorida.com",
+      "diego@agmarketingflorida.com",
+      "yenesome.samuel@agmarketingflorida.com"
+    ];
+
     if (!data || data.length < 2) {
-      // Return hardcoded standard list with initial password state
-      return [
-        { name: "Carlos Garcia", email: "carlos@agmarketingflorida.com", password: "agm360", signature: "" },
-        { name: "Gabriela Sequeira", email: "gabriela.sequeira@agmarketingflorida.com", password: "agm360", signature: "" },
-        { name: "Jennifer Norris", email: "jen@agmarketingflorida.com", password: "agm360", signature: "" },
-        { name: "Luis Centeno", email: "lcenteno@agmarketingflorida.com", password: "agm360", signature: "" },
-        { name: "Maria Cano", email: "mcano@agmarketingflorida.com", password: "agm360", signature: "" },
-        { name: "Mari Lacayo", email: "mari.lacayo@agmarketingflorida.com", password: "agm360", signature: "" },
-        { name: "Sergio Larios", email: "slarios@agmarketingflorida.com", password: "agm360", signature: "" },
-        { name: "Yenesome Samuel", email: "yenesome.samuel@agmarketingflorida.com", password: "agm360", signature: "" }
+      // Return hardcoded standard list with initial password state and default payslip access
+      const defaultList: SupervisorDetailed[] = [
+        { name: "Carlos Garcia", email: "carlos@agmarketingflorida.com", password: "agm360", signature: "", canAccessPayslip: false },
+        { name: "Diego Abud", email: "diego@agmarketingflorida.com", password: "agm360", signature: "", canAccessPayslip: true },
+        { name: "Gabriela Sequeira", email: "gabriela.sequeira@agmarketingflorida.com", password: "agm360", signature: "", canAccessPayslip: false },
+        { name: "Jennifer Norris", email: "jen@agmarketingflorida.com", password: "agm360", signature: "", canAccessPayslip: false },
+        { name: "Luis Centeno", email: "lcenteno@agmarketingflorida.com", password: "agm360", signature: "", canAccessPayslip: false },
+        { name: "Maria Cano", email: "mcano@agmarketingflorida.com", password: "agm360", signature: "", canAccessPayslip: true },
+        { name: "Mari Lacayo", email: "mari.lacayo@agmarketingflorida.com", password: "agm360", signature: "", canAccessPayslip: false },
+        { name: "Sergio Larios", email: "slarios@agmarketingflorida.com", password: "agm360", signature: "", canAccessPayslip: false },
+        { name: "Yenesome Samuel", email: "yenesome.samuel@agmarketingflorida.com", password: "agm360", signature: "", canAccessPayslip: true }
       ];
+      localStorage.setItem("agm_supervisors_detailed", JSON.stringify(defaultList));
+      localStorage.setItem("agm_payslip_access_list", JSON.stringify(defaultAllowed));
+      return defaultList;
     }
 
-    const supervisors: { name: string; email: string; password?: string; signature?: string }[] = [];
+    const supervisors: SupervisorDetailed[] = [];
     for (let i = 1; i < data.length; i++) {
       const rowName = data[i][0] ? String(data[i][0]).trim() : "";
       const rowEmail = data[i][1] ? String(data[i][1]).trim().toLowerCase() : "";
       const rowPassword = data[i][2] ? String(data[i][2]).trim() : "agm360";
       const rowSignature = data[i][3] ? String(data[i][3]).trim() : "";
+      const rowSignatureImage = data[i][4] ? String(data[i][4]).trim() : "";
+      const rawPayslipFlag = data[i][5] !== undefined && data[i][5] !== null ? String(data[i][5]).trim().toLowerCase() : "";
+
+      let canAccessPayslip = false;
+      if (rawPayslipFlag === "true" || rawPayslipFlag === "1" || rawPayslipFlag === "yes") {
+        canAccessPayslip = true;
+      } else if (rawPayslipFlag === "false" || rawPayslipFlag === "0" || rawPayslipFlag === "no") {
+        canAccessPayslip = false;
+      } else {
+        // Default check if not explicitly set
+        canAccessPayslip = defaultAllowed.includes(rowEmail);
+      }
 
       if (rowName && rowEmail) {
         supervisors.push({
           name: rowName,
           email: rowEmail,
           password: rowPassword,
-          signature: rowSignature
+          signature: rowSignature,
+          signatureImage: rowSignatureImage,
+          canAccessPayslip
         });
       }
     }
+
+    // Cache locally for instant UI responsiveness across sessions
+    localStorage.setItem("agm_supervisors_detailed", JSON.stringify(supervisors));
+    const allowedList = supervisors.filter(s => s.canAccessPayslip).map(s => s.email.toLowerCase());
+    localStorage.setItem("agm_payslip_access_list", JSON.stringify(Array.from(new Set([...defaultAllowed, ...allowedList]))));
+
     return supervisors;
   } catch (err) {
     console.error("Failed to load supervisors detailed: ", err);
@@ -655,32 +694,44 @@ export async function getSupervisorsDetailed(token: string): Promise<{ name: str
 }
 
 export async function saveSupervisorsList(
-  list: { name: string; email: string; password?: string; signature?: string }[],
+  list: SupervisorDetailed[],
   token: string
 ): Promise<void> {
   try {
     await ensureSheetAndHeaders(
       REFUND_ESCALATION_SHEET_ID,
       "SUPERVISORS",
-      ["Name", "Email", "Password", "Signature"],
+      ["Name", "Email", "Password", "Signature", "SignatureImage", "CanAccessPayslip"],
       token
     );
 
-    // Clear range first, let's clear up to row 110
-    const blankRows = Array.from({ length: 110 }, () => ["", "", "", ""]);
-    await updateSheetRange(REFUND_ESCALATION_SHEET_ID, "SUPERVISORS!A2:D111", blankRows, token);
+    // Clear range first, up to row 110
+    const blankRows = Array.from({ length: 110 }, () => ["", "", "", "", "", ""]);
+    await updateSheetRange(REFUND_ESCALATION_SHEET_ID, "SUPERVISORS!A2:F111", blankRows, token);
 
     // Write new values
     const rows = list.map(item => [
       item.name.trim(),
       item.email.toLowerCase().trim(),
       item.password ? item.password.trim() : "agm360",
-      item.signature ? item.signature.trim() : ""
+      item.signature ? item.signature.trim() : "",
+      item.signatureImage || "",
+      item.canAccessPayslip ? "true" : "false"
     ]);
 
     if (rows.length > 0) {
-      await updateSheetRange(REFUND_ESCALATION_SHEET_ID, `SUPERVISORS!A2:D${rows.length + 1}`, rows, token);
+      await updateSheetRange(REFUND_ESCALATION_SHEET_ID, `SUPERVISORS!A2:F${rows.length + 1}`, rows, token);
     }
+
+    // Update local storage caches
+    localStorage.setItem("agm_supervisors_detailed", JSON.stringify(list));
+    const defaultAllowed = [
+      "mcano@agmarketingflorida.com",
+      "diego@agmarketingflorida.com",
+      "yenesome.samuel@agmarketingflorida.com"
+    ];
+    const allowedList = list.filter(s => s.canAccessPayslip).map(s => s.email.toLowerCase());
+    localStorage.setItem("agm_payslip_access_list", JSON.stringify(Array.from(new Set([...defaultAllowed, ...allowedList]))));
   } catch (err: any) {
     console.error("Failed to save supervisors list: ", err);
     throw err;
@@ -3586,10 +3637,11 @@ export interface PayslipRepData {
   rawData?: { [key: string]: any };
 }
 
-export async function getPayslipSheetTabs(token: string): Promise<{ success: boolean; tabs?: string[]; error?: string }> {
+export async function getPayslipSheetTabs(token: string, customSheetId?: string): Promise<{ success: boolean; tabs?: string[]; error?: string }> {
   try {
+    const sheetId = customSheetId?.trim() || PAYSLIP_DETAILS_SHEET_ID;
     const spreadsheetInfo = await callGoogleAPI(
-      `https://sheets.googleapis.com/v4/spreadsheets/${PAYSLIP_DETAILS_SHEET_ID}`,
+      `https://sheets.googleapis.com/v4/spreadsheets/${sheetId}`,
       { method: "GET" },
       token
     );
@@ -3603,12 +3655,13 @@ export async function getPayslipSheetTabs(token: string): Promise<{ success: boo
   }
 }
 
-export async function getPayslipSheetReps(token: string, selectedTab?: string): Promise<{ success: boolean; reps?: PayslipRepData[]; tabs?: string[]; activeTab?: string; error?: string }> {
+export async function getPayslipSheetReps(token: string, selectedTab?: string, customSheetId?: string): Promise<{ success: boolean; reps?: PayslipRepData[]; tabs?: string[]; activeTab?: string; error?: string }> {
   try {
+    const sheetId = customSheetId?.trim() || PAYSLIP_DETAILS_SHEET_ID;
     let tab = selectedTab;
     let availableTabs: string[] = [];
     
-    const tabsRes = await getPayslipSheetTabs(token);
+    const tabsRes = await getPayslipSheetTabs(token, sheetId);
     if (tabsRes.success && tabsRes.tabs && tabsRes.tabs.length > 0) {
       availableTabs = tabsRes.tabs;
       if (!tab || !availableTabs.includes(tab)) {
@@ -3619,7 +3672,7 @@ export async function getPayslipSheetReps(token: string, selectedTab?: string): 
     }
 
     const range = `'${tab}'!A1:AZ500`;
-    const data = await getSheetValues(PAYSLIP_DETAILS_SHEET_ID, range, token);
+    const data = await getSheetValues(sheetId, range, token);
     
     if (!data || data.length < 2) {
       return { success: true, reps: [], tabs: availableTabs, activeTab: tab };
@@ -3697,9 +3750,9 @@ export async function getPayslipSheetReps(token: string, selectedTab?: string): 
       ? findRawCol("csat bonus", "csat") 
       : 6;
 
-    const floorSupportIdx = findRawCol("floor support", "floor support bonus", "floor") !== -1 
-      ? findRawCol("floor support", "floor support bonus", "floor") 
-      : 7;
+    const floorSupportIdx = findRawCol("floor support", "floor support bonus", "floor support / bonus", "floor") !== -1 
+      ? findRawCol("floor support", "floor support bonus", "floor support / bonus", "floor") 
+      : (headers.length > 7 ? 7 : -1);
 
     const totalBonusIdx = findRawCol("total bonus", "bonus") !== -1 
       ? findRawCol("total bonus", "bonus") 

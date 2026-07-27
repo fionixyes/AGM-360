@@ -84,7 +84,7 @@ export default function ScrollingAnnouncements() {
 
   return (
     <div 
-      className="bg-indigo-950 text-indigo-100 border-b border-indigo-900 py-2.5 text-xs font-semibold select-none relative overflow-hidden z-50 h-9"
+      className="sticky top-0 left-0 right-0 bg-indigo-950 text-indigo-100 border-b border-indigo-900 py-2.5 text-xs font-semibold select-none overflow-hidden z-50 h-9 shadow-md"
       id="scrolling-announcements-root"
     >
       <style>{`

@@ -24,11 +24,25 @@ export const PayslipGenerator: React.FC<PayslipGeneratorProps> = ({
   triggerAlert
 }) => {
   const [loading, setLoading] = useState<boolean>(false);
+  const [customSheetId, setCustomSheetId] = useState<string>(() => {
+    return localStorage.getItem("agm_payslip_custom_sheet_id") || PAYSLIP_DETAILS_SHEET_ID;
+  });
   const [tabs, setTabs] = useState<string[]>([]);
   const [activeTab, setActiveTab] = useState<string>("");
+  const [customMonthYear, setCustomMonthYear] = useState<string>("");
   const [reps, setReps] = useState<PayslipRepData[]>([]);
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   
+  // Helper for dynamic month/year options (infinite future generator)
+  const currentYearNum = new Date().getFullYear();
+  const currentDynamicMonthYear = new Date().toLocaleDateString("en-US", { month: "long", year: "numeric" });
+  const presetMonthYears: string[] = [];
+  // Generate presets starting from 2024 to currentYear + 15
+  for (let y = 2024; y <= currentYearNum + 15; y++) {
+    for (const m of ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"]) {
+      presetMonthYears.push(`${m} ${y}`);
+    }
+  }
   // Custom email composition
   const [emailSubject, setEmailSubject] = useState<string>("AG Marketing - Payslip for {{Month}}");
   const [emailBody, setEmailBody] = useState<string>(
@@ -101,7 +115,7 @@ export const PayslipGenerator: React.FC<PayslipGeneratorProps> = ({
           Regards,
         </div>
         <div style="font-family: Arial, sans-serif; font-size: 14.5px; font-weight: 800; color: #0F172A; margin-bottom: 6px;">
-          AG Marketing Operations Team
+          AG Marketing
         </div>
 
         <!-- Image Signature -->
@@ -134,25 +148,32 @@ export const PayslipGenerator: React.FC<PayslipGeneratorProps> = ({
     return `$${num.toFixed(2)}`;
   };
 
-  // Load data from Google Sheet 17Sh2wRIF0ZUdmaKsaCaQUL0AtwFwWhi-MaSCPaKqU80
-  const fetchSheetData = async (tabToLoad?: string) => {
+  // Load data from Google Sheet
+  const fetchSheetData = async (tabToLoad?: string, overrideSheetId?: string) => {
     if (!token) {
       triggerAlert("Please connect your Google Account to fetch payslip details from Sheet.", "error");
       return;
     }
+    const targetSheetId = (overrideSheetId !== undefined ? overrideSheetId : customSheetId).trim() || PAYSLIP_DETAILS_SHEET_ID;
+    localStorage.setItem("agm_payslip_custom_sheet_id", targetSheetId);
     setLoading(true);
     setBulkResults(null);
     try {
-      const res = await getPayslipSheetReps(token, tabToLoad);
+      const res = await getPayslipSheetReps(token, tabToLoad, targetSheetId);
       if (res.success && res.reps) {
-        setReps(res.reps);
-        setSelectedIds(res.reps.map(r => r.id));
-        if (res.reps.length > 0) {
-          setPreviewRepId(res.reps[0].id);
+        const overrideMonth = customMonthYear.trim();
+        const mappedReps = res.reps.map(r => ({
+          ...r,
+          month: overrideMonth || r.month
+        }));
+        setReps(mappedReps);
+        setSelectedIds(mappedReps.map(r => r.id));
+        if (mappedReps.length > 0) {
+          setPreviewRepId(mappedReps[0].id);
         }
         if (res.tabs) setTabs(res.tabs);
         if (res.activeTab) setActiveTab(res.activeTab);
-        triggerAlert(`Extracted ${res.reps.length} representatives from tab "${res.activeTab || 'Sheet1'}".`, "success");
+        triggerAlert(`Extracted ${mappedReps.length} representatives from tab "${res.activeTab || 'Sheet1'}".`, "success");
       } else {
         triggerAlert(`Failed to extract data: ${res.error || 'Unknown error'}`, "error");
       }
@@ -160,6 +181,15 @@ export const PayslipGenerator: React.FC<PayslipGeneratorProps> = ({
       triggerAlert(`Error extracting sheet data: ${err.message || String(err)}`, "error");
     } finally {
       setLoading(false);
+    }
+  };
+
+  const handleCustomMonthChange = (val: string) => {
+    setCustomMonthYear(val);
+    if (val.trim()) {
+      setReps(prev => prev.map(r => ({ ...r, month: val.trim() })));
+    } else if (activeTab) {
+      setReps(prev => prev.map(r => ({ ...r, month: activeTab })));
     }
   };
 
@@ -473,7 +503,7 @@ export const PayslipGenerator: React.FC<PayslipGeneratorProps> = ({
 
             {/* Month Bar */}
             <div className="bg-[#133B6E] text-white text-center py-1.5 font-bold text-xs tracking-wider border-b-2 border-black uppercase">
-              {rep.month || activeTab || "June 2026"}
+              {rep.month || activeTab || currentDynamicMonthYear}
             </div>
 
             {/* Name Row */}
@@ -602,11 +632,66 @@ export const PayslipGenerator: React.FC<PayslipGeneratorProps> = ({
               <i className="fas fa-file-invoice-dollar text-indigo-600" /> Payslip PDF Generator
             </h3>
             <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-              Extract representative payment details from Google Sheet (<code className="text-indigo-600 font-mono text-[11px]">{PAYSLIP_DETAILS_SHEET_ID}</code>), toggle BBB 5 Star Reviews, download PDFs, or send generated PDF payslips directly to reps' corporate emails (<code className="text-indigo-600 font-mono text-[11px]">@agmarketingflorida.com</code>).
+              Extract representative payment details from Google Sheet, toggle BBB 5 Star Reviews, download PDFs, or send generated PDF payslips directly to reps' corporate emails (<code className="text-indigo-600 font-mono text-[11px]">@agmarketingflorida.com</code>).
             </p>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2 w-full md:w-auto">
+            {/* Sheet ID Input */}
+            <div className="flex items-center gap-1.5 bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 p-1.5 rounded-xl flex-1 md:flex-none">
+              <i className="fas fa-table text-indigo-600 text-xs pl-1.5" />
+              <input
+                type="text"
+                value={customSheetId}
+                onChange={e => setCustomSheetId(e.target.value)}
+                placeholder="Enter Google Sheet ID..."
+                className="bg-transparent text-xs font-mono text-slate-800 dark:text-slate-200 outline-none w-48 md:w-64"
+                title="Google Sheet ID"
+              />
+              {customSheetId !== PAYSLIP_DETAILS_SHEET_ID && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setCustomSheetId(PAYSLIP_DETAILS_SHEET_ID);
+                    fetchSheetData(undefined, PAYSLIP_DETAILS_SHEET_ID);
+                  }}
+                  className="text-[10px] font-bold text-amber-600 hover:text-amber-800 px-1"
+                  title="Reset to default Sheet ID"
+                >
+                  Reset
+                </button>
+              )}
+            </div>
+
+            {/* Month & Year Override Field */}
+            <div className="flex items-center gap-1.5 bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 p-1.5 rounded-xl flex-1 md:flex-none">
+              <i className="fas fa-calendar-alt text-indigo-600 text-xs pl-1.5" />
+              <input
+                type="text"
+                list="payslip-month-presets"
+                value={customMonthYear}
+                onChange={e => handleCustomMonthChange(e.target.value)}
+                placeholder={activeTab ? `Month & Year (${activeTab})` : `Choose Month & Year (e.g. ${currentDynamicMonthYear})`}
+                className="bg-transparent text-xs font-semibold text-slate-800 dark:text-slate-200 outline-none w-44 md:w-56"
+                title="Select or enter custom Month and Year for payslips"
+              />
+              <datalist id="payslip-month-presets">
+                {presetMonthYears.map(my => (
+                  <option key={my} value={my} />
+                ))}
+              </datalist>
+              {customMonthYear && (
+                <button
+                  type="button"
+                  onClick={() => handleCustomMonthChange("")}
+                  className="text-[10px] font-bold text-slate-400 hover:text-slate-600 px-1 cursor-pointer"
+                  title="Clear month override and use tab default"
+                >
+                  <i className="fas fa-times" />
+                </button>
+              )}
+            </div>
+
             {tabs.length > 0 && (
               <select
                 value={activeTab}
@@ -626,9 +711,9 @@ export const PayslipGenerator: React.FC<PayslipGeneratorProps> = ({
             <button
               onClick={() => fetchSheetData(activeTab)}
               disabled={loading}
-              className="px-4 py-2 bg-indigo-50 dark:bg-indigo-950/40 text-indigo-600 dark:text-indigo-400 border border-indigo-200 dark:border-indigo-800 hover:bg-indigo-100 rounded-xl text-xs font-bold flex items-center gap-1.5 transition-all cursor-pointer"
+              className="px-4 py-2 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl text-xs font-bold flex items-center gap-1.5 transition-all cursor-pointer shadow-sm"
             >
-              <i className={`fas fa-sync-alt ${loading ? "fa-spin" : ""}`} /> Extract Data from Sheet
+              <i className={`fas fa-sync-alt ${loading ? "fa-spin" : ""}`} /> Extract Data
             </button>
           </div>
         </div>
@@ -911,8 +996,8 @@ export const PayslipGenerator: React.FC<PayslipGeneratorProps> = ({
                   className="p-4 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 overflow-x-auto text-xs"
                   dangerouslySetInnerHTML={{
                     __html: buildFormattedEmailHTML(
-                      previewRep ? previewRep.name : "Emmanuel",
-                      previewRep ? (previewRep.month || "July 2026") : "July 2026",
+                      previewRep ? previewRep.name : "Representative",
+                      previewRep ? (previewRep.month || currentDynamicMonthYear) : currentDynamicMonthYear,
                       emailBody,
                       signatureImg
                     )
@@ -975,7 +1060,7 @@ export const PayslipGenerator: React.FC<PayslipGeneratorProps> = ({
 
                   {/* Month Bar */}
                   <div className="bg-[#133B6E] text-white text-center py-1.5 font-bold text-xs tracking-wider border-b-2 border-black uppercase">
-                    {previewRep.month || activeTab || "June 2026"}
+                    {previewRep.month || activeTab || currentDynamicMonthYear}
                   </div>
 
                   {/* Name Row */}

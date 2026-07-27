@@ -2105,26 +2105,57 @@ export default function HRToolsDashboard({ token, supervisorName, supervisorEmai
 
       {/* Tabs */}
       <div className="flex flex-wrap gap-1.5 border-b pb-3 border-slate-200 dark:border-slate-800">
-        {[
-          { tab: "disciplinary", label: translations[lang].disciplinary_warn, icon: "fa-gavel" },
-          { tab: "termination", label: translations[lang].termination_setup, icon: "fa-user-times" },
-          { tab: "payslipGen", label: translations[lang].payslip_generator, icon: "fa-file-invoice-dollar" },
-          { tab: "payslip", label: translations[lang].bulk_payslips, icon: "fa-money-check-alt" },
-          { tab: "blank", label: translations[lang].broadcaster_mails, icon: "fa-envelope" },
-          { tab: "itTicket", label: translations[lang].it_ticketing_logs, icon: "fa-headset" },
-          { tab: "coaching", label: translations[lang].coaching_qc, icon: "fa-bullseye" },
-          { tab: "manageReps", label: translations[lang].reps_register, icon: "fa-users-cog" },
-          { tab: "settings", label: translations[lang].rule_configs, icon: "fa-cog" },
-          { tab: "history", label: translations[lang].mail_audit_history, icon: "fa-history" }
-        ].map(t => (
-          <button
-            key={t.tab}
-            onClick={() => setActiveTab(t.tab as any)}
-            className={`py-2 px-3.5 rounded-xl text-xs font-bold flex items-center gap-1.5 transition-all ${activeTab === t.tab ? "bg-indigo-600 text-white shadow font-black" : "text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800 border border-slate-250 dark:border-slate-800 bg-white dark:bg-slate-900"}`}
-          >
-            <i className={`fas ${t.icon}`} /> {t.label}
-          </button>
-        ))}
+        {(() => {
+          const emailClean = (supervisorEmail || "").toLowerCase().trim();
+          const defaultPayslipAllowed = [
+            "mcano@agmarketingflorida.com",
+            "diego@agmarketingflorida.com",
+            "yenesome.samuel@agmarketingflorida.com"
+          ];
+          
+          let hasPayslipAccess = defaultPayslipAllowed.includes(emailClean);
+          try {
+            const cachedList = localStorage.getItem("agm_supervisors_detailed");
+            if (cachedList) {
+              const parsed: any[] = JSON.parse(cachedList);
+              const match = parsed.find((s: any) => (s.email || "").toLowerCase().trim() === emailClean);
+              if (match && typeof match.canAccessPayslip === "boolean") {
+                hasPayslipAccess = match.canAccessPayslip;
+              }
+            }
+          } catch (e) {
+            // fallback
+          }
+
+          const allTabs = [
+            { tab: "disciplinary", label: translations[lang].disciplinary_warn, icon: "fa-gavel" },
+            { tab: "termination", label: translations[lang].termination_setup, icon: "fa-user-times" },
+            { tab: "payslipGen", label: translations[lang].payslip_generator, icon: "fa-file-invoice-dollar", restricted: true },
+            { tab: "payslip", label: translations[lang].bulk_payslips, icon: "fa-money-check-alt" },
+            { tab: "blank", label: translations[lang].broadcaster_mails, icon: "fa-envelope" },
+            { tab: "itTicket", label: translations[lang].it_ticketing_logs, icon: "fa-headset" },
+            { tab: "coaching", label: translations[lang].coaching_qc, icon: "fa-bullseye" },
+            { tab: "manageReps", label: translations[lang].reps_register, icon: "fa-users-cog" },
+            { tab: "settings", label: translations[lang].rule_configs, icon: "fa-cog" },
+            { tab: "history", label: translations[lang].mail_audit_history, icon: "fa-history" }
+          ];
+
+          return allTabs
+            .filter(t => !t.restricted || hasPayslipAccess)
+            .map(t => (
+              <button
+                key={t.tab}
+                onClick={() => setActiveTab(t.tab as any)}
+                className={`py-2 px-3.5 rounded-xl text-xs font-bold flex items-center gap-1.5 transition-all cursor-pointer ${
+                  activeTab === t.tab 
+                    ? "bg-indigo-600 text-white shadow font-black" 
+                    : "text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800 border border-slate-250 dark:border-slate-800 bg-white dark:bg-slate-900"
+                }`}
+              >
+                <i className={`fas ${t.icon}`} /> {t.label}
+              </button>
+            ));
+        })()}
       </div>
 
       {loading && (

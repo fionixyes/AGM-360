@@ -1,16 +1,9 @@
 import React, { useState, useEffect } from "react";
-import { getSupervisorsDetailed, saveSupervisorsList } from "../services/googleService";
+import { getSupervisorsDetailed, saveSupervisorsList, SupervisorDetailed } from "../services/googleService";
 
 interface SupervisorsManagementProps {
   token: string;
   onAlert: (msg: string, type: "success" | "error" | "info") => void;
-}
-
-interface SupervisorDetailed {
-  name: string;
-  email: string;
-  password?: string;
-  signature?: string;
 }
 
 export default function SupervisorsManagement({ token, onAlert }: SupervisorsManagementProps) {
@@ -23,6 +16,8 @@ export default function SupervisorsManagement({ token, onAlert }: SupervisorsMan
   const [newEmail, setNewEmail] = useState("");
   const [newPassword, setNewPassword] = useState("agm360");
   const [newSignature, setNewSignature] = useState("");
+  const [newSignatureImage, setNewSignatureImage] = useState<string>("");
+  const [newCanAccessPayslip, setNewCanAccessPayslip] = useState<boolean>(false);
   const [regLoading, setRegLoading] = useState(false);
 
   // Edit state
@@ -30,6 +25,8 @@ export default function SupervisorsManagement({ token, onAlert }: SupervisorsMan
   const [editName, setEditName] = useState("");
   const [editPassword, setEditPassword] = useState("");
   const [editSignature, setEditSignature] = useState("");
+  const [editSignatureImage, setEditSignatureImage] = useState<string>("");
+  const [editCanAccessPayslip, setEditCanAccessPayslip] = useState<boolean>(false);
   const [editLoading, setEditLoading] = useState(false);
 
   // The Primary Administrator who cannot be deleted or have their email edited
@@ -75,13 +72,26 @@ export default function SupervisorsManagement({ token, onAlert }: SupervisorsMan
         throw new Error(`An administrator with the email "${email}" is already registered.`);
       }
 
-      const updatedList = [...admins, { name, email, password, signature }];
+      // Default access for Maria Cano, Diego Abud, and System Owner
+      const isDefaultPayslip = 
+        email === "mcano@agmarketingflorida.com" || 
+        email === "diego@agmarketingflorida.com" || 
+        email === PRIMARY_ADMIN_EMAIL.toLowerCase();
+
+      const canAccessPayslip = newCanAccessPayslip || isDefaultPayslip;
+
+      const updatedList: SupervisorDetailed[] = [
+        ...admins, 
+        { name, email, password, signature, signatureImage: newSignatureImage, canAccessPayslip }
+      ];
       await saveSupervisorsList(updatedList, token);
 
       setNewName("");
       setNewEmail("");
       setNewPassword("agm360");
       setNewSignature("");
+      setNewSignatureImage("");
+      setNewCanAccessPayslip(false);
       onAlert(`Administrator "${name}" registered successfully!`, "success");
       await fetchAdmins();
     } catch (err: any) {
@@ -96,6 +106,8 @@ export default function SupervisorsManagement({ token, onAlert }: SupervisorsMan
     setEditName(admin.name);
     setEditPassword(admin.password || "");
     setEditSignature(admin.signature || "");
+    setEditSignatureImage(admin.signatureImage || "");
+    setEditCanAccessPayslip(admin.canAccessPayslip || false);
   };
 
   const handleUpdateAdmin = async (e: React.FormEvent) => {
@@ -119,7 +131,9 @@ export default function SupervisorsManagement({ token, onAlert }: SupervisorsMan
             ...admin,
             name,
             password: password || "agm360",
-            signature
+            signature,
+            signatureImage: editSignatureImage,
+            canAccessPayslip: editCanAccessPayslip
           };
         }
         return admin;
@@ -133,6 +147,29 @@ export default function SupervisorsManagement({ token, onAlert }: SupervisorsMan
       onAlert("Failed to update: " + err.message, "error");
     } finally {
       setEditLoading(false);
+    }
+  };
+
+  const handleTogglePayslipAccess = async (targetAdmin: SupervisorDetailed) => {
+    const nextAccess = !targetAdmin.canAccessPayslip;
+    setLoading(true);
+    try {
+      const updatedList = admins.map(admin => {
+        if (admin.email.toLowerCase() === targetAdmin.email.toLowerCase()) {
+          return { ...admin, canAccessPayslip: nextAccess };
+        }
+        return admin;
+      });
+      await saveSupervisorsList(updatedList, token);
+      onAlert(
+        `Payslip Generator access for "${targetAdmin.name}" (${targetAdmin.email}) has been ${nextAccess ? "GRANTED" : "REVOKED"}.`,
+        nextAccess ? "success" : "info"
+      );
+      await fetchAdmins();
+    } catch (err: any) {
+      onAlert("Failed to update payslip access: " + err.message, "error");
+    } finally {
+      setLoading(false);
     }
   };
 
@@ -176,7 +213,7 @@ export default function SupervisorsManagement({ token, onAlert }: SupervisorsMan
             <i className="fas fa-user-shield text-rose-600" /> Admin & Supervisor Registry
           </h2>
           <p className="text-xs text-slate-400 mt-1">
-            Exclusive System Authority: Add, edit, or revoke Corporate Supervisor credentials.
+            Exclusive System Authority: Manage credentials, upload image signatures, and control Payslip Generator access privileges.
           </p>
         </div>
         <button
@@ -195,7 +232,7 @@ export default function SupervisorsManagement({ token, onAlert }: SupervisorsMan
           <h3 className="font-extrabold text-slate-700 dark:text-slate-300 text-sm mb-4 uppercase tracking-wide flex items-center gap-1.5">
             <i className="fas fa-plus text-rose-500" /> Add Corporate Administrator
           </h3>
-          <div className="grid grid-cols-1 md:grid-cols-4 gap-4 mb-4">
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4 mb-4">
             <div className="flex flex-col gap-1">
               <label className="text-[11px] font-bold uppercase text-slate-400">Admin Name *</label>
               <input
@@ -238,7 +275,49 @@ export default function SupervisorsManagement({ token, onAlert }: SupervisorsMan
                 className="p-3 border-2 border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 rounded-xl text-xs font-semibold focus:border-rose-500 outline-none"
               />
             </div>
+            
+            {/* Image Signature File Upload */}
+            <div className="flex flex-col gap-1">
+              <label className="text-[11px] font-bold uppercase text-slate-400">Image Signature (Optional)</label>
+              <div className="flex items-center gap-2 border-2 border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 rounded-xl p-1.5">
+                <input
+                  type="file"
+                  accept="image/*"
+                  onChange={(e) => {
+                    const file = e.target.files?.[0];
+                    if (file) {
+                      const reader = new FileReader();
+                      reader.onload = (evt) => {
+                        setNewSignatureImage(evt.target?.result as string);
+                      };
+                      reader.readAsDataURL(file);
+                    }
+                  }}
+                  className="text-xs text-slate-500 file:mr-2 file:py-1 file:px-2.5 file:rounded-lg file:border-0 file:text-[11px] file:font-extrabold file:bg-rose-50 file:text-rose-700 dark:file:bg-rose-950 dark:file:text-rose-300 hover:file:bg-rose-100 cursor-pointer w-full"
+                />
+                {newSignatureImage && (
+                  <img src={newSignatureImage} alt="Signature Preview" className="h-7 max-w-[80px] object-contain border rounded p-0.5 bg-white shrink-0" />
+                )}
+              </div>
+            </div>
+
+            {/* Payslip Access Checkbox */}
+            <div className="flex flex-col justify-center gap-1 bg-white dark:bg-slate-900 border-2 border-slate-200 dark:border-slate-800 rounded-xl p-3">
+              <label className="flex items-center gap-2 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={newCanAccessPayslip}
+                  onChange={e => setNewCanAccessPayslip(e.target.checked)}
+                  className="w-4 h-4 text-rose-600 rounded focus:ring-rose-500"
+                />
+                <span className="text-xs font-extrabold text-slate-800 dark:text-slate-200">
+                  <i className="fas fa-file-invoice-dollar text-indigo-600 mr-1" /> Grant Payslip Generator Access
+                </span>
+              </label>
+              <span className="text-[10px] text-slate-400">Allows generating & sending employee payslips</span>
+            </div>
           </div>
+
           <button
             type="submit"
             disabled={regLoading}
@@ -254,7 +333,7 @@ export default function SupervisorsManagement({ token, onAlert }: SupervisorsMan
           <h3 className="font-extrabold text-rose-700 dark:text-rose-400 text-sm mb-4 uppercase tracking-wide flex items-center gap-1.5">
             <i className="fas fa-edit" /> Edit Administrator Profile: {editingAdmin.email}
           </h3>
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-4 mb-4">
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4 mb-4">
             <div className="flex flex-col gap-1">
               <label className="text-[11px] font-bold uppercase text-rose-600 dark:text-rose-400">Admin Name *</label>
               <input
@@ -285,7 +364,59 @@ export default function SupervisorsManagement({ token, onAlert }: SupervisorsMan
                 className="p-3 border-2 border-rose-200 dark:border-rose-900 bg-white dark:bg-slate-900 rounded-xl text-xs font-semibold focus:border-rose-500 outline-none"
               />
             </div>
+
+            {/* Image Signature Edit */}
+            <div className="flex flex-col gap-1">
+              <label className="text-[11px] font-bold uppercase text-rose-600 dark:text-rose-400">Image Signature (Optional)</label>
+              <div className="flex items-center gap-2 border-2 border-rose-200 dark:border-rose-900 bg-white dark:bg-slate-900 rounded-xl p-1.5">
+                <input
+                  type="file"
+                  accept="image/*"
+                  onChange={(e) => {
+                    const file = e.target.files?.[0];
+                    if (file) {
+                      const reader = new FileReader();
+                      reader.onload = (evt) => {
+                        setEditSignatureImage(evt.target?.result as string);
+                      };
+                      reader.readAsDataURL(file);
+                    }
+                  }}
+                  className="text-xs text-slate-500 file:mr-2 file:py-1 file:px-2.5 file:rounded-lg file:border-0 file:text-[11px] file:font-extrabold file:bg-rose-100 file:text-rose-800 dark:file:bg-rose-900 dark:file:text-rose-200 hover:file:bg-rose-200 cursor-pointer w-full"
+                />
+                {editSignatureImage && (
+                  <div className="flex items-center gap-1 shrink-0">
+                    <img src={editSignatureImage} alt="Sig" className="h-7 max-w-[80px] object-contain border rounded p-0.5 bg-white" />
+                    <button 
+                      type="button" 
+                      onClick={() => setEditSignatureImage("")}
+                      className="text-red-500 hover:text-red-700 text-xs px-1"
+                      title="Clear Image Signature"
+                    >
+                      <i className="fas fa-times" />
+                    </button>
+                  </div>
+                )}
+              </div>
+            </div>
+
+            {/* Payslip Access Toggle */}
+            <div className="flex flex-col justify-center gap-1 bg-white dark:bg-slate-900 border-2 border-rose-200 dark:border-rose-900 rounded-xl p-3">
+              <label className="flex items-center gap-2 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={editCanAccessPayslip}
+                  onChange={e => setEditCanAccessPayslip(e.target.checked)}
+                  className="w-4 h-4 text-rose-600 rounded focus:ring-rose-500"
+                />
+                <span className="text-xs font-extrabold text-slate-800 dark:text-slate-200">
+                  <i className="fas fa-file-invoice-dollar text-indigo-600 mr-1" /> Grant Payslip Generator Access
+                </span>
+              </label>
+              <span className="text-[10px] text-slate-400">Controls access to Payslip Generator tools</span>
+            </div>
           </div>
+
           <div className="flex gap-3">
             <button
               type="submit"
@@ -338,7 +469,8 @@ export default function SupervisorsManagement({ token, onAlert }: SupervisorsMan
               <tr className="bg-rose-600 text-white font-extrabold uppercase text-[10px] tracking-wider">
                 <th className="p-3.5 pl-4">Administrator</th>
                 <th className="p-3.5">Email Address</th>
-                <th className="p-3.5">Signature Tag</th>
+                <th className="p-3.5">Signature Tag / Image</th>
+                <th className="p-3.5">Payslip Access</th>
                 <th className="p-3.5">Privilege Tag</th>
                 <th className="p-3.5 text-right pr-4">Commands</th>
               </tr>
@@ -370,12 +502,32 @@ export default function SupervisorsManagement({ token, onAlert }: SupervisorsMan
                       {admin.email}
                     </td>
                     <td className="p-3.5">
-                      {admin.signature ? (
-                        <span className="font-mono bg-indigo-50 dark:bg-indigo-950/40 text-indigo-650 dark:text-indigo-400 px-2 py-0.5 rounded border border-indigo-100 dark:border-indigo-900/40">
-                          {admin.signature}
+                      <div className="flex flex-col gap-1">
+                        {admin.signature ? (
+                          <span className="font-mono bg-indigo-50 dark:bg-indigo-950/40 text-indigo-650 dark:text-indigo-400 px-2 py-0.5 rounded border border-indigo-100 dark:border-indigo-900/40 w-max text-[11px]">
+                            {admin.signature}
+                          </span>
+                        ) : (
+                          <span className="text-slate-400 italic font-normal text-[11px]">No signature text</span>
+                        )}
+                        {admin.signatureImage && (
+                          <img 
+                            src={admin.signatureImage} 
+                            alt="Signature Image" 
+                            className="h-6 max-w-[90px] object-contain border rounded p-0.5 bg-white mt-0.5 shadow-2xs" 
+                          />
+                        )}
+                      </div>
+                    </td>
+                    <td className="p-3.5">
+                      {admin.canAccessPayslip ? (
+                        <span className="bg-emerald-100 dark:bg-emerald-950/80 text-emerald-800 dark:text-emerald-300 px-2.5 py-1 rounded-full text-[9px] tracking-wider uppercase border border-emerald-200 dark:border-emerald-900 font-black flex items-center gap-1 w-max shadow-2xs">
+                          <i className="fas fa-check-circle text-emerald-600 text-[10px]" /> AUTHORIZED
                         </span>
                       ) : (
-                        <span className="text-slate-400 italic font-normal text-[11px]">No signature</span>
+                        <span className="bg-slate-100 dark:bg-slate-900 text-slate-500 dark:text-slate-400 px-2.5 py-1 rounded-full text-[9px] tracking-wider uppercase border border-slate-200 dark:border-slate-800 font-bold flex items-center gap-1 w-max">
+                          <i className="fas fa-lock text-[10px]" /> RESTRICTED
+                        </span>
                       )}
                     </td>
                     <td className="p-3.5">
@@ -390,7 +542,20 @@ export default function SupervisorsManagement({ token, onAlert }: SupervisorsMan
                       )}
                     </td>
                     <td className="p-3.5 text-right pr-4">
-                      <div className="inline-flex gap-1.5 justify-end">
+                      <div className="inline-flex gap-1.5 justify-end items-center">
+                        <button
+                          onClick={() => handleTogglePayslipAccess(admin)}
+                          title={admin.canAccessPayslip ? "Revoke Payslip Access" : "Grant Payslip Access"}
+                          className={`p-1 px-2.5 border rounded-lg text-xs font-bold transition-colors cursor-pointer flex items-center gap-1 ${
+                            admin.canAccessPayslip
+                              ? "bg-amber-50 dark:bg-amber-950/30 border-amber-200 text-amber-800 hover:bg-amber-100 dark:text-amber-300"
+                              : "bg-indigo-50 dark:bg-indigo-950/30 border-indigo-200 text-indigo-700 hover:bg-indigo-100 dark:text-indigo-300"
+                          }`}
+                        >
+                          <i className={`fas ${admin.canAccessPayslip ? "fa-user-lock" : "fa-key"} text-[10px]`} />
+                          {admin.canAccessPayslip ? "Revoke Payslip" : "Grant Payslip"}
+                        </button>
+
                         <button
                           onClick={() => handleEditClick(admin)}
                           title="Edit admin properties"

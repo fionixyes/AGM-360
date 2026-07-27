@@ -21,7 +21,8 @@ import {
   AlertCircle,
   Coffee,
   Utensils,
-  Play
+  Play,
+  ExternalLink
 } from "lucide-react";
 
 interface CSSchedule2026Props {
@@ -93,6 +94,7 @@ export default function CSSchedule2026({ token, onAlert }: CSSchedule2026Props) 
   const [currentTime, setCurrentTime] = useState(new Date());
   
   // Navigation states
+  const [scheduleView, setScheduleView] = useState<"first" | "second">("first");
   const [activeTab, setActiveTab] = useState<"schedules" | "attendance">("schedules");
   const [activeDay, setActiveDay] = useState<string>("");
   const [searchQuery, setSearchQuery] = useState("");
@@ -766,30 +768,60 @@ export default function CSSchedule2026({ token, onAlert }: CSSchedule2026Props) 
           </div>
         </div>
 
-        {/* Tab Swappers */}
-        <div className="flex bg-slate-900 p-1 rounded-2xl border border-slate-800 self-stretch lg:self-auto">
+        {/* Main View Mode Selector (First View vs Second View) */}
+        <div className="flex bg-slate-900 p-1.5 rounded-2xl border border-sky-900/60 self-stretch lg:self-auto gap-1">
           <button
-            onClick={() => setActiveTab("schedules")}
-            className={`flex-1 lg:flex-initial py-2 px-5 rounded-xl text-xs font-bold transition-all cursor-pointer flex items-center justify-center gap-1.5 ${
-              activeTab === "schedules"
+            onClick={() => setScheduleView("first")}
+            className={`flex-1 lg:flex-initial py-2 px-5 rounded-xl text-xs font-black transition-all cursor-pointer flex items-center justify-center gap-1.5 ${
+              scheduleView === "first"
                 ? "bg-sky-500 text-slate-950 shadow-md font-extrabold"
                 : "text-slate-400 hover:text-slate-200"
             }`}
           >
-            <Calendar className="w-3.5 h-3.5" /> Operations Timeline
+            <Calendar className="w-3.5 h-3.5" /> First View
           </button>
           <button
-            onClick={() => setActiveTab("attendance")}
-            className={`flex-1 lg:flex-initial py-2 px-5 rounded-xl text-xs font-bold transition-all cursor-pointer flex items-center justify-center gap-1.5 ${
-              activeTab === "attendance"
+            onClick={() => setScheduleView("second")}
+            className={`flex-1 lg:flex-initial py-2 px-5 rounded-xl text-xs font-black transition-all cursor-pointer flex items-center justify-center gap-1.5 ${
+              scheduleView === "second"
                 ? "bg-sky-500 text-slate-950 shadow-md font-extrabold"
                 : "text-slate-400 hover:text-slate-200"
             }`}
           >
-            <Users className="w-3.5 h-3.5" /> Attendance Roster
+            <FileText className="w-3.5 h-3.5" /> Second View
           </button>
         </div>
       </div>
+
+      {/* FIRST VIEW CONTENT */}
+      {scheduleView === "first" && (
+        <div className="flex flex-col gap-6">
+          {/* Sub-Tab Swappers for First View */}
+          <div className="flex flex-col sm:flex-row bg-slate-900/80 p-2 rounded-2xl border border-sky-950/60 items-start sm:items-center justify-between gap-3">
+            <span className="text-xs font-extrabold text-sky-400/90 pl-3">Dashboard Sections:</span>
+            <div className="flex gap-1.5 self-stretch sm:self-auto">
+              <button
+                onClick={() => setActiveTab("schedules")}
+                className={`flex-1 sm:flex-initial py-2 px-4 rounded-xl text-xs font-bold transition-all cursor-pointer flex items-center justify-center gap-1.5 ${
+                  activeTab === "schedules"
+                    ? "bg-sky-500 text-slate-950 shadow font-extrabold"
+                    : "bg-slate-950 text-slate-400 hover:text-slate-200 border border-slate-800"
+                }`}
+              >
+                <Calendar className="w-3.5 h-3.5" /> Operations Timeline
+              </button>
+              <button
+                onClick={() => setActiveTab("attendance")}
+                className={`flex-1 sm:flex-initial py-2 px-4 rounded-xl text-xs font-bold transition-all cursor-pointer flex items-center justify-center gap-1.5 ${
+                  activeTab === "attendance"
+                    ? "bg-sky-500 text-slate-950 shadow font-extrabold"
+                    : "bg-slate-950 text-slate-400 hover:text-slate-200 border border-slate-800"
+                }`}
+              >
+                <Users className="w-3.5 h-3.5" /> Attendance Roster
+              </button>
+            </div>
+          </div>
 
       {/* Control Action Widgets Bar */}
       <div className="flex flex-col xl:flex-row justify-between gap-4 bg-slate-900/60 p-4 rounded-2xl border border-sky-950/40">
@@ -1391,6 +1423,43 @@ export default function CSSchedule2026({ token, onAlert }: CSSchedule2026Props) 
             </div>
           </div>
 
+        </div>
+      )}
+
+      </div>
+      )}
+
+      {/* SECOND VIEW CONTENT (SURVEY FORM EMBEDDED DASHBOARD) */}
+      {scheduleView === "second" && (
+        <div className="flex flex-col gap-6 animate-fadeIn">
+          {/* Info section with external link fallback */}
+          <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center bg-slate-900/80 p-4.5 rounded-2xl border border-sky-950/60 gap-4">
+            <div>
+              <h4 className="text-sm font-extrabold text-sky-400 flex items-center gap-2">
+                <FileText className="w-4 h-4 text-sky-400" /> CS Schedule Survey & Form
+              </h4>
+              <p className="text-xs text-slate-400 mt-1">
+                Complete schedule forms, shift updates, and survey submissions directly within the application.
+              </p>
+            </div>
+            <a
+              href="https://script.google.com/a/macros/agmarketingflorida.com/s/AKfycbz46zlHHfr9aVry0uxbWokpN3NXxe6qnFfhnV0HVPlsqp5YPUGAoprv990jUrEJaTVssQ/exec"
+              target="_blank"
+              rel="noreferrer"
+              className="bg-sky-950/50 hover:bg-sky-900/60 text-sky-400 font-extrabold text-xs px-4 py-2.5 rounded-xl border border-sky-800/80 flex items-center gap-1.5 self-stretch sm:self-auto justify-center cursor-pointer transition-all shadow-sm"
+            >
+              <ExternalLink className="w-3.5 h-3.5" /> Open in New Tab
+            </a>
+          </div>
+
+          {/* Embedded Frame Panel Container */}
+          <div className="w-full bg-slate-900 border-2 border-sky-900/60 rounded-2xl overflow-hidden shadow-2xl relative flex justify-center items-center min-h-[500px]">
+            <iframe
+              src="https://script.google.com/a/macros/agmarketingflorida.com/s/AKfycbz46zlHHfr9aVry0uxbWokpN3NXxe6qnFfhnV0HVPlsqp5YPUGAoprv990jUrEJaTVssQ/exec"
+              className="w-full h-[750px] border-none bg-slate-900"
+              title="CS Schedule 2026 Survey Form"
+            />
+          </div>
         </div>
       )}
 
