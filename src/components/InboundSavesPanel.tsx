@@ -399,82 +399,6 @@ export default function InboundSavesPanel({ token, onAlert }: InboundSavesPanelP
       return;
     }
 
-    // Pure JavaScript OKLCH to sRGB math converter.
-    // This resolves OKLCH values directly into accurate standard compatible RGB colors.
-    const parseOklchAndConvertToRgb = (oklchStr: string): string => {
-      try {
-        const regex = /oklch\(\s*([\d.]+%?)\s+([\d.]+%?)\s+([\d.]+(?:deg|rad|turn)?)(?:\s*[\/]\s*([\d.]+%?))?\s*\)/i;
-        const match = oklchStr.match(regex);
-        if (!match) return oklchStr;
-
-        const L_val = match[1];
-        const C_val = match[2];
-        const H_val = match[3];
-        const A_val = match[4] !== undefined ? match[4] : "1";
-
-        const L = L_val.endsWith("%") ? parseFloat(L_val) / 100 : parseFloat(L_val);
-        const C = C_val.endsWith("%") ? (parseFloat(C_val) / 100) * 0.4 : parseFloat(C_val);
-        
-        let H = 0;
-        if (H_val.endsWith("deg")) {
-          H = parseFloat(H_val);
-        } else if (H_val.endsWith("rad")) {
-          H = parseFloat(H_val) * (180 / Math.PI);
-        } else if (H_val.endsWith("turn")) {
-          H = parseFloat(H_val) * 360;
-        } else {
-          H = parseFloat(H_val);
-        }
-        
-        const A = A_val.endsWith("%") ? parseFloat(A_val) / 100 : parseFloat(A_val);
-
-        const hRad = (H * Math.PI) / 180;
-        const aCoord = C * Math.cos(hRad);
-        const bCoord = C * Math.sin(hRad);
-
-        const l_lms = L + 0.3963377774 * aCoord + 0.2158037573 * bCoord;
-        const m_lms = L - 0.1055613458 * aCoord - 0.0638541728 * bCoord;
-        const s_lms = L - 0.0894841775 * aCoord - 1.2914855414 * bCoord;
-
-        const l_linear = Math.pow(Math.max(0, l_lms), 3);
-        const m_linear = Math.pow(Math.max(0, m_lms), 3);
-        const s_linear = Math.pow(Math.max(0, s_lms), 3);
-
-        const r_linear = 4.0767416621 * l_linear - 3.3077115913 * m_linear + 0.2309699292 * s_linear;
-        const g_linear = -1.2684380046 * l_linear + 2.6097574011 * m_linear - 0.3413193951 * s_linear;
-        const b_linear = -0.0041960863 * l_linear - 0.7034186147 * m_linear + 1.7076147010 * s_linear;
-
-        const gamma = (coeff: number) => {
-          if (coeff > 0.0031308) {
-            return 1.055 * Math.pow(coeff, 1 / 2.4) - 0.055;
-          }
-          return 12.92 * coeff;
-        };
-
-        const r = Math.min(255, Math.max(0, Math.round(gamma(r_linear) * 255)));
-        const g = Math.min(255, Math.max(0, Math.round(gamma(g_linear) * 255)));
-        const b = Math.min(255, Math.max(0, Math.round(gamma(b_linear) * 255)));
-
-        if (A === 1) {
-          return `rgb(${r}, ${g}, ${b})`;
-        } else {
-          return `rgba(${r}, ${g}, ${b}, ${A})`;
-        }
-      } catch (err) {
-        return "rgb(79, 70, 229)"; // Indigo fallback
-      }
-    };
-
-    const convertOklchStringToRgb = (cssString: string): string => {
-      if (!cssString || typeof cssString !== "string" || !cssString.includes("oklch")) {
-        return cssString;
-      }
-      return cssString.replace(/oklch\([^)]+\)/gi, (match) => parseOklchAndConvertToRgb(match));
-    };
-
-    const styleElements = Array.from(document.querySelectorAll("style"));
-    const originalStyleTexts = styleElements.map(el => el.textContent || "");
-
     const element = document.getElementById("isv1-table");
     if (!element) {
       onAlert("Element table container was not found.", "error");
@@ -483,180 +407,29 @@ export default function InboundSavesPanel({ token, onAlert }: InboundSavesPanelP
 
     onAlert("Rendering high-quality image preview via html2canvas...", "info");
 
-    // Backup original global APIs
-    const originalGetComputedStyle = window.getComputedStyle;
-    const originalGetPropertyValue = CSSStyleDeclaration.prototype.getPropertyValue;
-    const originalCssTextDescriptor = Object.getOwnPropertyDescriptor(CSSStyleDeclaration.prototype, "cssText");
-    const originalRuleCssTextDescriptor = Object.getOwnPropertyDescriptor(CSSRule.prototype, "cssText");
-
-    // Dynamic style elements replacement (non-destructive fallback)
     try {
-      styleElements.forEach(styleEl => {
-        if (styleEl.textContent && styleEl.textContent.includes("oklch")) {
-          styleEl.textContent = convertOklchStringToRgb(styleEl.textContent);
-        }
-      });
-    } catch (_) {}
-
-    // Method to patch window object APIs safely
-    const patchWindowContext = (win: any) => {
-      try {
-        if (!win) return;
-
-        // 1. Patch getComputedStyle with a secure proxy
-        if (win.getComputedStyle) {
-          const origGetComp = win.getComputedStyle;
-          win.getComputedStyle = function(el: Element, pseudoElt?: string | null) {
-            const style = origGetComp(el, pseudoElt);
-            if (!style) return style;
-
-            return new Proxy(style, {
-              get(target, prop) {
-                if (prop === "getPropertyValue") {
-                  return function(this: any, name: string) {
-                    const originalVal = target.getPropertyValue(name);
-                    return convertOklchStringToRgb(originalVal);
-                  };
-                }
-                if (prop === "cssText") {
-                  return convertOklchStringToRgb(target.cssText);
-                }
-                const val = target[prop as any];
-                if (typeof val === "function") {
-                  return val.bind(target);
-                }
-                if (typeof val === "string" && val.includes("oklch")) {
-                  return convertOklchStringToRgb(val);
-                }
-                return val;
-              }
-            });
-          };
-        }
-
-        // 2. Patch prototype getPropertyValue securely
-        if (win.CSSStyleDeclaration && win.CSSStyleDeclaration.prototype) {
-          const proto = win.CSSStyleDeclaration.prototype;
-          const origGetProp = proto.getPropertyValue;
-          if (origGetProp) {
-            proto.getPropertyValue = function(this: any, name: string) {
-              const val = origGetProp.call(this, name);
-              return convertOklchStringToRgb(val);
-            };
-          }
-
-          // 3. Patch cssText on prototype
-          const styleDesc = Object.getOwnPropertyDescriptor(proto, "cssText");
-          if (styleDesc && styleDesc.get) {
-            const origGetText = styleDesc.get;
-            const origSetText = styleDesc.set;
-            Object.defineProperty(proto, "cssText", {
-              get() {
-                return convertOklchStringToRgb(origGetText.call(this));
-              },
-              set(val) {
-                if (origSetText) {
-                  origSetText.call(this, convertOklchStringToRgb(val));
-                }
-              },
-              configurable: true,
-              enumerable: true
-            });
-          }
-        }
-
-        // 4. Patch cssText on CSSRule prototype
-        if (win.CSSRule && win.CSSRule.prototype) {
-          const ruleDesc = Object.getOwnPropertyDescriptor(win.CSSRule.prototype, "cssText");
-          if (ruleDesc && ruleDesc.get) {
-            const origGetRule = ruleDesc.get;
-            const origSetRule = ruleDesc.set;
-            Object.defineProperty(win.CSSRule.prototype, "cssText", {
-              get() {
-                return convertOklchStringToRgb(origGetRule.call(this));
-              },
-              set(val) {
-                if (origSetRule) {
-                  origSetRule.call(this, convertOklchStringToRgb(val));
-                }
-              },
-              configurable: true,
-              enumerable: true
-            });
-          }
-        }
-      } catch (err) {
-        console.warn("Failed to patch window context:", err);
-      }
-    };
-
-    // Apply patch on main window to intercept styles from initial DOM tree queries
-    patchWindowContext(window);
-
-    try {
-      const isDark = document.documentElement.classList.contains("dark");
-      
       const canvas = await html2canvas(element, {
         scale: 2,
         useCORS: true,
-        backgroundColor: isDark ? "#0f172a" : "#f8fafc",
+        backgroundColor: "#ffffff",
+        logging: false,
         onclone: (clonedDoc) => {
-          const win = clonedDoc.defaultView;
-          if (win) {
-            // Patch the iframe's distinct window context to capture everything inside the render loop
-            patchWindowContext(win);
-
-            // Clean any dynamic style elements cloned into the iframe
-            const clonedStyles = clonedDoc.querySelectorAll("style");
-            clonedStyles.forEach(styleEl => {
-              if (styleEl.textContent && styleEl.textContent.includes("oklch")) {
-                styleEl.textContent = convertOklchStringToRgb(styleEl.textContent);
-              }
-            });
-
-            // Clean any inline styles inside the cloned document structure
-            const clonedElements = clonedDoc.querySelectorAll("*");
-            clonedElements.forEach(item => {
-              const htmlEl = item as HTMLElement;
-              if (htmlEl && htmlEl.style) {
-                for (let i = 0; i < htmlEl.style.length; i++) {
-                  const key = htmlEl.style[i];
-                  const val = htmlEl.style.getPropertyValue(key);
-                  if (val && val.includes("oklch")) {
-                    htmlEl.style.setProperty(key, convertOklchStringToRgb(val));
-                  }
-                }
-              }
-            });
-          }
+          // Remove any problematic oklch styles from cloned styles if present
+          const clonedStyles = clonedDoc.querySelectorAll("style");
+          clonedStyles.forEach(styleEl => {
+            if (styleEl.textContent && styleEl.textContent.includes("oklch")) {
+              styleEl.textContent = styleEl.textContent.replace(/oklch\([^)]+\)/gi, "#0f172a");
+            }
+          });
         },
       });
 
       const url = canvas.toDataURL("image/png");
       setCapturedBlobUrl(url);
+      onAlert("Screenshot image captured successfully! Preview updated below.", "success");
     } catch (err: any) {
       console.error("Screenshot error:", err);
       onAlert("Failed to capture image: " + err.message, "error");
-    } finally {
-      // Clean up / Restore style elements on the main document
-      styleElements.forEach((styleEl, index) => {
-        styleEl.textContent = originalStyleTexts[index];
-      });
-
-      // Restore main window globals
-      window.getComputedStyle = originalGetComputedStyle;
-      CSSStyleDeclaration.prototype.getPropertyValue = originalGetPropertyValue;
-
-      if (originalCssTextDescriptor) {
-        try {
-          Object.defineProperty(CSSStyleDeclaration.prototype, "cssText", originalCssTextDescriptor);
-        } catch (_) {}
-      }
-      if (originalRuleCssTextDescriptor && CSSRule && CSSRule.prototype) {
-        try {
-          Object.defineProperty(CSSRule.prototype, "cssText", originalRuleCssTextDescriptor);
-        } catch (_) {}
-      }
     }
   };
 
@@ -740,23 +513,53 @@ export default function InboundSavesPanel({ token, onAlert }: InboundSavesPanelP
         <>
           {/* TAB 1: OVERVIEW */}
           {activeTab === "v1" && (
-            <div className="space-y-6 bg-white dark:bg-slate-900 p-8 rounded-3xl border border-slate-200 dark:border-slate-850 shadow-sm" id="isv1-table">
+            <div
+              className="space-y-6 bg-white dark:bg-slate-900 p-8 rounded-3xl border border-slate-200 dark:border-slate-850 shadow-sm"
+              id="isv1-table"
+              style={{
+                backgroundColor: "#ffffff",
+                color: "#0f172a",
+                borderRadius: "24px",
+                border: "1px solid #cbd5e1",
+                padding: "32px",
+                fontFamily: "system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif"
+              }}
+            >
               {/* Header Centered Layout EXACTLY like the attached image */}
-              <div className="text-center pt-2">
-                <h1 className="text-2xl md:text-3xl font-bold text-slate-800 dark:text-slate-100 tracking-tight">
+              <div className="text-center pt-2" style={{ textAlign: "center", paddingTop: "8px" }}>
+                <h1
+                  className="text-2xl md:text-3xl font-bold text-slate-800 dark:text-slate-100 tracking-tight"
+                  style={{ fontSize: "28px", fontWeight: "800", color: "#0f172a", margin: "0", letterSpacing: "-0.5px" }}
+                >
                   Inbound Saves – Overview
                 </h1>
-                <p className="text-xs text-slate-500 dark:text-slate-400 mt-1 font-semibold">
+                <p
+                  className="text-xs text-slate-500 dark:text-slate-400 mt-1 font-semibold"
+                  style={{ fontSize: "12px", color: "#64748b", fontWeight: "600", marginTop: "4px" }}
+                >
                   Generated: {generatedAtStr || new Date().toLocaleString()}
                 </p>
               </div>
 
-              <div className="border-t border-slate-150 dark:border-slate-800 my-4" />
+              <div
+                className="border-t border-slate-150 dark:border-slate-800 my-4"
+                style={{ borderTop: "1px solid #cbd5e1", margin: "16px 0 20px 0" }}
+              />
 
               <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-4">
                 <div>
-                  <h3 className="text-lg font-bold text-slate-800 dark:text-slate-100">Overview</h3>
-                  <p className="text-[11px] text-slate-400 font-bold">Per agent + team totals</p>
+                  <h3
+                    className="text-lg font-bold text-slate-800 dark:text-slate-100"
+                    style={{ fontSize: "18px", fontWeight: "800", color: "#0f172a", margin: "0" }}
+                  >
+                    Overview
+                  </h3>
+                  <p
+                    className="text-[11px] text-slate-400 font-bold"
+                    style={{ fontSize: "11px", fontWeight: "600", color: "#64748b", marginTop: "2px" }}
+                  >
+                    Per agent + team totals
+                  </p>
                 </div>
                 <div className="flex items-center gap-2" data-html2canvas-ignore="true">
                   <span className="text-xs font-bold text-slate-500 uppercase">Team Filter:</span>
@@ -774,22 +577,31 @@ export default function InboundSavesPanel({ token, onAlert }: InboundSavesPanelP
                 </div>
               </div>
 
-              <div className="overflow-x-auto border-2 border-slate-200 dark:border-slate-800 rounded-2xl bg-white dark:bg-slate-900">
-                <table className="w-full text-xs border-collapse text-left">
+              <div
+                className="overflow-x-auto border-2 border-slate-200 dark:border-slate-800 rounded-2xl bg-white dark:bg-slate-900"
+                style={{ borderRadius: "16px", border: "1px solid #0052cc", overflow: "hidden", backgroundColor: "#ffffff" }}
+              >
+                <table
+                  className="w-full text-xs border-collapse text-left"
+                  style={{ width: "100%", fontSize: "12px", borderCollapse: "collapse", textAlign: "left" }}
+                >
                   <thead>
-                    <tr className="bg-[#005eb8] text-white border-b border-slate-300 dark:border-slate-700 font-extrabold uppercase text-[10px] tracking-wide">
-                      <th className="p-3 text-left">NAME</th>
-                      <th className="p-3 text-center">TOTAL CALLS</th>
-                      <th className="p-3 text-center">PAC</th>
-                      <th className="p-3 text-center">CC</th>
-                      <th className="p-3 text-center">UPSELL</th>
-                      <th className="p-3 text-center">TR2</th>
-                      <th className="p-3 text-center">TOTAL</th>
-                      <th className="p-3 text-center">PAC %</th>
-                      <th className="p-3 text-center">CC %</th>
-                      <th className="p-3 text-center">UPSELL %</th>
-                      <th className="p-3 text-center">TR2 %</th>
-                      <th className="p-3 text-center">TOTAL %</th>
+                    <tr
+                      className="bg-[#005eb8] text-white border-b border-slate-300 dark:border-slate-700 font-extrabold uppercase text-[10px] tracking-wide"
+                      style={{ backgroundColor: "#0b62c4", color: "#ffffff", fontWeight: "800", fontSize: "11px", letterSpacing: "0.5px" }}
+                    >
+                      <th style={{ padding: "12px 14px", textAlign: "left", color: "#ffffff" }}>NAME</th>
+                      <th style={{ padding: "12px 10px", textAlign: "center", color: "#ffffff" }}>TOTAL CALLS</th>
+                      <th style={{ padding: "12px 10px", textAlign: "center", color: "#ffffff" }}>PAC</th>
+                      <th style={{ padding: "12px 10px", textAlign: "center", color: "#ffffff" }}>CC</th>
+                      <th style={{ padding: "12px 10px", textAlign: "center", color: "#ffffff" }}>UPSELL</th>
+                      <th style={{ padding: "12px 10px", textAlign: "center", color: "#ffffff" }}>TR2</th>
+                      <th style={{ padding: "12px 10px", textAlign: "center", color: "#ffffff" }}>TOTAL</th>
+                      <th style={{ padding: "12px 10px", textAlign: "center", color: "#ffffff" }}>PAC %</th>
+                      <th style={{ padding: "12px 10px", textAlign: "center", color: "#ffffff" }}>CC %</th>
+                      <th style={{ padding: "12px 10px", textAlign: "center", color: "#ffffff" }}>UPSELL %</th>
+                      <th style={{ padding: "12px 10px", textAlign: "center", color: "#ffffff" }}>TR2 %</th>
+                      <th style={{ padding: "12px 10px", textAlign: "center", color: "#ffffff" }}>TOTAL %</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100 dark:divide-slate-850">
@@ -798,22 +610,40 @@ export default function InboundSavesPanel({ token, onAlert }: InboundSavesPanelP
                       .map((r, i) => {
                         const m = TEAM_COLORS_MAP[r.teamKey];
                         return (
-                          <tr key={i} className="hover:bg-slate-50 dark:hover:bg-slate-850/60 transition-colors">
-                            <td className="p-3 font-semibold text-slate-900 dark:text-slate-100 flex items-center gap-2">
-                              {m && <span className="inline-block w-2.5 h-2.5 rounded-full" style={{ backgroundColor: m.hexColor }} title={r.teamKey} />}
-                              {r.name}
+                          <tr
+                            key={i}
+                            className="hover:bg-slate-50 dark:hover:bg-slate-850/60 transition-colors"
+                            style={{ borderBottom: "1px solid #f1f5f9", backgroundColor: "#ffffff" }}
+                          >
+                            <td style={{ padding: "10px 14px", verticalAlign: "middle" }}>
+                              <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
+                                {m && (
+                                  <span
+                                    style={{
+                                      display: "inline-block",
+                                      width: "10px",
+                                      height: "10px",
+                                      borderRadius: "50%",
+                                      backgroundColor: m.hexColor,
+                                      flexShrink: 0
+                                    }}
+                                    title={r.teamKey}
+                                  />
+                                )}
+                                <span style={{ fontWeight: "700", color: "#0f172a" }}>{r.name}</span>
+                              </div>
                             </td>
-                            <td className="p-3 text-center font-mono">{r.totalCalls}</td>
-                            <td className="p-3 text-center font-mono">{r.pac}</td>
-                            <td className="p-3 text-center font-mono">{r.cc}</td>
-                            <td className="p-3 text-center font-mono">{r.upsell}</td>
-                            <td className="p-3 text-center font-mono">{r.tr2}</td>
-                            <td className="p-3 text-center font-bold text-emerald-600 dark:text-emerald-450 font-mono">{r.total}</td>
-                            <td className="p-3 text-center font-bold text-slate-500 font-mono">{r.pacPct}%</td>
-                            <td className="p-3 text-center font-bold text-slate-500 font-mono">{r.ccPct}%</td>
-                            <td className="p-3 text-center font-bold text-slate-500 font-mono">{r.upsellPct}%</td>
-                            <td className="p-3 text-center font-bold text-slate-500 font-mono">{r.tr2Pct}%</td>
-                            <td className="p-3 text-center font-extrabold text-blue-600 dark:text-blue-400 font-mono">
+                            <td style={{ padding: "10px", textAlign: "center", color: "#334155", fontWeight: "600" }}>{r.totalCalls}</td>
+                            <td style={{ padding: "10px", textAlign: "center", color: "#475569", fontWeight: "500" }}>{r.pac}</td>
+                            <td style={{ padding: "10px", textAlign: "center", color: "#475569", fontWeight: "500" }}>{r.cc}</td>
+                            <td style={{ padding: "10px", textAlign: "center", color: "#475569", fontWeight: "500" }}>{r.upsell}</td>
+                            <td style={{ padding: "10px", textAlign: "center", color: "#475569", fontWeight: "500" }}>{r.tr2}</td>
+                            <td style={{ padding: "10px", textAlign: "center", color: "#16a34a", fontWeight: "800" }}>{r.total}</td>
+                            <td style={{ padding: "10px", textAlign: "center", color: "#64748b", fontWeight: "600" }}>{r.pacPct}%</td>
+                            <td style={{ padding: "10px", textAlign: "center", color: "#64748b", fontWeight: "600" }}>{r.ccPct}%</td>
+                            <td style={{ padding: "10px", textAlign: "center", color: "#64748b", fontWeight: "600" }}>{r.upsellPct}%</td>
+                            <td style={{ padding: "10px", textAlign: "center", color: "#64748b", fontWeight: "600" }}>{r.tr2Pct}%</td>
+                            <td style={{ padding: "10px", textAlign: "center", color: "#2563eb", fontWeight: "800" }}>
                               {r.totalPct}%
                             </td>
                           </tr>
@@ -821,52 +651,65 @@ export default function InboundSavesPanel({ token, onAlert }: InboundSavesPanelP
                       })}
 
                     {/* Floor Totals Row */}
-                    <tr className="bg-[#ccfbf1] dark:bg-teal-950 font-extrabold border-t-2 border-slate-350 dark:border-slate-700 text-slate-900 dark:text-slate-100">
-                      <td className="p-3 uppercase tracking-wider">{savesResult.view1.floor.label}</td>
-                      <td className="p-3 text-center font-mono">{savesResult.view1.floor.totalCalls}</td>
-                      <td className="p-3 text-center font-mono">{savesResult.view1.floor.pac}</td>
-                      <td className="p-3 text-center font-mono">{savesResult.view1.floor.cc}</td>
-                      <td className="p-3 text-center font-mono">{savesResult.view1.floor.upsell}</td>
-                      <td className="p-3 text-center font-mono">{savesResult.view1.floor.tr2}</td>
-                      <td className="p-3 text-center font-mono font-extrabold">{savesResult.view1.floor.total}</td>
-                      <td className="p-3 text-center font-mono">{savesResult.view1.floor.pacPct}%</td>
-                      <td className="p-3 text-center font-mono">{savesResult.view1.floor.ccPct}%</td>
-                      <td className="p-3 text-center font-mono">{savesResult.view1.floor.upsellPct}%</td>
-                      <td className="p-3 text-center font-mono">{savesResult.view1.floor.tr2Pct}%</td>
-                      <td className="p-3 text-center font-mono font-extrabold">{savesResult.view1.floor.totalPct}%</td>
+                    <tr
+                      className="bg-[#ccfbf1] dark:bg-teal-950 font-extrabold border-t-2 border-slate-350 dark:border-slate-700 text-slate-900 dark:text-slate-100"
+                      style={{ backgroundColor: "#d1fae5", borderTop: "2px solid #a7f3d0", color: "#064e3b" }}
+                    >
+                      <td style={{ padding: "12px 14px", fontWeight: "900", color: "#065f46", textTransform: "uppercase", letterSpacing: "0.5px" }}>
+                        {savesResult.view1.floor.label}
+                      </td>
+                      <td style={{ padding: "12px 10px", textAlign: "center", fontWeight: "800", color: "#064e3b" }}>{savesResult.view1.floor.totalCalls}</td>
+                      <td style={{ padding: "12px 10px", textAlign: "center", fontWeight: "800", color: "#064e3b" }}>{savesResult.view1.floor.pac}</td>
+                      <td style={{ padding: "12px 10px", textAlign: "center", fontWeight: "800", color: "#064e3b" }}>{savesResult.view1.floor.cc}</td>
+                      <td style={{ padding: "12px 10px", textAlign: "center", fontWeight: "800", color: "#064e3b" }}>{savesResult.view1.floor.upsell}</td>
+                      <td style={{ padding: "12px 10px", textAlign: "center", fontWeight: "800", color: "#064e3b" }}>{savesResult.view1.floor.tr2}</td>
+                      <td style={{ padding: "12px 10px", textAlign: "center", fontWeight: "900", color: "#065f46" }}>{savesResult.view1.floor.total}</td>
+                      <td style={{ padding: "12px 10px", textAlign: "center", fontWeight: "800", color: "#064e3b" }}>{savesResult.view1.floor.pacPct}%</td>
+                      <td style={{ padding: "12px 10px", textAlign: "center", fontWeight: "800", color: "#064e3b" }}>{savesResult.view1.floor.ccPct}%</td>
+                      <td style={{ padding: "12px 10px", textAlign: "center", fontWeight: "800", color: "#064e3b" }}>{savesResult.view1.floor.upsellPct}%</td>
+                      <td style={{ padding: "12px 10px", textAlign: "center", fontWeight: "800", color: "#064e3b" }}>{savesResult.view1.floor.tr2Pct}%</td>
+                      <td style={{ padding: "12px 10px", textAlign: "center", fontWeight: "900", color: "#065f46" }}>{savesResult.view1.floor.totalPct}%</td>
                     </tr>
 
                     {/* Team Summaries Rows - Styled with soft, clean pastel backgrounds matching the mockup */}
                     {savesResult.view1.teamSummary
                       .filter(r => savesFilter === "ALL" || r.teamKey === savesFilter)
                       .map((r, i) => {
-                        let rowBgHex = "#f1f5f9"; // fallback slate-100
-                        const textClass = "text-slate-900 dark:text-slate-100";
+                        let rowBgHex = "#f1f5f9"; // fallback
+                        let textHex = "#0f172a";
                         
                         if (r.teamKey === "InternalCSSV") { // Sharks - Luis
                           rowBgHex = "#dbeafe"; // soft blue
+                          textHex = "#1e3a8a";
                         } else if (r.teamKey === "InternalCS") { // Savengers - Sergio
-                          rowBgHex = "#fee2e2"; // soft pink/red
+                          rowBgHex = "#ffe4e6"; // soft pink/red
+                          textHex = "#881337";
                         } else if (r.teamKey === "InternalCSGR") { // Elite - Sam
                           rowBgHex = "#fef3c7"; // soft amber/yellow
+                          textHex = "#78350f";
                         } else if (r.teamKey === "InternalCSFA") { // AGM Stars - Gabriela
                           rowBgHex = "#f3e8ff"; // soft purple
+                          textHex = "#581c87";
                         }
 
                         return (
-                          <tr key={i} style={{ backgroundColor: rowBgHex }} className={`${textClass} font-bold border-t border-slate-300 dark:border-slate-800 transition-colors`}>
-                            <td className="p-3 font-semibold">{r.label}</td>
-                            <td className="p-3 text-center font-mono">{r.totalCalls}</td>
-                            <td className="p-3 text-center font-mono">{r.pac}</td>
-                            <td className="p-3 text-center font-mono">{r.cc}</td>
-                            <td className="p-3 text-center font-mono">{r.upsell}</td>
-                            <td className="p-3 text-center font-mono">{r.tr2}</td>
-                            <td className="p-3 text-center font-mono font-extrabold">{r.total}</td>
-                            <td className="p-3 text-center font-mono">{r.pacPct}%</td>
-                            <td className="p-3 text-center font-mono">{r.ccPct}%</td>
-                            <td className="p-3 text-center font-mono">{r.upsellPct}%</td>
-                            <td className="p-3 text-center font-mono">{r.tr2Pct}%</td>
-                            <td className="p-3 text-center font-mono font-extrabold">{r.totalPct}%</td>
+                          <tr
+                            key={i}
+                            style={{ backgroundColor: rowBgHex, color: textHex, borderTop: "1px solid #cbd5e1" }}
+                            className="font-bold transition-colors"
+                          >
+                            <td style={{ padding: "11px 14px", fontWeight: "700" }}>{r.label}</td>
+                            <td style={{ padding: "11px 10px", textAlign: "center", fontWeight: "700" }}>{r.totalCalls}</td>
+                            <td style={{ padding: "11px 10px", textAlign: "center", fontWeight: "700" }}>{r.pac}</td>
+                            <td style={{ padding: "11px 10px", textAlign: "center", fontWeight: "700" }}>{r.cc}</td>
+                            <td style={{ padding: "11px 10px", textAlign: "center", fontWeight: "700" }}>{r.upsell}</td>
+                            <td style={{ padding: "11px 10px", textAlign: "center", fontWeight: "700" }}>{r.tr2}</td>
+                            <td style={{ padding: "11px 10px", textAlign: "center", fontWeight: "800" }}>{r.total}</td>
+                            <td style={{ padding: "11px 10px", textAlign: "center", fontWeight: "700" }}>{r.pacPct}%</td>
+                            <td style={{ padding: "11px 10px", textAlign: "center", fontWeight: "700" }}>{r.ccPct}%</td>
+                            <td style={{ padding: "11px 10px", textAlign: "center", fontWeight: "700" }}>{r.upsellPct}%</td>
+                            <td style={{ padding: "11px 10px", textAlign: "center", fontWeight: "700" }}>{r.tr2Pct}%</td>
+                            <td style={{ padding: "11px 10px", textAlign: "center", fontWeight: "800" }}>{r.totalPct}%</td>
                           </tr>
                         );
                       })}
@@ -875,7 +718,10 @@ export default function InboundSavesPanel({ token, onAlert }: InboundSavesPanelP
               </div>
 
               {/* Footnote styled like the mockup */}
-              <p className="text-[10px] text-slate-500 italic font-semibold mt-1">
+              <p
+                className="text-[10px] text-slate-500 italic font-semibold mt-1"
+                style={{ fontSize: "11px", fontStyle: "italic", fontWeight: "600", color: "#64748b", marginTop: "12px" }}
+              >
                 Percentages calculated vs each agent's Total calls (CALL_STATUS_RAW).
               </p>
             </div>
