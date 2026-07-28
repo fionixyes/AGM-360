@@ -242,7 +242,7 @@ export default function HRToolsDashboard({ token, supervisorName, supervisorEmai
   const [itSignatureBase64, setItSignatureBase64] = useState<string | null>(null);
 
   // SETTINGS MODALS & REASON CREATOR STATE
-  const [ccManagerType, setCcManagerType] = useState<"deactivation" | "disciplinary" | "termination" | null>(null);
+  const [ccManagerType, setCcManagerType] = useState<"deactivation" | "disciplinary" | "termination" | "coaching" | null>(null);
   const [newCcEmailAddr, setNewCcEmailAddr] = useState("");
   const [newCcEmailName, setNewCcEmailName] = useState("");
   const [newReasonName, setNewReasonName] = useState("");
@@ -282,6 +282,7 @@ export default function HRToolsDashboard({ token, supervisorName, supervisorEmai
   // Coaching Email Form States
   const [coachingToEmail, setCoachingToEmail] = useState("");
   const [coachingCcEmail, setCoachingCcEmail] = useState("");
+  const [newCoachingCcInput, setNewCoachingCcInput] = useState("");
   const [coachingSubject, setCoachingSubject] = useState("QC Coaching Follow-Up - {{RepName}}");
   const [coachingSaves, setCoachingSaves] = useState("");
   const [coachingCancellations, setCoachingCancellations] = useState("");
@@ -866,7 +867,7 @@ export default function HRToolsDashboard({ token, supervisorName, supervisorEmai
     setCoachingToEmail(rep.corporateEmail || rep.email || "");
     
     // Pre-populate CC with logged-in supervisor email and custom QC cc defaults
-    const coachingCcs = ccLists.disciplinary.map(c => c.email).join(", ");
+    const coachingCcs = (ccLists.coaching || []).map(c => c.email).join(", ");
     setCoachingCcEmail(coachingCcs ? `${supervisorEmail}, ${coachingCcs}` : supervisorEmail);
     
     let defaultSubject = `QC Evaluations Coaching Follow-Up - ${rep.name}`;
@@ -1043,22 +1044,221 @@ export default function HRToolsDashboard({ token, supervisorName, supervisorEmai
     return html;
   };
 
+  const generatePreCoachingNoticeHTML = (
+    repName: string,
+    department: string,
+    selectedFeedbacks: any[],
+    docUrl: string | null,
+    startDate?: string,
+    endDate?: string,
+    notes?: string
+  ) => {
+    const signatureHtml = signatureBase64
+      ? `<img src="cid:signature" alt="Supervisor Signature" style="max-width:200px; max-height:80px; margin-top:10px; display:block;" />`
+      : "";
+
+    // Google Doc Report Link Block
+    let docLinkHtml = "";
+    if (docUrl) {
+      docLinkHtml = `
+        <!-- Extracted Evaluation Google Doc Attachment Banner -->
+        <table width="100%" cellpadding="0" cellspacing="0" border="0" style="background: linear-gradient(135deg, #eff6ff 0%, #dbeafe 100%); border: 1.5px solid #3b82f6; border-radius: 12px; margin: 25px 0; box-shadow: 0 2px 4px rgba(59,130,246,0.08);">
+          <tr>
+            <td style="padding: 20px; font-family: Arial, Helvetica, sans-serif;">
+              <table width="100%" cellpadding="0" cellspacing="0" border="0">
+                <tr>
+                  <td style="vertical-align: top;">
+                    <p style="font-size: 15px; color: #1e40af; margin: 0 0 6px 0; font-weight: 700;">
+                      📄 Extracted QC Evaluation Report (Google Doc)
+                    </p>
+                    <p style="font-size: 13px; color: #1e3a8a; margin: 0 0 14px 0; line-height: 1.5;">
+                      The complete extracted evaluation document with itemized scores, verbatim call notes, and compliance details has been generated in Google Docs and linked below:
+                    </p>
+                    <a href="${docUrl}" target="_blank" style="display: inline-block; background-color: #2563eb; color: #ffffff; text-decoration: none; font-size: 13px; font-weight: 700; padding: 10px 22px; border-radius: 8px; box-shadow: 0 2px 4px rgba(37,99,235,0.25);">
+                      🔗 Open Extracted Evaluation Document
+                    </a>
+                  </td>
+                </tr>
+              </table>
+            </td>
+          </tr>
+        </table>
+      `;
+    }
+
+    // Additional Notes / Agenda
+    let notesHtml = "";
+    if (notes && notes.trim()) {
+      notesHtml = `
+        <!-- Session Notes / Directives -->
+        <table width="100%" cellpadding="0" cellspacing="0" border="0" style="background-color: #fefce8; border-left: 4px solid #eab308; border-radius: 8px; margin: 20px 0;">
+          <tr>
+            <td style="padding: 18px; font-family: Arial, Helvetica, sans-serif;">
+              <p style="font-size: 12px; color: #854d0e; margin: 0 0 6px 0; font-weight: 800; text-transform: uppercase; letter-spacing: 0.5px;">Coaching Agenda & Directives:</p>
+              <p style="font-size: 14px; color: #334155; margin: 0; line-height: 1.6;">${notes.trim().replace(/\n/g, "<br>")}</p>
+            </td>
+          </tr>
+        </table>
+      `;
+    }
+
+    return `<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+</head>
+<body style="margin: 0; padding: 0; font-family: Arial, Helvetica, sans-serif; background-color: #f1f5f9;">
+  <table width="100%" cellpadding="0" cellspacing="0" border="0" style="background-color: #f1f5f9; padding: 30px 10px;">
+    <tr>
+      <td align="center">
+        <table width="620" cellpadding="0" cellspacing="0" border="0" style="background-color: #ffffff; border-radius: 16px; box-shadow: 0 10px 25px -5px rgba(0,0,0,0.1); overflow: hidden; border: 1px solid #e2e8f0;">
+          
+          <!-- Indigo-Purple Gradient Header Banner -->
+          <tr>
+            <td style="background: linear-gradient(135deg, #1e1b4b 0%, #3730a3 50%, #4f46e5 100%); padding: 32px 28px; text-align: center;">
+              <table width="100%" cellpadding="0" cellspacing="0" border="0">
+                <tr>
+                  <td align="center">
+                    <span style="background-color: rgba(255,255,255,0.15); color: #e0e7ff; font-size: 11px; font-weight: 800; text-transform: uppercase; letter-spacing: 1.5px; padding: 4px 12px; border-radius: 20px; border: 1px solid rgba(255,255,255,0.25);">
+                      Notice &bull; Scheduled Feedback Session
+                    </span>
+                    <h1 style="color: #ffffff; margin: 14px 0 6px 0; font-size: 22px; font-weight: 800; font-family: Arial, Helvetica, sans-serif; letter-spacing: -0.3px;">
+                      QC Coaching Session Notice
+                    </h1>
+                    <p style="color: #c7d2fe; margin: 0; font-size: 13px; font-family: Arial, Helvetica, sans-serif; font-weight: 500;">
+                      Quality Control Performance Review &amp; Compliance Sync
+                    </p>
+                  </td>
+                </tr>
+              </table>
+            </td>
+          </tr>
+
+          <!-- Main Notice Body -->
+          <tr>
+            <td style="padding: 36px 30px; font-family: Arial, Helvetica, sans-serif;">
+              <p style="font-size: 16px; color: #0f172a; margin: 0 0 18px 0; font-weight: 700;">
+                Hello ${repName},
+              </p>
+
+              <p style="font-size: 14px; color: #334155; margin: 0 0 18px 0; line-height: 1.7;">
+                Please be advised that we have scheduled an upcoming <strong>QC Coaching Feedback Session</strong> to review your recent Quality Control (QC) evaluations on the floor.
+              </p>
+
+              <p style="font-size: 14px; color: #334155; margin: 0 0 24px 0; line-height: 1.7;">
+                We will sync up shortly to review call recordings, outline quality improvements, analyze areas of opportunity (AOO), and clarify compliance standards to support your performance in <strong>${department}</strong>.
+              </p>
+
+              <!-- Session Details Summary Card -->
+              <table width="100%" cellpadding="0" cellspacing="0" border="0" style="background-color: #f8fafc; border: 1px solid #e2e8f0; border-radius: 12px; margin: 20px 0;">
+                <tr>
+                  <td style="padding: 20px; font-family: Arial, Helvetica, sans-serif;">
+                    <p style="font-size: 11px; color: #64748b; font-weight: 800; text-transform: uppercase; letter-spacing: 0.8px; margin: 0 0 12px 0;">
+                      Session Details
+                    </p>
+                    <table width="100%" cellpadding="0" cellspacing="0" border="0">
+                      <tr>
+                        <td width="50%" style="padding-bottom: 8px; font-size: 13px; color: #334155;">
+                          <strong>Representative:</strong> ${repName}
+                        </td>
+                        <td width="50%" style="padding-bottom: 8px; font-size: 13px; color: #334155;">
+                          <strong>Department:</strong> ${department}
+                        </td>
+                      </tr>
+                      <tr>
+                        <td width="50%" style="padding-bottom: 8px; font-size: 13px; color: #334155;">
+                          <strong>Supervisor / Coach:</strong> ${supervisorName}
+                        </td>
+                        <td width="50%" style="padding-bottom: 8px; font-size: 13px; color: #334155;">
+                          <strong>Evaluations Selected:</strong> ${selectedFeedbacks.length}
+                        </td>
+                      </tr>
+                      ${startDate && endDate ? `
+                      <tr>
+                        <td colspan="2" style="font-size: 13px; color: #334155;">
+                          <strong>Evaluation Period:</strong> ${startDate} to ${endDate}
+                        </td>
+                      </tr>` : ""}
+                    </table>
+                  </td>
+                </tr>
+              </table>
+
+              ${docLinkHtml}
+
+              ${notesHtml}
+
+              <p style="font-size: 14px; color: #475569; margin: 28px 0 0 0; line-height: 1.6;">
+                If you have any questions prior to our meeting, please let me know.
+              </p>
+            </td>
+          </tr>
+
+          <!-- Regards & Signature -->
+          <tr>
+            <td style="background-color: #f8fafc; padding: 28px 30px; border-top: 1px solid #e2e8f0; font-family: Arial, Helvetica, sans-serif;">
+              <p style="font-size: 13px; color: #64748b; margin: 0 0 4px 0; font-style: italic;">Best regards,</p>
+              <p style="font-size: 16px; color: #0f172a; margin: 0 0 4px 0; font-weight: 700;">${supervisorName}</p>
+              ${signatureHtml}
+            </td>
+          </tr>
+
+          <!-- Fine-Print Footer -->
+          <tr>
+            <td style="background-color: #f1f5f9; padding: 16px; text-align: center; border-top: 1px solid #e2e8f0;">
+              <p style="margin: 0; font-size: 11px; color: #94a3b8; font-family: Arial, Helvetica, sans-serif;">
+                AGM Quality Assurance &bull; Automated Pre-Coaching Notification System
+              </p>
+            </td>
+          </tr>
+
+        </table>
+      </td>
+    </tr>
+  </table>
+</body>
+</html>`;
+  };
+
   const handleSendPreCoachingNotice = async () => {
     const rep = getCoachingSelectedRep();
-    if (!rep) return;
+    if (!rep) {
+      onAlert("Please select a candidate representative first.", "info");
+      return;
+    }
 
     setLoading(true);
     try {
+      const selectedFeedbacks = coachingFeedbacks.filter((_, idx) => selectedQCItems.includes(idx));
+      
+      // Auto-generate Google Doc for extracted evaluation if not already generated
+      let generatedDocUrl = coachingDocUrl;
+      if (!generatedDocUrl && selectedFeedbacks.length > 0 && coachingIncludeDoc) {
+        try {
+          generatedDocUrl = await createCoachingReportDoc(
+            rep.name,
+            supervisorName,
+            selectedFeedbacks,
+            coachingDepartment,
+            token
+          );
+          setCoachingDocUrl(generatedDocUrl);
+        } catch (docErr: any) {
+          console.warn("Notice doc generation warning:", docErr);
+        }
+      }
+
       const subject = `Notice: Scheduled QC Feedback Session - ${rep.name}`;
-      const noticeBody = `
-        <div style="font-family: sans-serif; max-width: 600px; margin: 0 auto; padding: 20px; border: 1px solid #e2e8f0; border-radius: 12px;">
-          <h3 style="color: #4f46e5; margin-top: 0;">QC Coaching Session Notice</h3>
-          <p>Hello <b>${rep.name}</b>,</p>
-          <p>Please be advised that we have scheduled a coaching session to review your recent QC evaluations on the floor.</p>
-          <p>We will synch up shortly to review recordings, outline quality improvements, and clarify compliance standards.</p>
-          <p>Best regards,<br><b>${supervisorName}</b></p>
-        </div>
-      `;
+      const noticeBody = generatePreCoachingNoticeHTML(
+        rep.name,
+        coachingDepartment,
+        selectedFeedbacks,
+        generatedDocUrl,
+        coachingStartDate,
+        coachingEndDate,
+        coachingNotes
+      );
 
       await sendGmailHTML(
         supervisorName,
@@ -1066,7 +1266,9 @@ export default function HRToolsDashboard({ token, supervisorName, supervisorEmai
         subject,
         noticeBody,
         token,
-        coachingCcEmail
+        coachingCcEmail,
+        undefined,
+        signatureBase64
       );
 
       // Log pre-coaching notice email to master sheet
@@ -1077,10 +1279,10 @@ export default function HRToolsDashboard({ token, supervisorName, supervisorEmai
           repName: rep.name,
           emailType: "Pre-Coaching Notice",
           warningType: "QC Pre-Coaching Notice",
-          details: `Pre-Coaching feedback huddle announcement set for representative.`,
+          details: `Pre-Coaching feedback session notice sent for ${selectedFeedbacks.length} evaluation(s). ${generatedDocUrl ? `Attached Doc: ${generatedDocUrl}` : ""}`,
           sentTo: coachingToEmail,
           cc: coachingCcEmail,
-          hasAttachment: "No"
+          hasAttachment: generatedDocUrl ? "Yes" : "No"
         },
         token
       );
@@ -1091,6 +1293,37 @@ export default function HRToolsDashboard({ token, supervisorName, supervisorEmai
     } finally {
       setLoading(false);
     }
+  };
+
+  const handlePreCoachingNoticePreview = () => {
+    const rep = getCoachingSelectedRep();
+    if (!rep) {
+      onAlert("Please select a candidate representative first.", "info");
+      return;
+    }
+    const selectedFeedbacks = coachingFeedbacks.filter((_, idx) => selectedQCItems.includes(idx));
+    
+    // In preview mode use existing or mock Google Doc URL if option enabled
+    const mockOrRealDocUrl = coachingIncludeDoc
+      ? (coachingDocUrl || "https://docs.google.com/document/d/mock-coaching-report-doc-id/edit")
+      : null;
+
+    let renderedHtml = generatePreCoachingNoticeHTML(
+      rep.name,
+      coachingDepartment,
+      selectedFeedbacks,
+      mockOrRealDocUrl,
+      coachingStartDate,
+      coachingEndDate,
+      coachingNotes
+    );
+
+    if (signatureBase64) {
+      renderedHtml = renderedHtml.replace(/src="cid:signature"/g, `src="${signatureBase64}"`);
+    }
+
+    setPreviewHtml(renderedHtml);
+    setShowCoachingPreviewModal(true);
   };
 
   const handleCoachingEmailPreview = () => {
@@ -2073,9 +2306,10 @@ export default function HRToolsDashboard({ token, supervisorName, supervisorEmai
   };
 
   // Helper mapped CC type string
-  function ccCcRefMappedHelper(typeStr: string): "deactivation" | "disciplinary" | "termination" {
+  function ccCcRefMappedHelper(typeStr: string): "deactivation" | "disciplinary" | "termination" | "coaching" {
     if (typeStr === "deactivation") return "deactivation";
     if (typeStr === "disciplinary") return "disciplinary";
+    if (typeStr === "coaching") return "coaching";
     return "termination";
   }
 
@@ -3725,41 +3959,114 @@ export default function HRToolsDashboard({ token, supervisorName, supervisorEmai
                     />
                   </div>
 
-                  <div className="flex flex-col gap-1">
-                    <label className="text-[10px] uppercase font-bold text-slate-400">CC Addresses (comma separated):</label>
-                    <input
-                      type="text"
-                      value={coachingCcEmail}
-                      onChange={(e) => setCoachingCcEmail(e.target.value)}
-                      className="p-2 border rounded-xl text-xs dark:bg-slate-950 font-bold text-slate-600"
-                    />
-                    {ccLists.coaching && ccLists.coaching.length > 0 && (
-                      <div className="flex items-center gap-1.5 mt-1 flex-wrap">
-                        <span className="text-[10px] text-slate-500 font-bold uppercase">Quick add CC:</span>
+                  <div className="flex flex-col gap-2 bg-slate-50 dark:bg-slate-900/60 p-3 rounded-2xl border border-slate-200 dark:border-slate-800">
+                    <div className="flex items-center justify-between">
+                      <label className="text-[10px] uppercase font-bold text-slate-500 dark:text-slate-400 flex items-center gap-1">
+                        <i className="fas fa-at text-sky-500" /> CC Recipients ({coachingCcEmail ? coachingCcEmail.split(",").map(s => s.trim()).filter(Boolean).length : 0})
+                      </label>
+                      {ccLists.coaching && ccLists.coaching.length > 0 && (
                         <select
                           onChange={(e) => {
                             const val = e.target.value;
                             if (!val) return;
-                            if (coachingCcEmail) {
-                              const parts = coachingCcEmail.split(",").map(p => p.trim()).filter(Boolean);
-                              if (!parts.includes(val)) parts.push(val);
-                              setCoachingCcEmail(parts.join(", "));
-                            } else {
-                              setCoachingCcEmail(val);
-                            }
+                            const parts = coachingCcEmail ? coachingCcEmail.split(",").map(p => p.trim()).filter(Boolean) : [];
+                            if (!parts.includes(val)) parts.push(val);
+                            setCoachingCcEmail(parts.join(", "));
                             e.target.value = "";
                           }}
-                          className="p-1 px-2 border rounded-lg text-[10px] bg-slate-50 dark:bg-slate-900 cursor-pointer text-slate-650 font-bold focus:outline-none"
+                          className="p-1 px-2 border rounded-lg text-[10px] bg-white dark:bg-slate-950 cursor-pointer text-slate-700 dark:text-slate-300 font-bold focus:outline-none border-slate-300 dark:border-slate-700"
                         >
-                          <option value="">-- Choose CC to append --</option>
+                          <option value="">+ Add from Saved CC List</option>
                           {ccLists.coaching.map((item, idx) => (
                             <option key={idx} value={item.email}>
                               {item.name ? `${item.name} (${item.email})` : item.email}
                             </option>
                           ))}
                         </select>
+                      )}
+                    </div>
+
+                    {/* Active CC Badges/Chips with Remove buttons */}
+                    {coachingCcEmail && coachingCcEmail.split(",").map(s => s.trim()).filter(Boolean).length > 0 ? (
+                      <div className="flex flex-wrap gap-1.5 p-2 bg-white dark:bg-slate-950 rounded-xl border border-slate-200 dark:border-slate-800 max-h-28 overflow-y-auto">
+                        {coachingCcEmail.split(",").map(s => s.trim()).filter(Boolean).map((email, idx) => (
+                          <span
+                            key={idx}
+                            className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-semibold bg-sky-50 dark:bg-sky-950/60 text-sky-700 dark:text-sky-300 border border-sky-200 dark:border-sky-800/80 group"
+                          >
+                            <span>{email}</span>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                const parts = coachingCcEmail.split(",").map(p => p.trim()).filter(Boolean);
+                                const filtered = parts.filter(p => p !== email);
+                                setCoachingCcEmail(filtered.join(", "));
+                              }}
+                              className="text-sky-400 hover:text-red-500 font-bold text-xs p-0.5 leading-none transition-colors cursor-pointer rounded hover:bg-red-50 dark:hover:bg-red-950/40"
+                              title={`Remove ${email}`}
+                            >
+                              ✕
+                            </button>
+                          </span>
+                        ))}
+                      </div>
+                    ) : (
+                      <div className="text-[11px] text-slate-400 italic px-1">
+                        No CC recipients added yet.
                       </div>
                     )}
+
+                    {/* Add Custom CC Email Input & Button */}
+                    <div className="flex gap-1.5 mt-1">
+                      <input
+                        type="email"
+                        placeholder="Add CC email address..."
+                        value={newCoachingCcInput}
+                        onChange={(e) => setNewCoachingCcInput(e.target.value)}
+                        onKeyDown={(e) => {
+                          if (e.key === "Enter" || e.key === ",") {
+                            e.preventDefault();
+                            const val = newCoachingCcInput.replace(/,/g, "").trim();
+                            if (val) {
+                              const parts = coachingCcEmail ? coachingCcEmail.split(",").map(p => p.trim()).filter(Boolean) : [];
+                              if (!parts.includes(val)) parts.push(val);
+                              setCoachingCcEmail(parts.join(", "));
+                              setNewCoachingCcInput("");
+                            }
+                          }
+                        }}
+                        className="flex-1 p-2 border rounded-xl text-xs dark:bg-slate-950 font-bold border-slate-300 dark:border-slate-700"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const val = newCoachingCcInput.replace(/,/g, "").trim();
+                          if (val) {
+                            const parts = coachingCcEmail ? coachingCcEmail.split(",").map(p => p.trim()).filter(Boolean) : [];
+                            if (!parts.includes(val)) parts.push(val);
+                            setCoachingCcEmail(parts.join(", "));
+                            setNewCoachingCcInput("");
+                          }
+                        }}
+                        className="px-3.5 py-2 bg-sky-500 hover:bg-sky-600 text-slate-950 font-bold text-xs rounded-xl transition-all cursor-pointer shrink-0"
+                      >
+                        <i className="fas fa-plus mr-1" /> Add CC
+                      </button>
+                    </div>
+
+                    {/* Manual Direct Editing Toggle */}
+                    <details className="mt-1">
+                      <summary className="text-[10px] text-slate-400 hover:text-slate-600 dark:hover:text-slate-300 cursor-pointer font-bold select-none">
+                        ⚙️ Edit raw comma-separated list directly
+                      </summary>
+                      <input
+                        type="text"
+                        value={coachingCcEmail}
+                        onChange={(e) => setCoachingCcEmail(e.target.value)}
+                        placeholder="email1@domain.com, email2@domain.com"
+                        className="w-full mt-1 p-2 border rounded-xl text-xs dark:bg-slate-950 font-mono text-slate-600 dark:text-slate-300 border-slate-300 dark:border-slate-700"
+                      />
+                    </details>
                   </div>
 
                   <div className="flex flex-col gap-1">
@@ -3934,14 +4241,24 @@ export default function HRToolsDashboard({ token, supervisorName, supervisorEmai
 
               {/* Action Buttons */}
               <div className="border-t pt-4 flex flex-col md:flex-row md:justify-between items-center gap-3">
-                <button
-                  type="button"
-                  onClick={handleSendPreCoachingNotice}
-                  disabled={loading}
-                  className="w-full md:w-auto py-2.5 px-6 border border-slate-350 hover:bg-slate-50 text-slate-700 font-bold text-xs uppercase rounded-xl"
-                >
-                  <i className="fas fa-bell text-yellow-500 mr-1" /> Send Pre-Coaching Notice
-                </button>
+                <div className="w-full md:w-auto flex flex-col sm:flex-row gap-2">
+                  <button
+                    type="button"
+                    onClick={handlePreCoachingNoticePreview}
+                    disabled={loading}
+                    className="py-2.5 px-4 border border-indigo-300 dark:border-indigo-800 text-indigo-600 dark:text-indigo-400 hover:bg-indigo-50 dark:hover:bg-indigo-950/30 text-xs font-bold uppercase rounded-xl transition-all flex items-center justify-center gap-1.5 cursor-pointer"
+                  >
+                    <i className="fas fa-eye text-indigo-500" /> Preview Notice
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleSendPreCoachingNotice}
+                    disabled={loading}
+                    className="py-2.5 px-5 bg-amber-500 hover:bg-amber-600 text-slate-950 font-black text-xs uppercase rounded-xl transition-all shadow-md flex items-center justify-center gap-1.5 cursor-pointer"
+                  >
+                    <i className="fas fa-bell mr-1" /> Send Pre-Coaching Notice
+                  </button>
+                </div>
 
                 <div className="w-full md:w-auto flex flex-col md:flex-row gap-3">
                   <button
@@ -4133,23 +4450,51 @@ export default function HRToolsDashboard({ token, supervisorName, supervisorEmai
         <div className="grid grid-cols-1 md:grid-cols-2 gap-6 animate-fadeIn">
           {/* CC Emails config cards */}
           <div className="bg-white dark:bg-slate-910 p-5 rounded-2xl border space-y-4">
-            <h4 className="text-sm font-bold border-b pb-2 text-slate-800"><i className="fas fa-envelope-open-text" /> Managed CC Rules configuration whitelists</h4>
-            <div className="flex flex-col gap-2.5">
+            <h4 className="text-sm font-bold border-b pb-2 text-slate-800 dark:text-slate-200 flex items-center justify-between">
+              <span className="flex items-center gap-2">
+                <i className="fas fa-envelope-open-text text-indigo-500" /> Managed CC Rules Whitelists
+              </span>
+            </h4>
+
+            {/* Dropdown List in Setup for selecting CC category */}
+            <div className="flex flex-col gap-1.5 bg-slate-50 dark:bg-slate-900 p-3 rounded-xl border border-slate-200 dark:border-slate-800">
+              <label className="text-[10px] uppercase font-bold text-slate-500 dark:text-slate-400">
+                Select CC Category Dropdown List to Add/Remove:
+              </label>
+              <select
+                value={ccManagerType || ""}
+                onChange={(e) => {
+                  const val = e.target.value;
+                  setCcManagerType(val ? (val as any) : null);
+                }}
+                className="p-2 border rounded-xl text-xs font-bold bg-white dark:bg-slate-950 text-slate-800 dark:text-slate-200 border-slate-300 dark:border-slate-700 cursor-pointer focus:outline-none"
+              >
+                <option value="">-- Select CC Category --</option>
+                <option value="coaching">Pre Coaching Notice CC List</option>
+                <option value="disciplinary">Disciplinary Warning CC List</option>
+                <option value="termination">Termination Templates CC List</option>
+                <option value="deactivation">Credentials Deactivation CC List</option>
+              </select>
+            </div>
+
+            <div className="flex flex-col gap-2">
               {[
+                { type: "coaching", label: "Pre Coaching Notice CC List" },
                 { type: "disciplinary", label: "Disciplinary Warning rules CC lists" },
                 { type: "termination", label: "Termination templates rules CC lists" },
                 { type: "deactivation", label: "Credentials deactivation notice rules CC lists" }
               ].map(item => (
                 <button
                   key={item.type}
-                  onClick={() => {
-                    setCcManagerType(item.type as any);
-                    // loads list
-                  }}
-                  className="p-3.5 border rounded-xl text-left font-bold flex justify-between items-center bg-slate-50 hover:bg-slate-100 transition text-xs text-slate-700"
+                  onClick={() => setCcManagerType(item.type as any)}
+                  className="p-3.5 border rounded-xl text-left font-bold flex justify-between items-center bg-slate-50 hover:bg-slate-100 dark:bg-slate-900 dark:hover:bg-slate-850 transition text-xs text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-800 cursor-pointer"
                 >
-                  <span>{item.label}</span>
-                  <span className="text-[10px] bg-slate-200 p-1 px-3.5 rounded-full">Explore rule</span>
+                  <span className="flex items-center gap-2">
+                    <i className="fas fa-at text-sky-500" /> {item.label}
+                  </span>
+                  <span className="text-[10px] bg-indigo-50 dark:bg-indigo-950 text-indigo-600 dark:text-indigo-400 border border-indigo-200 dark:border-indigo-800 p-1 px-3 rounded-full font-bold">
+                    {(ccLists[ccCcRefMappedHelper(item.type)] || []).length} Configured
+                  </span>
                 </button>
               ))}
             </div>
@@ -4167,43 +4512,60 @@ export default function HRToolsDashboard({ token, supervisorName, supervisorEmai
           {/* Popup settings CC Rule Email list manager modal */}
           {ccManagerType && (
             <div className="fixed inset-0 bg-black/60 flex items-center justify-center z-50 p-4">
-              <div className="bg-white rounded-2xl shadow-xl max-w-lg w-full overflow-hidden">
-                <div className="bg-indigo-650 p-4 text-white font-bold flex justify-between items-center capitalize">
-                  <span>Manage CC settings Whitelists: {ccManagerType}</span>
+              <div className="bg-white dark:bg-slate-900 rounded-2xl shadow-xl max-w-lg w-full overflow-hidden border dark:border-slate-800">
+                <div className="bg-indigo-650 p-4 text-white font-bold flex flex-col sm:flex-row justify-between items-start sm:items-center gap-2">
+                  <div className="flex items-center gap-2">
+                    <span className="text-xs uppercase tracking-wide">Category:</span>
+                    <select
+                      value={ccManagerType}
+                      onChange={(e) => setCcManagerType(e.target.value as any)}
+                      className="p-1.5 px-2.5 rounded-lg bg-indigo-800 text-white font-bold text-xs border border-indigo-400 focus:outline-none cursor-pointer"
+                    >
+                      <option value="coaching">Pre Coaching Notice CC List</option>
+                      <option value="disciplinary">Disciplinary Warning CC List</option>
+                      <option value="termination">Termination Templates CC List</option>
+                      <option value="deactivation">Credentials Deactivation CC List</option>
+                    </select>
+                  </div>
                   <button type="button" onClick={() => setCcManagerType(null)} className="text-white/80 hover:text-white hover:scale-110 active:scale-95 transition-all text-lg font-bold cursor-pointer inline-flex items-center justify-center p-1 rounded-full hover:bg-white/10" title="Close">✕</button>
                 </div>
                 <div className="p-6 space-y-4 text-xs text-left">
-                  <div className="flex gap-2.5 items-end">
+                  <div className="flex gap-2.5 items-end bg-slate-50 dark:bg-slate-950 p-3 rounded-xl border border-slate-200 dark:border-slate-800">
                     <div className="flex-1 flex flex-col gap-1">
-                      <label className="text-[9px] uppercase font-bold text-slate-400">Email Address *:</label>
-                      <input type="email" required value={newCcEmailAddr} onChange={e => setNewCcEmailAddr(e.target.value)} className="p-2 border rounded-xl" />
+                      <label className="text-[9px] uppercase font-bold text-slate-500 dark:text-slate-400">Email Address *:</label>
+                      <input type="email" required value={newCcEmailAddr} onChange={e => setNewCcEmailAddr(e.target.value)} className="p-2 border rounded-xl text-xs dark:bg-slate-900 border-slate-300 dark:border-slate-700 font-bold" placeholder="name@company.com" />
                     </div>
                     <div className="flex-1 flex flex-col gap-1">
-                      <label className="text-[9px] uppercase font-bold text-slate-400">Description tag:</label>
-                      <input type="text" value={newCcEmailName} onChange={e => setNewCcEmailName(e.target.value)} className="p-2 border rounded-xl" placeholder="e.g. HR Distro" />
+                      <label className="text-[9px] uppercase font-bold text-slate-500 dark:text-slate-400">Description tag:</label>
+                      <input type="text" value={newCcEmailName} onChange={e => setNewCcEmailName(e.target.value)} className="p-2 border rounded-xl text-xs dark:bg-slate-900 border-slate-300 dark:border-slate-700" placeholder="e.g. Ops Distro" />
                     </div>
-                    <button onClick={handleAddNewCcEmail} className="py-2.5 px-4 bg-indigo-600 text-white font-bold rounded-xl">Add</button>
+                    <button onClick={handleAddNewCcEmail} className="py-2 px-4 bg-indigo-600 hover:bg-indigo-700 text-white font-bold rounded-xl transition cursor-pointer">Add</button>
                   </div>
 
-                  <div className="border rounded-xl overflow-hidden max-h-56 overflow-y-auto">
+                  <div className="border border-slate-200 dark:border-slate-800 rounded-xl overflow-hidden max-h-56 overflow-y-auto">
                     <table className="min-w-full text-xs text-left">
-                      <thead className="bg-slate-100 uppercase text-[9px] font-black tracking-widest text-slate-500">
+                      <thead className="bg-slate-100 dark:bg-slate-800 uppercase text-[9px] font-black tracking-widest text-slate-500 dark:text-slate-400">
                         <tr>
                           <th className="p-2.5">Email configured</th>
-                          <th className="p-2.5">Category</th>
-                          <th className="p-2.5 text-center">Discard</th>
+                          <th className="p-2.5">Category Tag</th>
+                          <th className="p-2.5 text-center">Action</th>
                         </tr>
                       </thead>
-                      <tbody className="divide-y font-semibold">
+                      <tbody className="divide-y divide-slate-200 dark:divide-slate-800 font-semibold text-slate-700 dark:text-slate-300">
                         {(ccLists[ccCcRefMappedHelper(ccManagerType)] || []).map((c, i) => (
-                          <tr key={i}>
-                            <td className="p-2.5">{c.email}</td>
+                          <tr key={i} className="hover:bg-slate-50 dark:hover:bg-slate-850">
+                            <td className="p-2.5 font-bold">{c.email}</td>
                             <td className="p-2.5 text-slate-400">{c.name || "Default"}</td>
                             <td className="p-2.5 text-center">
-                              <button onClick={() => handleDeleteCcEmail(c.email)} className="text-red-500 font-bold hover:underline">Remove</button>
+                              <button onClick={() => handleDeleteCcEmail(c.email)} className="text-red-500 hover:text-red-700 font-bold hover:underline cursor-pointer">Remove</button>
                             </td>
                           </tr>
                         ))}
+                        {(ccLists[ccCcRefMappedHelper(ccManagerType)] || []).length === 0 && (
+                          <tr>
+                            <td colSpan={3} className="p-4 text-center text-slate-400 italic">No CC emails configured for this rule yet.</td>
+                          </tr>
+                        )}
                       </tbody>
                     </table>
                   </div>

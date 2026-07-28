@@ -2431,7 +2431,7 @@ export async function getCcEmails(emailType: string, token: string): Promise<{ s
     } else if (emailType === "termination") {
       sheetName = "Termination CC Emails";
     } else if (emailType === "coaching") {
-      sheetName = "Coaching CC Emails";
+      sheetName = "Pre Coaching Notice CC Emails";
     } else {
       sheetName = `${emailType.charAt(0).toUpperCase()}${emailType.slice(1)} CC Emails`;
     }
@@ -2449,6 +2449,8 @@ export async function getCcEmails(emailType: string, token: string): Promise<{ s
       if (emailType === "deactivation") {
         defaultRows.push(["ops@agmarketingflorida.com", "Ops Distro", "Yes"]);
         defaultRows.push(["it@agmarketingflorida.com", "IT Department", "Yes"]);
+      } else if (emailType === "coaching") {
+        defaultRows.push(["ops@agmarketingflorida.com", "Ops Distro", "Yes"]);
       } else {
         defaultRows.push(["hr@agmarketingflorida.com", "HR Department", "Yes"]);
       }
@@ -2482,10 +2484,12 @@ export async function getCcEmails(emailType: string, token: string): Promise<{ s
   }
 }
 
-export async function addCcEmail(emailType: "deactivation" | "disciplinary" | "termination", email: string, name: string, isDefault: boolean, token: string): Promise<{ success: boolean; message?: string; error?: string }> {
+export async function addCcEmail(emailType: "deactivation" | "disciplinary" | "termination" | "coaching", email: string, name: string, isDefault: boolean, token: string): Promise<{ success: boolean; message?: string; error?: string }> {
   try {
     const sheetName = emailType === "deactivation" ? "Deactivation CC Emails" :
-                      emailType === "disciplinary" ? "Disciplinary CC Emails" : "Termination CC Emails";
+                      emailType === "disciplinary" ? "Disciplinary CC Emails" :
+                      emailType === "termination" ? "Termination CC Emails" :
+                      "Pre Coaching Notice CC Emails";
 
     await ensureSheetAndHeaders(
       REFUND_ESCALATION_SHEET_ID,
@@ -2510,10 +2514,12 @@ export async function addCcEmail(emailType: "deactivation" | "disciplinary" | "t
   }
 }
 
-export async function deleteCcEmail(emailType: "deactivation" | "disciplinary" | "termination", email: string, token: string): Promise<{ success: boolean; message?: string; error?: string }> {
+export async function deleteCcEmail(emailType: "deactivation" | "disciplinary" | "termination" | "coaching", email: string, token: string): Promise<{ success: boolean; message?: string; error?: string }> {
   try {
     const sheetName = emailType === "deactivation" ? "Deactivation CC Emails" :
-                      emailType === "disciplinary" ? "Disciplinary CC Emails" : "Termination CC Emails";
+                      emailType === "disciplinary" ? "Disciplinary CC Emails" :
+                      emailType === "termination" ? "Termination CC Emails" :
+                      "Pre Coaching Notice CC Emails";
 
     const data = await getSheetValues(REFUND_ESCALATION_SHEET_ID, `${sheetName}!A1:C100`, token);
     if (!data || data.length < 2) {
