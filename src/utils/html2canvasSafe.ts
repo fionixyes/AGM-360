@@ -2,18 +2,32 @@ import html2canvas, { Options } from "html2canvas";
 
 export function parseOklchAndConvertToRgb(oklchStr: string): string {
   try {
-    const content = oklchStr.trim().slice(6, -1);
-    const [colorPart, alphaPart] = content.split("/").map(s => s.trim());
+    const regex = /oklch\(\s*([\d.]+%?)\s+([\d.]+%?)\s+([\d.]+(?:deg|rad|turn)?)(?:\s*\/\s*([\d.]+%?))?\s*\)/i;
+    const match = oklchStr.match(regex);
+    if (!match) return "rgb(15, 23, 42)";
 
-    const parts = colorPart.trim().split(/\s+/).map(Number);
-    if (parts.length < 3 || parts.some(isNaN)) {
-      return "rgb(100, 100, 100)";
+    const rawL = match[1];
+    const rawC = match[2];
+    const rawH = match[3];
+    const rawA = match[4];
+
+    const L = rawL.endsWith("%") ? parseFloat(rawL) / 100 : parseFloat(rawL);
+    const C = rawC.endsWith("%") ? (parseFloat(rawC) / 100) * 0.4 : parseFloat(rawC);
+
+    let H = 0;
+    if (rawH.endsWith("deg")) H = parseFloat(rawH);
+    else if (rawH.endsWith("rad")) H = parseFloat(rawH) * (180 / Math.PI);
+    else if (rawH.endsWith("turn")) H = parseFloat(rawH) * 360;
+    else H = parseFloat(rawH) || 0;
+
+    let A = 1;
+    if (rawA !== undefined) {
+      A = rawA.endsWith("%") ? parseFloat(rawA) / 100 : parseFloat(rawA);
     }
 
-    const L = parts[0];
-    const C = parts[1];
-    const H = parts[2];
-    const A = alphaPart !== undefined ? Number(alphaPart) : 1;
+    if (isNaN(L) || isNaN(C) || isNaN(H)) {
+      return "rgb(15, 23, 42)";
+    }
 
     const hRad = (H * Math.PI) / 180;
     const a = C * Math.cos(hRad);
@@ -48,7 +62,7 @@ export function parseOklchAndConvertToRgb(oklchStr: string): string {
       return `rgba(${r}, ${g}, ${blueVal}, ${A})`;
     }
   } catch (err) {
-    return "rgb(100, 100, 100)";
+    return "rgb(15, 23, 42)";
   }
 }
 
@@ -109,6 +123,9 @@ export function patchWindowContextForCanvas(win: any) {
 }
 
 export async function html2canvasSafe(element: HTMLElement, options: Partial<Options> = {}) {
+  const originalGetComputedStyle = window.getComputedStyle;
+  patchWindowContextForCanvas(window);
+
   const mergedOptions: Partial<Options> = {
     scale: 2.5,
     useCORS: true,
@@ -128,12 +145,40 @@ export async function html2canvasSafe(element: HTMLElement, options: Partial<Opt
         }
       });
 
+      const colorProps = [
+        "color",
+        "background-color",
+        "border-color",
+        "border-top-color",
+        "border-right-color",
+        "border-bottom-color",
+        "border-left-color",
+        "outline-color",
+        "box-shadow",
+        "text-decoration-color",
+        "fill",
+        "stroke"
+      ];
+
       const clonedElements = clonedDoc.querySelectorAll("*");
       clonedElements.forEach(item => {
         const htmlEl = item as HTMLElement;
         const inlineStyle = htmlEl.getAttribute("style");
         if (inlineStyle && inlineStyle.includes("oklch")) {
           htmlEl.setAttribute("style", convertOklchStringToRgb(inlineStyle));
+        }
+
+        if (htmlEl && htmlEl.style && win) {
+          try {
+            const computed = win.getComputedStyle(htmlEl);
+            colorProps.forEach((prop) => {
+              const val = computed.getPropertyValue(prop);
+              if (val && val.includes("oklch")) {
+                const rgbVal = convertOklchStringToRgb(val);
+                htmlEl.style.setProperty(prop, rgbVal, "important");
+              }
+            });
+          } catch (_) {}
         }
       });
 
@@ -158,7 +203,7 @@ export async function html2canvasSafe(element: HTMLElement, options: Partial<Opt
   try {
     return await html2canvas(element, mergedOptions);
   } finally {
-    // Clean up any stray html2canvas containers or iframes left on document body
+    window.getComputedStyle = originalGetComputedStyle;
     try {
       const containers = document.querySelectorAll(".html2canvas-container");
       containers.forEach(c => c.remove());

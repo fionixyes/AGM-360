@@ -1,7 +1,7 @@
 import React, { useState } from "react";
 import { fetchInboundSavesRawData } from "../services/googleService";
 import { calculateInboundSaves, InboundSavesResult } from "../services/inboundSavesHelper";
-import html2canvas from "html2canvas";
+import { html2canvasSafe } from "../utils/html2canvasSafe";
 
 export const TEAM_COLORS_MAP: { [key: string]: { lightBg: string; darkBg: string; textLight: string; textDark: string; borderLight: string; borderDark: string; dotColor: string; hexColor: string; textColor: string } } = {
   InternalCSSV: { // Sharks - Luis (Sky Blue)
@@ -408,20 +408,11 @@ export default function InboundSavesPanel({ token, onAlert }: InboundSavesPanelP
     onAlert("Rendering high-quality image preview via html2canvas...", "info");
 
     try {
-      const canvas = await html2canvas(element, {
+      const canvas = await html2canvasSafe(element, {
         scale: 2,
         useCORS: true,
         backgroundColor: "#ffffff",
         logging: false,
-        onclone: (clonedDoc) => {
-          // Remove any problematic oklch styles from cloned styles if present
-          const clonedStyles = clonedDoc.querySelectorAll("style");
-          clonedStyles.forEach(styleEl => {
-            if (styleEl.textContent && styleEl.textContent.includes("oklch")) {
-              styleEl.textContent = styleEl.textContent.replace(/oklch\([^)]+\)/gi, "#0f172a");
-            }
-          });
-        },
       });
 
       const url = canvas.toDataURL("image/png");

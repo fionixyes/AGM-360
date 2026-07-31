@@ -7,9 +7,9 @@ const DEFAULT_CS_ESCALATION_WEBHOOK_URL = "https://chat.googleapis.com/v1/spaces
 
 const app = express();
 
-// Let Express parse JSON payloads up to 30mb (for attachments and signature images)
-app.use(express.json({ limit: "30mb" }));
-app.use(express.urlencoded({ extended: true, limit: "30mb" }));
+// Let Express parse JSON payloads up to 50mb (for attachments and signature images)
+app.use(express.json({ limit: "50mb" }));
+app.use(express.urlencoded({ extended: true, limit: "50mb" }));
 
 // CORS configuration for local-to-Vercel and iframe requests
 app.use((req, res, next) => {

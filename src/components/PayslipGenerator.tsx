@@ -133,6 +133,7 @@ export const PayslipGenerator: React.FC<PayslipGeneratorProps> = ({
   const [generatingPdfId, setGeneratingPdfId] = useState<string | null>(null);
   const [sendingEmailId, setSendingEmailId] = useState<string | null>(null);
   const [bulkSending, setBulkSending] = useState<boolean>(false);
+  const [bulkProgress, setBulkProgress] = useState<{ current: number; total: number; sent: number; failed: number } | null>(null);
   const [bulkResults, setBulkResults] = useState<{ name: string; email: string; status: "sent" | "failed"; error?: string }[] | null>(null);
 
   // Hidden/Offscreen DOM refs for capturing canvas
@@ -268,7 +269,8 @@ export const PayslipGenerator: React.FC<PayslipGeneratorProps> = ({
       )
     ]);
 
-    const imgData = canvas.toDataURL("image/png");
+    // Use JPEG with 0.82 quality to dramatically compress payload size from ~8MB down to ~150KB
+    const imgData = canvas.toDataURL("image/jpeg", 0.82);
     const pdf = new jsPDF({
       orientation: "portrait",
       unit: "mm",
@@ -281,7 +283,7 @@ export const PayslipGenerator: React.FC<PayslipGeneratorProps> = ({
     const maxImgWidth = pageWidth - margin * 2;
     const imgHeight = (canvas.height * maxImgWidth) / canvas.width;
 
-    pdf.addImage(imgData, "PNG", margin, 15, maxImgWidth, imgHeight);
+    pdf.addImage(imgData, "JPEG", margin, 15, maxImgWidth, imgHeight, undefined, "FAST");
 
     const base64 = pdf.output("datauristring").split(",")[1];
     const cleanRepName = (repName || "Representative").replace(/[\\/:*?"<>|]/g, "").trim();
@@ -417,9 +419,18 @@ export const PayslipGenerator: React.FC<PayslipGeneratorProps> = ({
 
     setBulkSending(true);
     setBulkResults([]);
+    setBulkProgress({ current: 0, total: selectedReps.length, sent: 0, failed: 0 });
     const results: { name: string; email: string; status: "sent" | "failed"; error?: string }[] = [];
 
-    for (const rep of selectedReps) {
+    for (let i = 0; i < selectedReps.length; i++) {
+      const rep = selectedReps[i];
+      setBulkProgress({
+        current: i + 1,
+        total: selectedReps.length,
+        sent: results.filter(r => r.status === "sent").length,
+        failed: results.filter(r => r.status === "failed").length
+      });
+
       if (!rep.email) {
         results.push({ name: rep.name, email: "N/A", status: "failed", error: "Missing email address" });
         setBulkResults([...results]);
@@ -473,12 +484,19 @@ export const PayslipGenerator: React.FC<PayslipGeneratorProps> = ({
         results.push({ name: rep.name, email: rep.email, status: "failed", error: err.message || String(err) });
       }
       setBulkResults([...results]);
+      setBulkProgress({
+        current: i + 1,
+        total: selectedReps.length,
+        sent: results.filter(r => r.status === "sent").length,
+        failed: results.filter(r => r.status === "failed").length
+      });
       // Small pause to comply with rate limits
-      await new Promise(r => setTimeout(r, 600));
+      await new Promise(r => setTimeout(r, 450));
     }
 
     setBulkSending(false);
-    triggerAlert(`Finished sending ${results.filter(r => r.status === "sent").length}/${selectedReps.length} payslips via email.`, "success");
+    const totalSent = results.filter(r => r.status === "sent").length;
+    triggerAlert(`Finished bulk email broadcast! Successfully sent ${totalSent}/${selectedReps.length} payslips.`, "success");
   };
 
   const previewRep = reps.find(r => r.id === previewRepId) || reps[0];
@@ -1006,6 +1024,28 @@ export const PayslipGenerator: React.FC<PayslipGeneratorProps> = ({
               </div>
             </div>
           </div>
+
+          {/* Bulk Live Broadcast Progress Banner */}
+          {bulkSending && bulkProgress && (
+            <div className="bg-indigo-900 text-white p-4 rounded-2xl border border-indigo-700 shadow-md space-y-2">
+              <div className="flex justify-between items-center text-xs font-black uppercase tracking-wider">
+                <span className="flex items-center gap-2">
+                  <i className="fas fa-paper-plane text-indigo-300 animate-bounce" /> Sending Email Broadcast...
+                </span>
+                <span>{bulkProgress.current} / {bulkProgress.total} ({Math.round((bulkProgress.current / bulkProgress.total) * 100)}%)</span>
+              </div>
+              <div className="w-full bg-indigo-950 rounded-full h-2.5 overflow-hidden">
+                <div
+                  className="bg-emerald-400 h-2.5 rounded-full transition-all duration-300"
+                  style={{ width: `${(bulkProgress.current / bulkProgress.total) * 100}%` }}
+                />
+              </div>
+              <div className="flex justify-between text-[11px] font-bold text-indigo-200">
+                <span>✅ Sent: {bulkProgress.sent}</span>
+                {bulkProgress.failed > 0 && <span className="text-red-300 font-black">❌ Failed: {bulkProgress.failed}</span>}
+              </div>
+            </div>
+          )}
 
           {/* Bulk Results Log */}
           {bulkResults && bulkResults.length > 0 && (
