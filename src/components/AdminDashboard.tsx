@@ -111,7 +111,8 @@ export default function AdminDashboard({ token, supervisorName, supervisorEmail,
       // Fetch headers and rows from ADMIN_LOGS sheet
       // Schema: ["ActionType", "Notes", "RepName", "DetailsCode", "Status", "Amount", "OrdersCount", "ReviewNotes", "Timestamp"]
       const data = await getSheetValues(ESCALATION_SPREADSHEET_ID, "ADMIN_LOGS!A1:I300", token);
-      if (!data || data.length < 2) {
+      if (!data) return; // If fetch failed or token expired, keep existing state
+      if (data.length < 2) {
         setAlerts([]);
         return;
       }
@@ -136,7 +137,10 @@ export default function AdminDashboard({ token, supervisorName, supervisorEmail,
       // Show newest first on top of list
       setAlerts(parsed.reverse());
     } catch (err: any) {
-      console.error(err);
+      const errMsg = String(err?.message || err);
+      if (!errMsg.includes("401") && !errMsg.includes("UNAUTHENTICATED")) {
+        console.error("Error fetching ADMIN_LOGS alerts:", err);
+      }
     } finally {
       if (showLoading) setLoadingAlerts(false);
     }

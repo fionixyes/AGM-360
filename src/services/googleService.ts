@@ -135,6 +135,9 @@ async function callGoogleAPI(endpoint: string, options: RequestInit, token: stri
         const errorBody = await response.text();
         if (response.status === 401) {
           if (typeof window !== "undefined") {
+            try {
+              localStorage.removeItem("google_oauth_token");
+            } catch (_) {}
             window.dispatchEvent(new CustomEvent("google_session_expired", { detail: errorBody }));
           }
         }
@@ -183,8 +186,12 @@ export async function ensureSheetAndHeaders(
       token
     );
   } catch (err: any) {
+    const errMsg = String(err?.message || err);
+    if (errMsg.includes("401") || errMsg.includes("UNAUTHENTICATED") || errMsg.includes("token")) {
+      return;
+    }
     // If Range Not Found or parse error, try inserting the sheet and writing headers
-    if (err.message.includes("400") || err.message.includes("404") || err.message.includes("NOT_FOUND")) {
+    if (errMsg.includes("400") || errMsg.includes("404") || errMsg.includes("NOT_FOUND")) {
       try {
         // Create the sheet range batch update
         await callGoogleAPI(
@@ -273,9 +280,19 @@ export async function getSheetValues(
       { method: "GET" },
       token
     );
-    return data.values || [];
-  } catch (error) {
-    console.error(`Failed to fetch sheet values for ${range}:`, error);
+    return data?.values || [];
+  } catch (error: any) {
+    const errMsg = String(error?.message || error);
+    const isAuthErr =
+      errMsg.includes("401") ||
+      errMsg.includes("UNAUTHENTICATED") ||
+      errMsg.includes("invalid authentication credentials") ||
+      errMsg.includes("token");
+    if (isAuthErr) {
+      console.warn(`[Google Sheets API] Token expired or unauthenticated while fetching range ${range}.`);
+    } else {
+      console.error(`Failed to fetch sheet values for ${range}:`, error);
+    }
     return null;
   }
 }
@@ -1514,42 +1531,49 @@ export async function logAdminAction(
   notes: string,
   token: string
 ) {
-  await ensureSheetAndHeaders(
-    REFUND_ESCALATION_SHEET_ID,
-    "ADMIN_LOGS",
-    ["Timestamp", "Type", "Action", "User", "Details", "Status", "Amount", "OrderCount", "Notes", "ID"],
-    token
-  );
+  try {
+    if (!token) return { success: false, error: "Missing token" };
 
-  const timestamp = new Date().toLocaleString("en-US", { timeZone: "America/New_York" });
-  const id = "ID_" + Math.random().toString(36).substr(2, 9).toUpperCase();
-
-  await appendSheetRow(
-    REFUND_ESCALATION_SHEET_ID,
-    "ADMIN_LOGS",
-    [timestamp, type, action, user, details, status, amount, String(orderCount), notes, id],
-    token
-  );
-
-  // If type is HIGH_REFUND, also append to the "High Refund Log" tab values
-  if (type === "HIGH_REFUND") {
     await ensureSheetAndHeaders(
       REFUND_ESCALATION_SHEET_ID,
-      "High Refund Log",
-      ["ID", "Timestamp", "Rep Name", "Amount", "Full Message", "Status", "Reviewed By", "Review Date", "Notes"],
+      "ADMIN_LOGS",
+      ["Timestamp", "Type", "Action", "User", "Details", "Status", "Amount", "OrderCount", "Notes", "ID"],
       token
     );
 
-    const amountNum = parseFloat(amount.replace(/[$,]/g, "")) || 0;
+    const timestamp = new Date().toLocaleString("en-US", { timeZone: "America/New_York" });
+    const id = "ID_" + Math.random().toString(36).substr(2, 9).toUpperCase();
+
     await appendSheetRow(
       REFUND_ESCALATION_SHEET_ID,
-      "High Refund Log",
-      [id, timestamp, user, amountNum, details, "Pending Review", "", "", ""],
+      "ADMIN_LOGS",
+      [timestamp, type, action, user, details, status, amount, String(orderCount), notes, id],
       token
     );
-  }
 
-  return { success: true, id };
+    // If type is HIGH_REFUND, also append to the "High Refund Log" tab values
+    if (type === "HIGH_REFUND") {
+      await ensureSheetAndHeaders(
+        REFUND_ESCALATION_SHEET_ID,
+        "High Refund Log",
+        ["ID", "Timestamp", "Rep Name", "Amount", "Full Message", "Status", "Reviewed By", "Review Date", "Notes"],
+        token
+      );
+
+      const amountNum = parseFloat(amount.replace(/[$,]/g, "")) || 0;
+      await appendSheetRow(
+        REFUND_ESCALATION_SHEET_ID,
+        "High Refund Log",
+        [id, timestamp, user, amountNum, details, "Pending Review", "", "", ""],
+        token
+      );
+    }
+
+    return { success: true, id };
+  } catch (err: any) {
+    console.warn("Could not log admin action to ADMIN_LOGS sheet:", err?.message || err);
+    return { success: false, error: err?.message || String(err) };
+  }
 }
 
 export async function getHighRefunds(token: string): Promise<HighRefundAlert[]> {
