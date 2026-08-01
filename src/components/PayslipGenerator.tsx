@@ -136,6 +136,42 @@ export const PayslipGenerator: React.FC<PayslipGeneratorProps> = ({
   const [bulkProgress, setBulkProgress] = useState<{ current: number; total: number; sent: number; failed: number } | null>(null);
   const [bulkResults, setBulkResults] = useState<{ name: string; email: string; status: "sent" | "failed"; error?: string }[] | null>(null);
 
+  // Session sent history tracker
+  const [sentHistory, setSentHistory] = useState<{ [key: string]: { timestamp: string; email: string; repName: string } }>({});
+
+  // Double-send prompt modal state
+  const [doubleSendPrompt, setDoubleSendPrompt] = useState<{
+    isOpen: boolean;
+    rep?: PayslipRepData;
+    isBulk?: boolean;
+    bulkAlreadySent?: PayslipRepData[];
+    bulkNewReps?: PayslipRepData[];
+    onConfirmSingle?: () => void;
+    onConfirmBulkAll?: () => void;
+    onConfirmBulkSkip?: () => void;
+  } | null>(null);
+
+  // System processing overlay modal state
+  const [systemOverlay, setSystemOverlay] = useState<{
+    active: boolean;
+    title: string;
+    subtitle: string;
+    icon?: string;
+    progress?: { current: number; total: number; sent: number; failed: number };
+    currentRepName?: string;
+  } | null>(null);
+
+  // Success modal state
+  const [successModal, setSuccessModal] = useState<{
+    isOpen: boolean;
+    title: string;
+    message: string;
+    repName?: string;
+    repEmail?: string;
+    type: "single_email" | "pdf_download" | "bulk_email";
+    bulkResults?: { name: string; email: string; status: "sent" | "failed"; error?: string }[];
+  } | null>(null);
+
   // Hidden/Offscreen DOM refs for capturing canvas
   const cardRefs = useRef<{ [key: string]: HTMLDivElement | null }>({});
 
@@ -298,14 +334,78 @@ export const PayslipGenerator: React.FC<PayslipGeneratorProps> = ({
     return { pdf, base64, filename };
   };
 
+  // Re-verify corporate email addresses from Rep List tab (Sheet 1BMrFqjehyon1-mDZe5hFZHSXdK6qnlRzkGu8Ecvr3pI)
+  const handleVerifyEmailsWithRepList = async () => {
+    if (!token) {
+      triggerAlert("Google Auth token missing. Please sign in with Google.", "error");
+      return;
+    }
+    setSystemOverlay({
+      active: true,
+      title: "Cross-Checking Corporate Emails...",
+      subtitle: "Connecting to Rep List tab in Sheet 1BMrFqjehyon1-mDZe5hFZHSXdK6qnlRzkGu8Ecvr3pI...",
+      icon: "fa-sync fa-spin"
+    });
+    try {
+      const res = await getPayslipSheetReps(token, activeTab, customSheetId || PAYSLIP_DETAILS_SHEET_ID);
+      if (res.success && res.reps) {
+        let updatedCount = 0;
+        const mapById = new Map(res.reps.map(r => [r.id, r]));
+        setReps(prev =>
+          prev.map(r => {
+            const fresh = mapById.get(r.id);
+            if (fresh && fresh.email && fresh.email !== r.email) {
+              updatedCount++;
+              return {
+                ...r,
+                email: fresh.email,
+                emailMatchSource: fresh.emailMatchSource,
+                emailMatchConfidence: fresh.emailMatchConfidence,
+                matchedRepListName: fresh.matchedRepListName
+              };
+            }
+            return {
+              ...r,
+              emailMatchSource: fresh?.emailMatchSource || r.emailMatchSource,
+              emailMatchConfidence: fresh?.emailMatchConfidence || r.emailMatchConfidence,
+              matchedRepListName: fresh?.matchedRepListName || r.matchedRepListName
+            };
+          })
+        );
+        triggerAlert(`Verified ${reps.length} representatives against Rep List Sheet. ${updatedCount} email(s) updated.`, "success");
+      } else {
+        triggerAlert("Could not verify Rep List sheet. Please check permissions.", "error");
+      }
+    } catch (err: any) {
+      triggerAlert(`Error cross-checking Rep List: ${err.message || String(err)}`, "error");
+    } finally {
+      setSystemOverlay(null);
+    }
+  };
+
   // Single Rep PDF Download
   const handleDownloadPdf = async (rep: PayslipRepData) => {
     setGeneratingPdfId(rep.id);
+    setSystemOverlay({
+      active: true,
+      title: "Generating PDF Payslip...",
+      subtitle: `Compiling PDF document for ${rep.name}...`,
+      icon: "fa-file-pdf",
+      currentRepName: rep.name
+    });
     try {
       const { pdf, filename } = await generatePdfBlob(rep.id);
       pdf.save(filename);
-      triggerAlert(`Downloaded PDF payslip for ${rep.name}`, "success");
+      setSystemOverlay(null);
+      setSuccessModal({
+        isOpen: true,
+        title: "✅ PDF Downloaded Successfully",
+        message: `The PDF payslip document (${filename}) for ${rep.name} was downloaded.`,
+        repName: rep.name,
+        type: "pdf_download"
+      });
     } catch (err: any) {
+      setSystemOverlay(null);
       triggerAlert(`Failed to generate PDF: ${err.message || String(err)}`, "error");
     } finally {
       setGeneratingPdfId(null);
@@ -321,19 +421,26 @@ export const PayslipGenerator: React.FC<PayslipGeneratorProps> = ({
     }
 
     setLoading(true);
+    setSystemOverlay({
+      active: true,
+      title: "Downloading Selected PDFs...",
+      subtitle: `Generating PDF documents for ${selectedReps.length} representatives...`,
+      icon: "fa-file-pdf"
+    });
+
     let downloadedCount = 0;
     for (const rep of selectedReps) {
       try {
         const { pdf, filename } = await generatePdfBlob(rep.id);
         pdf.save(filename);
         downloadedCount++;
-        // Short pause between downloads to prevent browser popup block
         await new Promise(res => setTimeout(res, 400));
       } catch (err) {
         console.error(`Error downloading PDF for ${rep.name}:`, err);
       }
     }
     setLoading(false);
+    setSystemOverlay(null);
     triggerAlert(`Successfully downloaded ${downloadedCount} PDF payslips.`, "success");
   };
 
@@ -348,7 +455,31 @@ export const PayslipGenerator: React.FC<PayslipGeneratorProps> = ({
       return;
     }
 
+    // Check if duplicate send in this session
+    const alreadySentInfo = sentHistory[rep.id] || sentHistory[rep.email];
+    if (alreadySentInfo) {
+      setDoubleSendPrompt({
+        isOpen: true,
+        rep,
+        onConfirmSingle: () => executeSendSingleEmail(rep)
+      });
+      return;
+    }
+
+    await executeSendSingleEmail(rep);
+  };
+
+  const executeSendSingleEmail = async (rep: PayslipRepData) => {
+    setDoubleSendPrompt(null);
     setSendingEmailId(rep.id);
+    setSystemOverlay({
+      active: true,
+      title: "Sending Payslip Email",
+      subtitle: `Delivering PDF payslip to ${rep.name} at corporate email (${rep.email})...`,
+      icon: "fa-paper-plane animate-bounce",
+      currentRepName: rep.name
+    });
+
     try {
       const { base64, filename } = await generatePdfBlob(rep.id);
 
@@ -377,7 +508,13 @@ export const PayslipGenerator: React.FC<PayslipGeneratorProps> = ({
         [{ name: filename, mimeType: "application/pdf", data: base64 }]
       );
 
-      // Non-blocking Audit log attempt
+      const timeStr = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+      setSentHistory(prev => ({
+        ...prev,
+        [rep.id]: { timestamp: timeStr, email: rep.email, repName: rep.name },
+        [rep.email]: { timestamp: timeStr, email: rep.email, repName: rep.name }
+      }));
+
       try {
         await logEmailHistory({
           supervisor: supervisorName,
@@ -391,9 +528,18 @@ export const PayslipGenerator: React.FC<PayslipGeneratorProps> = ({
         console.warn("Could not log email history to sheet:", logErr);
       }
 
-      triggerAlert(`PDF payslip sent successfully to ${rep.name} at corporate email (${rep.email})`, "success");
+      setSystemOverlay(null);
+      setSuccessModal({
+        isOpen: true,
+        title: "🎉 Email Delivered Successfully!",
+        message: `The PDF payslip for ${rep.name} was sent to corporate email ${rep.email}.`,
+        repName: rep.name,
+        repEmail: rep.email,
+        type: "single_email"
+      });
     } catch (err: any) {
       console.error("Single email error:", err);
+      setSystemOverlay(null);
       triggerAlert(`Failed to send email to ${rep.name}: ${err.message || String(err)}`, "error");
     } finally {
       setSendingEmailId(null);
@@ -413,22 +559,62 @@ export const PayslipGenerator: React.FC<PayslipGeneratorProps> = ({
       return;
     }
 
-    if (!confirm(`Are you sure you want to send payslip emails to ${selectedReps.length} selected representatives?`)) {
+    const alreadySent = selectedReps.filter(r => sentHistory[r.id] || sentHistory[r.email]);
+    const newReps = selectedReps.filter(r => !sentHistory[r.id] && !sentHistory[r.email]);
+
+    if (alreadySent.length > 0) {
+      setDoubleSendPrompt({
+        isOpen: true,
+        isBulk: true,
+        bulkAlreadySent: alreadySent,
+        bulkNewReps: newReps,
+        onConfirmBulkAll: () => executeBulkSend(selectedReps),
+        onConfirmBulkSkip: () => executeBulkSend(newReps)
+      });
+      return;
+    }
+
+    await executeBulkSend(selectedReps);
+  };
+
+  const executeBulkSend = async (targetReps: PayslipRepData[]) => {
+    setDoubleSendPrompt(null);
+    if (targetReps.length === 0) {
+      triggerAlert("No reps selected for broadcast.", "info");
       return;
     }
 
     setBulkSending(true);
     setBulkResults([]);
-    setBulkProgress({ current: 0, total: selectedReps.length, sent: 0, failed: 0 });
+    const totalCount = targetReps.length;
+    setBulkProgress({ current: 0, total: totalCount, sent: 0, failed: 0 });
+
+    setSystemOverlay({
+      active: true,
+      title: "Broadcasting Payslip Emails...",
+      subtitle: `Starting broadcast to ${totalCount} representatives...`,
+      icon: "fa-paper-plane animate-bounce",
+      progress: { current: 0, total: totalCount, sent: 0, failed: 0 }
+    });
+
     const results: { name: string; email: string; status: "sent" | "failed"; error?: string }[] = [];
 
-    for (let i = 0; i < selectedReps.length; i++) {
-      const rep = selectedReps[i];
-      setBulkProgress({
+    for (let i = 0; i < targetReps.length; i++) {
+      const rep = targetReps[i];
+      const currentProg = {
         current: i + 1,
-        total: selectedReps.length,
+        total: totalCount,
         sent: results.filter(r => r.status === "sent").length,
         failed: results.filter(r => r.status === "failed").length
+      };
+      setBulkProgress(currentProg);
+      setSystemOverlay({
+        active: true,
+        title: `Broadcasting Email ${i + 1} of ${totalCount}`,
+        subtitle: `Delivering payslip to ${rep.name} (${rep.email || 'N/A'})...`,
+        icon: "fa-paper-plane animate-bounce",
+        progress: currentProg,
+        currentRepName: rep.name
       });
 
       if (!rep.email) {
@@ -465,6 +651,13 @@ export const PayslipGenerator: React.FC<PayslipGeneratorProps> = ({
           [{ name: filename, mimeType: "application/pdf", data: base64 }]
         );
 
+        const timeStr = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+        setSentHistory(prev => ({
+          ...prev,
+          [rep.id]: { timestamp: timeStr, email: rep.email, repName: rep.name },
+          [rep.email]: { timestamp: timeStr, email: rep.email, repName: rep.name }
+        }));
+
         try {
           await logEmailHistory({
             supervisor: supervisorName,
@@ -484,19 +677,20 @@ export const PayslipGenerator: React.FC<PayslipGeneratorProps> = ({
         results.push({ name: rep.name, email: rep.email, status: "failed", error: err.message || String(err) });
       }
       setBulkResults([...results]);
-      setBulkProgress({
-        current: i + 1,
-        total: selectedReps.length,
-        sent: results.filter(r => r.status === "sent").length,
-        failed: results.filter(r => r.status === "failed").length
-      });
-      // Small pause to comply with rate limits
       await new Promise(r => setTimeout(r, 450));
     }
 
     setBulkSending(false);
+    setSystemOverlay(null);
+
     const totalSent = results.filter(r => r.status === "sent").length;
-    triggerAlert(`Finished bulk email broadcast! Successfully sent ${totalSent}/${selectedReps.length} payslips.`, "success");
+    setSuccessModal({
+      isOpen: true,
+      title: "🎉 Bulk Broadcast Completed!",
+      message: `Finished broadcast! Successfully sent ${totalSent} of ${targetReps.length} payslip emails.`,
+      type: "bulk_email",
+      bulkResults: results
+    });
   };
 
   const previewRep = reps.find(r => r.id === previewRepId) || reps[0];
@@ -782,13 +976,23 @@ export const PayslipGenerator: React.FC<PayslipGeneratorProps> = ({
         {/* Left Column: Extracted Representatives List */}
         <div className="lg:col-span-7 space-y-4">
           <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm overflow-hidden">
-            <div className="p-4 border-b border-slate-200 dark:border-slate-800 flex justify-between items-center bg-slate-50 dark:bg-slate-950">
-              <h4 className="text-xs font-black uppercase tracking-wider text-slate-700 dark:text-slate-300 flex items-center gap-1.5">
-                <i className="fas fa-users text-indigo-500" /> Extracted Representatives ({reps.length})
-              </h4>
-              <span className="text-[11px] font-bold text-slate-400">
-                Check box to include BBB 5 Star Reviews
-              </span>
+            <div className="p-4 border-b border-slate-200 dark:border-slate-800 flex flex-col sm:flex-row justify-between items-start sm:items-center gap-2 bg-slate-50 dark:bg-slate-950">
+              <div>
+                <h4 className="text-xs font-black uppercase tracking-wider text-slate-700 dark:text-slate-300 flex items-center gap-1.5">
+                  <i className="fas fa-users text-indigo-500" /> Extracted Representatives ({reps.length})
+                </h4>
+                <span className="text-[11px] font-bold text-slate-400">
+                  Cross-checks Column A & D of Rep List sheet tab
+                </span>
+              </div>
+
+              <button
+                onClick={handleVerifyEmailsWithRepList}
+                className="px-3 py-1.5 bg-indigo-50 dark:bg-indigo-950/60 text-indigo-600 dark:text-indigo-300 hover:bg-indigo-100 dark:hover:bg-indigo-900 border border-indigo-200 dark:border-indigo-800 rounded-xl text-xs font-bold transition-all flex items-center gap-1.5 cursor-pointer shadow-sm"
+                title="Cross-check names against Column A and corporate emails in Column D of the Rep List sheet tab"
+              >
+                <i className="fas fa-check-circle text-indigo-500" /> Re-Verify Corporate Emails
+              </button>
             </div>
 
             {loading ? (
@@ -828,29 +1032,65 @@ export const PayslipGenerator: React.FC<PayslipGeneratorProps> = ({
                           className="mt-1 rounded text-indigo-600 focus:ring-indigo-500 cursor-pointer w-4 h-4"
                         />
                         <div>
-                          <div className="flex items-center gap-2">
+                          <div className="flex flex-wrap items-center gap-2">
                             <strong className="text-xs font-black text-slate-800 dark:text-slate-100">
                               {rep.name}
                             </strong>
                             <span className="text-[10px] bg-slate-100 dark:bg-slate-800 px-2 py-0.5 rounded font-mono font-bold text-slate-600 dark:text-slate-300">
                               Total: {formatCurrency(rep.total)}
                             </span>
+                            {(sentHistory[rep.id] || sentHistory[rep.email]) && (
+                              <span className="text-[10px] bg-indigo-100 dark:bg-indigo-950 text-indigo-700 dark:text-indigo-300 px-2 py-0.5 rounded-full font-black flex items-center gap-1">
+                                <i className="fas fa-check" /> Sent ({sentHistory[rep.id]?.timestamp || sentHistory[rep.email]?.timestamp})
+                              </span>
+                            )}
                           </div>
 
-                          <div className="flex flex-wrap items-center gap-x-3 gap-y-1 mt-1 text-[11px] text-slate-500 dark:text-slate-400">
-                            <input
-                              type="email"
-                              value={rep.email}
-                              onChange={e => {
-                                const newEmail = e.target.value;
-                                setReps(prev => prev.map(r => r.id === rep.id ? { ...r, email: newEmail } : r));
-                              }}
-                              placeholder="Corporate Email (@agmarketingflorida.com)"
-                              className="px-2 py-0.5 border border-slate-200 dark:border-slate-700 rounded text-[11px] bg-white dark:bg-slate-950 font-mono w-56 focus:outline-none focus:border-indigo-500"
-                            />
+                          <div className="flex flex-wrap items-center gap-x-2 gap-y-1 mt-1 text-[11px] text-slate-500 dark:text-slate-400">
+                            <div className="flex items-center gap-1">
+                              <input
+                                type="email"
+                                value={rep.email}
+                                onChange={e => {
+                                  const newEmail = e.target.value;
+                                  setReps(prev => prev.map(r => r.id === rep.id ? { ...r, email: newEmail, emailMatchSource: "Custom Confirmed" } : r));
+                                }}
+                                placeholder="Corporate Email (@agmarketingflorida.com)"
+                                className="px-2 py-0.5 border border-slate-200 dark:border-slate-700 rounded text-[11px] bg-white dark:bg-slate-950 font-mono w-56 focus:outline-none focus:border-indigo-500"
+                              />
+
+                              {/* Match Source Badge */}
+                              {rep.emailMatchSource === "Rep List (Exact)" && (
+                                <span className="text-[10px] bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300 font-bold px-1.5 py-0.5 rounded flex items-center gap-0.5" title="Matched Column D of Rep List sheet">
+                                  ✓ Rep List
+                                </span>
+                              )}
+                              {rep.emailMatchSource === "Rep List (Fuzzy)" && (
+                                <span className="text-[10px] bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300 font-bold px-1.5 py-0.5 rounded flex items-center gap-0.5" title={`Matched Rep List Name: ${rep.matchedRepListName}`}>
+                                  ⚠️ Fuzzy Match
+                                </span>
+                              )}
+                              {rep.emailMatchSource === "Custom Confirmed" && (
+                                <span className="text-[10px] bg-blue-100 text-blue-800 dark:bg-blue-950 dark:text-blue-300 font-bold px-1.5 py-0.5 rounded flex items-center gap-0.5">
+                                  ✏️ Custom
+                                </span>
+                              )}
+                              {rep.emailMatchSource === "Generated Fallback" && (
+                                <span className="text-[10px] bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-400 font-bold px-1.5 py-0.5 rounded flex items-center gap-0.5">
+                                  ⚡ Fallback
+                                </span>
+                              )}
+                            </div>
+
                             <span>Base: {formatCurrency(rep.monthlyPay)}</span>
                             <span>Bonus: {formatCurrency(rep.totalBonus)}</span>
                           </div>
+
+                          {rep.matchedRepListName && rep.matchedRepListName.toLowerCase() !== rep.name.toLowerCase() && (
+                            <div className="text-[10px] text-amber-600 dark:text-amber-400 font-semibold italic mt-0.5">
+                              Matched Rep List: "{rep.matchedRepListName}"
+                            </div>
+                          )}
                         </div>
                       </div>
 
@@ -1245,6 +1485,183 @@ export const PayslipGenerator: React.FC<PayslipGeneratorProps> = ({
           </div>
         </div>
       </div>
+
+      {/* 1. Full-Screen System Processing Overlay */}
+      {systemOverlay && systemOverlay.active && (
+        <div className="fixed inset-0 bg-slate-950/85 backdrop-blur-md z-[9999] flex flex-col items-center justify-center p-6 text-white text-center animate-fadeIn select-none">
+          <div className="relative mb-6">
+            <div className="w-20 h-20 rounded-full border-4 border-indigo-500/20 border-t-indigo-400 animate-spin" />
+            <div className="absolute inset-0 flex items-center justify-center text-indigo-400 text-2xl">
+              <i className={`fas ${systemOverlay.icon || "fa-paper-plane animate-bounce"}`} />
+            </div>
+          </div>
+
+          <h3 className="text-xl font-black text-white tracking-tight mb-2">
+            {systemOverlay.title}
+          </h3>
+          <p className="text-sm font-medium text-slate-300 max-w-md mb-4">
+            {systemOverlay.subtitle}
+          </p>
+
+          {systemOverlay.progress && (
+            <div className="w-full max-w-md bg-slate-900 border border-slate-800 p-4 rounded-2xl shadow-xl space-y-3">
+              <div className="flex justify-between items-center text-xs font-black uppercase text-indigo-300">
+                <span>Progress</span>
+                <span>{systemOverlay.progress.current} / {systemOverlay.progress.total} ({Math.round((systemOverlay.progress.current / systemOverlay.progress.total) * 100)}%)</span>
+              </div>
+              <div className="w-full bg-slate-950 rounded-full h-3 overflow-hidden border border-slate-800">
+                <div
+                  className="bg-indigo-500 h-3 rounded-full transition-all duration-300"
+                  style={{ width: `${(systemOverlay.progress.current / systemOverlay.progress.total) * 100}%` }}
+                />
+              </div>
+              <div className="flex justify-between text-xs font-bold text-slate-400">
+                <span className="text-emerald-400">✅ Delivered: {systemOverlay.progress.sent}</span>
+                {systemOverlay.progress.failed > 0 && <span className="text-rose-400">❌ Failed: {systemOverlay.progress.failed}</span>}
+              </div>
+            </div>
+          )}
+
+          <div className="mt-6 text-xs text-slate-400 font-semibold bg-slate-900/60 border border-slate-800 px-4 py-2 rounded-xl">
+            <i className="fas fa-lock text-indigo-400 mr-1.5" /> Please wait while the action completes securely.
+          </div>
+        </div>
+      )}
+
+      {/* 2. Double-Send Warning Modal */}
+      {doubleSendPrompt && doubleSendPrompt.isOpen && (
+        <div className="fixed inset-0 bg-slate-950/70 backdrop-blur-sm z-[9998] flex items-center justify-center p-4 animate-fadeIn">
+          <div className="bg-white dark:bg-slate-900 border border-amber-200 dark:border-amber-900/50 rounded-3xl max-w-lg w-full p-6 shadow-2xl space-y-5">
+            <div className="flex items-center gap-3">
+              <div className="w-12 h-12 rounded-2xl bg-amber-100 dark:bg-amber-950/60 border border-amber-300 dark:border-amber-800 flex items-center justify-center text-amber-600 dark:text-amber-400 text-xl flex-shrink-0">
+                <i className="fas fa-exclamation-triangle" />
+              </div>
+              <div>
+                <h3 className="text-base font-black text-slate-900 dark:text-white">
+                  Warning: Double-Send Alert
+                </h3>
+                <p className="text-xs font-bold text-amber-600 dark:text-amber-400">
+                  {doubleSendPrompt.isBulk ? "Duplicate Emails Detected in Selection" : "Email Already Sent in This Session"}
+                </p>
+              </div>
+            </div>
+
+            {!doubleSendPrompt.isBulk && doubleSendPrompt.rep && (
+              <div className="bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-900/40 p-4 rounded-2xl text-xs text-amber-900 dark:text-amber-200 space-y-2">
+                <p className="font-bold">
+                  A payslip email was <strong>ALREADY sent</strong> to this recipient in this session:
+                </p>
+                <div className="bg-white dark:bg-slate-900 p-3 rounded-xl border border-amber-200/80 dark:border-amber-800/80 font-mono text-[11px] space-y-1">
+                  <div><strong className="text-slate-700 dark:text-slate-200">Name:</strong> {doubleSendPrompt.rep.name}</div>
+                  <div><strong className="text-slate-700 dark:text-slate-200">Email:</strong> {doubleSendPrompt.rep.email}</div>
+                  <div><strong className="text-slate-700 dark:text-slate-200">Previously Sent At:</strong> {sentHistory[doubleSendPrompt.rep.id]?.timestamp || sentHistory[doubleSendPrompt.rep.email]?.timestamp || 'Earlier today'}</div>
+                </div>
+                <p className="text-[11px] font-semibold text-amber-800 dark:text-amber-300">
+                  Are you sure you want to send the email again?
+                </p>
+              </div>
+            )}
+
+            {doubleSendPrompt.isBulk && (
+              <div className="space-y-3">
+                <p className="text-xs font-medium text-slate-600 dark:text-slate-300">
+                  <strong>{doubleSendPrompt.bulkAlreadySent?.length}</strong> of your selected representatives have already received a payslip email during this session.
+                </p>
+                <div className="max-h-36 overflow-y-auto bg-slate-50 dark:bg-slate-950 p-3 rounded-xl border border-slate-200 dark:border-slate-800 text-[11px] space-y-1">
+                  <div className="font-bold text-slate-500 uppercase text-[10px] mb-1">Previously Sent Representatives:</div>
+                  {doubleSendPrompt.bulkAlreadySent?.map(r => (
+                    <div key={r.id} className="flex justify-between items-center text-slate-700 dark:text-slate-300 py-0.5 border-b border-slate-100 dark:border-slate-900 last:border-0">
+                      <span>• {r.name} ({r.email})</span>
+                      <span className="text-[10px] font-mono text-amber-600">Sent at {sentHistory[r.id]?.timestamp || sentHistory[r.email]?.timestamp}</span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            <div className="flex flex-col sm:flex-row justify-end gap-2 pt-2 border-t border-slate-100 dark:border-slate-800">
+              <button
+                onClick={() => setDoubleSendPrompt(null)}
+                className="px-4 py-2 bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 rounded-xl text-xs font-bold transition-all cursor-pointer"
+              >
+                Cancel
+              </button>
+
+              {doubleSendPrompt.isBulk ? (
+                <>
+                  {doubleSendPrompt.bulkNewReps && doubleSendPrompt.bulkNewReps.length > 0 && (
+                    <button
+                      onClick={() => doubleSendPrompt.onConfirmBulkSkip && doubleSendPrompt.onConfirmBulkSkip()}
+                      className="px-4 py-2 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl text-xs font-bold transition-all shadow-md cursor-pointer"
+                    >
+                      Skip Sent ({doubleSendPrompt.bulkNewReps.length} Unsent Reps)
+                    </button>
+                  )}
+                  <button
+                    onClick={() => doubleSendPrompt.onConfirmBulkAll && doubleSendPrompt.onConfirmBulkAll()}
+                    className="px-4 py-2 bg-amber-600 hover:bg-amber-700 text-white rounded-xl text-xs font-bold transition-all shadow-md cursor-pointer"
+                  >
+                    Resend To All ({doubleSendPrompt.bulkAlreadySent?.length! + (doubleSendPrompt.bulkNewReps?.length || 0)})
+                  </button>
+                </>
+              ) : (
+                <button
+                  onClick={() => doubleSendPrompt.onConfirmSingle && doubleSendPrompt.onConfirmSingle()}
+                  className="px-4 py-2 bg-amber-600 hover:bg-amber-700 text-white rounded-xl text-xs font-bold transition-all shadow-md flex items-center gap-1.5 cursor-pointer"
+                >
+                  <i className="fas fa-paper-plane" /> Resend Email Anyways
+                </button>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* 3. Completion Success Modal */}
+      {successModal && successModal.isOpen && (
+        <div className="fixed inset-0 bg-slate-950/70 backdrop-blur-sm z-[9998] flex items-center justify-center p-4 animate-fadeIn">
+          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl max-w-lg w-full p-6 shadow-2xl space-y-4">
+            <div className="flex items-center gap-3">
+              <div className="w-12 h-12 rounded-2xl bg-emerald-100 dark:bg-emerald-950/60 border border-emerald-300 dark:border-emerald-800 flex items-center justify-center text-emerald-600 dark:text-emerald-400 text-2xl flex-shrink-0">
+                <i className="fas fa-check-circle" />
+              </div>
+              <div>
+                <h3 className="text-base font-black text-slate-900 dark:text-white">
+                  {successModal.title}
+                </h3>
+                <p className="text-xs text-slate-500 dark:text-slate-400 font-medium">
+                  {successModal.message}
+                </p>
+              </div>
+            </div>
+
+            {successModal.type === "bulk_email" && successModal.bulkResults && (
+              <div className="max-h-52 overflow-y-auto bg-slate-50 dark:bg-slate-950 p-3 rounded-2xl border border-slate-200 dark:border-slate-800 space-y-1.5 text-xs">
+                <div className="font-bold text-slate-500 uppercase text-[10px] mb-1">Broadcast Log Results:</div>
+                {successModal.bulkResults.map((r, idx) => (
+                  <div key={idx} className="flex justify-between items-center py-1 border-b border-slate-200/50 dark:border-slate-800/50 last:border-0">
+                    <span className="font-semibold text-slate-800 dark:text-slate-200">{r.name} ({r.email})</span>
+                    {r.status === "sent" ? (
+                      <span className="text-[10px] bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300 px-2 py-0.5 rounded-full font-bold">✅ Sent</span>
+                    ) : (
+                      <span className="text-[10px] bg-rose-100 text-rose-800 dark:bg-rose-950 dark:text-rose-300 px-2 py-0.5 rounded-full font-bold">❌ {r.error || 'Failed'}</span>
+                    )}
+                  </div>
+                ))}
+              </div>
+            )}
+
+            <div className="flex justify-end pt-2 border-t border-slate-100 dark:border-slate-800">
+              <button
+                onClick={() => setSuccessModal(null)}
+                className="px-5 py-2.5 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl text-xs font-bold transition-all shadow-md cursor-pointer"
+              >
+                OK, Done
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 };

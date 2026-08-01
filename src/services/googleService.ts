@@ -3641,6 +3641,9 @@ export interface PayslipRepData {
   includeBBBReview?: boolean;
   bbbCount?: number;
   rawData?: { [key: string]: any };
+  emailMatchSource?: "Rep List (Exact)" | "Rep List (Fuzzy)" | "Sheet Column" | "Generated Fallback" | "Custom Confirmed";
+  emailMatchConfidence?: "exact" | "high" | "medium" | "low" | "none";
+  matchedRepListName?: string;
 }
 
 export async function getPayslipSheetTabs(token: string, customSheetId?: string): Promise<{ success: boolean; tabs?: string[]; error?: string }> {
@@ -3788,7 +3791,7 @@ export async function getPayslipSheetReps(token: string, selectedTab?: string, c
     const reps: PayslipRepData[] = [];
 
     // Fetch corporate email mapping from Rep List tab in sheet 1BMrFqjehyon1-mDZe5hFZHSXdK6qnlRzkGu8Ecvr3pI
-    const repCorporateEmailMap = new Map<string, string>();
+    const repListEntries: { rawName: string; cleanName: string; tokens: string[]; email: string }[] = [];
     try {
       const repListData = await getSheetValues(REFUND_ESCALATION_SHEET_ID, "Rep List!A1:L500", token);
       if (repListData && repListData.length > 1) {
@@ -3800,16 +3803,101 @@ export async function getPayslipSheetReps(token: string, selectedTab?: string, c
         for (let r = 1; r < repListData.length; r++) {
           const rRow = repListData[r];
           if (!rRow) continue;
-          const rName = String(rRow[repNameIdx] || "").trim().toLowerCase();
+          const rawName = String(rRow[repNameIdx] || "").trim();
+          const cleanName = rawName.toLowerCase();
           const rCorpEmail = String(rRow[corpEmailIdx] || "").trim();
-          if (rName && rCorpEmail && rCorpEmail.includes("@")) {
-            repCorporateEmailMap.set(rName, rCorpEmail);
+          if (cleanName && rCorpEmail && rCorpEmail.includes("@")) {
+            const tokens = cleanName.split(/[^a-z0-9]/).filter(Boolean);
+            repListEntries.push({ rawName, cleanName, tokens, email: rCorpEmail });
           }
         }
       }
     } catch (e) {
       console.warn("Could not fetch Rep List for corporate emails:", e);
     }
+
+    // Token-based matching function for Rep List corporate email resolution
+    const findBestRepListMatch = (targetName: string) => {
+      const cleanTarget = targetName.trim().toLowerCase();
+      if (!cleanTarget || repListEntries.length === 0) {
+        return { email: "", matchedName: "", matchSource: "none" as const, confidence: "none" as const };
+      }
+
+      // 1. Exact match
+      const exact = repListEntries.find(e => e.cleanName === cleanTarget);
+      if (exact) {
+        return {
+          email: exact.email,
+          matchedName: exact.rawName,
+          matchSource: "Rep List (Exact)" as const,
+          confidence: "exact" as const
+        };
+      }
+
+      // Tokenize target name
+      const targetTokens = cleanTarget.split(/[^a-z0-9]/).filter(Boolean);
+      if (targetTokens.length === 0) {
+        return { email: "", matchedName: "", matchSource: "none" as const, confidence: "none" as const };
+      }
+
+      const targetFirst = targetTokens[0];
+      const targetLast = targetTokens[targetTokens.length - 1];
+
+      let bestEntry: { rawName: string; cleanName: string; tokens: string[]; email: string } | null = null;
+      let bestScore = 0;
+
+      for (const entry of repListEntries) {
+        const entryTokens = entry.tokens;
+        if (entryTokens.length === 0) continue;
+
+        const entryFirst = entryTokens[0];
+        const entryLast = entryTokens[entryTokens.length - 1];
+
+        let matchingTokenCount = 0;
+        for (const tt of targetTokens) {
+          if (entryTokens.includes(tt)) {
+            matchingTokenCount++;
+          }
+        }
+
+        let score = 0;
+
+        // First AND last name match
+        if (targetTokens.length >= 2 && entryTokens.length >= 2 && targetFirst === entryFirst && targetLast === entryLast) {
+          score = 95 + (matchingTokenCount / Math.max(targetTokens.length, entryTokens.length)) * 5;
+        }
+        // Token coverage: All tokens of entry in target or vice versa (e.g. 2 names vs 3 names like Katherine Smith vs Katherine Ann Smith)
+        else if (matchingTokenCount === entryTokens.length || matchingTokenCount === targetTokens.length) {
+          score = 88 + (matchingTokenCount / Math.max(targetTokens.length, entryTokens.length)) * 10;
+        }
+        // First name matches and last names share prefix/suffix
+        else if (targetFirst === entryFirst && (targetLast.startsWith(entryLast) || entryLast.startsWith(targetLast))) {
+          score = 78;
+        }
+        // Single word target (e.g., Katherine, Jovita, Flavio, Adrian, Aira)
+        else if (targetTokens.length === 1 && targetFirst === entryFirst) {
+          score = 72;
+        }
+        // General token overlap with first name match
+        else if (matchingTokenCount > 0 && targetFirst === entryFirst) {
+          const overlapRatio = matchingTokenCount / Math.max(targetTokens.length, entryTokens.length);
+          score = 55 + overlapRatio * 30;
+        }
+
+        if (score > bestScore) {
+          bestScore = score;
+          bestEntry = entry;
+        }
+      }
+
+      if (bestEntry && bestScore >= 50) {
+        const confidence = bestScore >= 90 ? "exact" : bestScore >= 80 ? "high" : bestScore >= 65 ? "medium" : "low";
+        const matchSource = bestScore >= 90 ? "Rep List (Exact)" : "Rep List (Fuzzy)";
+        return { email: bestEntry.email, matchedName: bestEntry.rawName, matchSource: matchSource as any, confidence: confidence as any };
+      }
+
+      return { email: "", matchedName: "", matchSource: "none" as const, confidence: "none" as const };
+    };
 
     for (let i = headerRowIdx + 1; i < data.length; i++) {
       const row = data[i];
@@ -3838,19 +3926,19 @@ export async function getPayslipSheetReps(token: string, selectedTab?: string, c
         continue;
       }
 
-      // Fetch corporate email from Rep List tab (Column D in sheet 1BMrFqjehyon1-mDZe5hFZHSXdK6qnlRzkGu8Ecvr3pI)
-      let email = repCorporateEmailMap.get(cleanName) || "";
-      if (!email) {
-        for (const [rName, rEmail] of repCorporateEmailMap.entries()) {
-          if (rName.includes(cleanName) || cleanName.includes(rName)) {
-            email = rEmail;
-            break;
-          }
-        }
-      }
+      // Match corporate email using smart Rep List token resolution
+      const matchRes = findBestRepListMatch(name);
+      let email = matchRes.email;
+      let emailMatchSource: PayslipRepData["emailMatchSource"] = matchRes.matchSource !== "none" ? matchRes.matchSource : undefined;
+      let emailMatchConfidence = matchRes.confidence;
+      let matchedRepListName = matchRes.matchedName;
 
       if (!email && emailIdx !== -1) {
         email = getVal(emailIdx, "");
+        if (email && email.includes("@")) {
+          emailMatchSource = "Sheet Column";
+          emailMatchConfidence = "high";
+        }
       }
 
       // Fallback to formatted corporate email address (@agmarketingflorida.com)
@@ -3864,6 +3952,8 @@ export async function getPayslipSheetReps(token: string, selectedTab?: string, c
             email = `${cleanSlug}@agmarketingflorida.com`;
           }
         }
+        emailMatchSource = "Generated Fallback";
+        emailMatchConfidence = "low";
       }
       const month = tab || (monthIdx !== -1 ? getVal(monthIdx, "June 2026") : "June 2026");
 
@@ -3917,7 +4007,10 @@ export async function getPayslipSheetReps(token: string, selectedTab?: string, c
         total,
         bbbReviewAmount,
         includeBBBReview: includeBBB,
-        bbbCount: bbbCount || 1
+        bbbCount: bbbCount || 1,
+        emailMatchSource,
+        emailMatchConfidence,
+        matchedRepListName
       });
     }
 
