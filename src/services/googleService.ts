@@ -339,15 +339,47 @@ export async function checkUserActiveState(email: string, token: string): Promis
 }
 
 export async function getRepsList(token: string): Promise<{ name: string; email: string }[]> {
-  const values = await getSheetValues(REPS_LIST_SHEET_ID, "REPS!A1:B100", token);
-  if (!values || values.length < 2) return [];
-
   const reps: { name: string; email: string }[] = [];
-  for (let i = 1; i < values.length; i++) {
-    const name = String(values[i][0] || "").trim();
-    const email = String(values[i][1] || "").trim();
-    if (name && email) reps.push({ name, email });
+  const nameSet = new Set<string>();
+
+  // 1. Fetch from "Rep List" tab in REFUND_ESCALATION_SHEET_ID
+  try {
+    const data = await getSheetValues(REFUND_ESCALATION_SHEET_ID, "Rep List!A1:L500", token);
+    if (data && data.length > 1) {
+      const headers = data[0].map((h: any) => String(h || "").trim().toLowerCase());
+      const nameIdx = headers.indexOf("rep name") !== -1 ? headers.indexOf("rep name") : 0;
+      const emailIdx = headers.indexOf("email") !== -1 ? headers.indexOf("email") : headers.indexOf("corporate email");
+
+      for (let i = 1; i < data.length; i++) {
+        const name = String(data[i][nameIdx] || "").trim();
+        const email = emailIdx !== -1 ? String(data[i][emailIdx] || "").trim() : "";
+        if (name && !nameSet.has(name.toLowerCase())) {
+          nameSet.add(name.toLowerCase());
+          reps.push({ name, email });
+        }
+      }
+    }
+  } catch (err) {
+    console.warn("Could not fetch Rep List tab from escalation sheet:", err);
   }
+
+  // 2. Also fetch from REPS_LIST_SHEET_ID ("REPS!A1:B100") if present
+  try {
+    const values = await getSheetValues(REPS_LIST_SHEET_ID, "REPS!A1:B100", token);
+    if (values && values.length > 1) {
+      for (let i = 1; i < values.length; i++) {
+        const name = String(values[i][0] || "").trim();
+        const email = String(values[i][1] || "").trim();
+        if (name && !nameSet.has(name.toLowerCase())) {
+          nameSet.add(name.toLowerCase());
+          reps.push({ name, email });
+        }
+      }
+    }
+  } catch (err) {
+    console.warn("Could not fetch REPS list:", err);
+  }
+
   return reps;
 }
 
@@ -631,6 +663,7 @@ export interface SupervisorDetailed {
   signature?: string;
   signatureImage?: string;
   canAccessPayslip?: boolean;
+  isQCSupervisor?: boolean;
 }
 
 export async function getSupervisorsDetailed(token: string): Promise<SupervisorDetailed[]> {
@@ -638,11 +671,11 @@ export async function getSupervisorsDetailed(token: string): Promise<SupervisorD
     await ensureSheetAndHeaders(
       REFUND_ESCALATION_SHEET_ID,
       "SUPERVISORS",
-      ["Name", "Email", "Password", "Signature", "SignatureImage", "CanAccessPayslip"],
+      ["Name", "Email", "Password", "Signature", "SignatureImage", "CanAccessPayslip", "IsQCSupervisor"],
       token
     );
 
-    const data = await getSheetValues(REFUND_ESCALATION_SHEET_ID, "SUPERVISORS!A1:F100", token);
+    const data = await getSheetValues(REFUND_ESCALATION_SHEET_ID, "SUPERVISORS!A1:G100", token);
     const defaultAllowed = [
       "mcano@agmarketingflorida.com",
       "diego@agmarketingflorida.com",
@@ -652,15 +685,15 @@ export async function getSupervisorsDetailed(token: string): Promise<SupervisorD
     if (!data || data.length < 2) {
       // Return hardcoded standard list with initial password state and default payslip access
       const defaultList: SupervisorDetailed[] = [
-        { name: "Carlos Garcia", email: "carlos@agmarketingflorida.com", password: "agm360", signature: "", canAccessPayslip: false },
-        { name: "Diego Abud", email: "diego@agmarketingflorida.com", password: "agm360", signature: "", canAccessPayslip: true },
-        { name: "Gabriela Sequeira", email: "gabriela.sequeira@agmarketingflorida.com", password: "agm360", signature: "", canAccessPayslip: false },
-        { name: "Jennifer Norris", email: "jen@agmarketingflorida.com", password: "agm360", signature: "", canAccessPayslip: false },
-        { name: "Luis Centeno", email: "lcenteno@agmarketingflorida.com", password: "agm360", signature: "", canAccessPayslip: false },
-        { name: "Maria Cano", email: "mcano@agmarketingflorida.com", password: "agm360", signature: "", canAccessPayslip: true },
-        { name: "Mari Lacayo", email: "mari.lacayo@agmarketingflorida.com", password: "agm360", signature: "", canAccessPayslip: false },
-        { name: "Sergio Larios", email: "slarios@agmarketingflorida.com", password: "agm360", signature: "", canAccessPayslip: false },
-        { name: "Yenesome Samuel", email: "yenesome.samuel@agmarketingflorida.com", password: "agm360", signature: "", canAccessPayslip: true }
+        { name: "Carlos Garcia", email: "carlos@agmarketingflorida.com", password: "agm360", signature: "", canAccessPayslip: false, isQCSupervisor: false },
+        { name: "Diego Abud", email: "diego@agmarketingflorida.com", password: "agm360", signature: "", canAccessPayslip: true, isQCSupervisor: true },
+        { name: "Gabriela Sequeira", email: "gabriela.sequeira@agmarketingflorida.com", password: "agm360", signature: "", canAccessPayslip: false, isQCSupervisor: false },
+        { name: "Jennifer Norris", email: "jen@agmarketingflorida.com", password: "agm360", signature: "", canAccessPayslip: false, isQCSupervisor: false },
+        { name: "Luis Centeno", email: "lcenteno@agmarketingflorida.com", password: "agm360", signature: "", canAccessPayslip: false, isQCSupervisor: false },
+        { name: "Maria Cano", email: "mcano@agmarketingflorida.com", password: "agm360", signature: "", canAccessPayslip: true, isQCSupervisor: true },
+        { name: "Mari Lacayo", email: "mari.lacayo@agmarketingflorida.com", password: "agm360", signature: "", canAccessPayslip: false, isQCSupervisor: false },
+        { name: "Sergio Larios", email: "slarios@agmarketingflorida.com", password: "agm360", signature: "", canAccessPayslip: false, isQCSupervisor: false },
+        { name: "Yenesome Samuel", email: "yenesome.samuel@agmarketingflorida.com", password: "agm360", signature: "", canAccessPayslip: true, isQCSupervisor: true }
       ];
       localStorage.setItem("agm_supervisors_detailed", JSON.stringify(defaultList));
       localStorage.setItem("agm_payslip_access_list", JSON.stringify(defaultAllowed));
@@ -675,6 +708,7 @@ export async function getSupervisorsDetailed(token: string): Promise<SupervisorD
       const rowSignature = data[i][3] ? String(data[i][3]).trim() : "";
       const rowSignatureImage = data[i][4] ? String(data[i][4]).trim() : "";
       const rawPayslipFlag = data[i][5] !== undefined && data[i][5] !== null ? String(data[i][5]).trim().toLowerCase() : "";
+      const rawQcFlag = data[i][6] !== undefined && data[i][6] !== null ? String(data[i][6]).trim().toLowerCase() : "";
 
       let canAccessPayslip = false;
       if (rawPayslipFlag === "true" || rawPayslipFlag === "1" || rawPayslipFlag === "yes") {
@@ -682,8 +716,16 @@ export async function getSupervisorsDetailed(token: string): Promise<SupervisorD
       } else if (rawPayslipFlag === "false" || rawPayslipFlag === "0" || rawPayslipFlag === "no") {
         canAccessPayslip = false;
       } else {
-        // Default check if not explicitly set
         canAccessPayslip = defaultAllowed.includes(rowEmail);
+      }
+
+      let isQCSupervisor = false;
+      if (rawQcFlag === "true" || rawQcFlag === "1" || rawQcFlag === "yes") {
+        isQCSupervisor = true;
+      } else if (rawQcFlag === "false" || rawQcFlag === "0" || rawQcFlag === "no") {
+        isQCSupervisor = false;
+      } else {
+        isQCSupervisor = (rowEmail === "yenesome.samuel@agmarketingflorida.com" || rowEmail === "mcano@agmarketingflorida.com" || rowEmail === "diego@agmarketingflorida.com");
       }
 
       if (rowName && rowEmail) {
@@ -693,12 +735,12 @@ export async function getSupervisorsDetailed(token: string): Promise<SupervisorD
           password: rowPassword,
           signature: rowSignature,
           signatureImage: rowSignatureImage,
-          canAccessPayslip
+          canAccessPayslip,
+          isQCSupervisor
         });
       }
     }
 
-    // Cache locally for instant UI responsiveness across sessions
     localStorage.setItem("agm_supervisors_detailed", JSON.stringify(supervisors));
     const allowedList = supervisors.filter(s => s.canAccessPayslip).map(s => s.email.toLowerCase());
     localStorage.setItem("agm_payslip_access_list", JSON.stringify(Array.from(new Set([...defaultAllowed, ...allowedList]))));
@@ -718,29 +760,34 @@ export async function saveSupervisorsList(
     await ensureSheetAndHeaders(
       REFUND_ESCALATION_SHEET_ID,
       "SUPERVISORS",
-      ["Name", "Email", "Password", "Signature", "SignatureImage", "CanAccessPayslip"],
+      ["Name", "Email", "Password", "Signature", "SignatureImage", "CanAccessPayslip", "IsQCSupervisor"],
       token
     );
 
-    // Clear range first, up to row 110
-    const blankRows = Array.from({ length: 110 }, () => ["", "", "", "", "", ""]);
-    await updateSheetRange(REFUND_ESCALATION_SHEET_ID, "SUPERVISORS!A2:F111", blankRows, token);
+    const blankRows = Array.from({ length: 110 }, () => ["", "", "", "", "", "", ""]);
+    await updateSheetRange(REFUND_ESCALATION_SHEET_ID, "SUPERVISORS!A2:G111", blankRows, token);
 
-    // Write new values
-    const rows = list.map(item => [
-      item.name.trim(),
-      item.email.toLowerCase().trim(),
-      item.password ? item.password.trim() : "agm360",
-      item.signature ? item.signature.trim() : "",
-      item.signatureImage || "",
-      item.canAccessPayslip ? "true" : "false"
-    ]);
+    const rows = list.map(item => {
+      let sigImg = item.signatureImage || "";
+      if (sigImg.length > 45000) {
+        console.warn(`Signature image for ${item.email} exceeds cell limit (${sigImg.length} chars). Truncating to 45k chars.`);
+        sigImg = sigImg.slice(0, 45000);
+      }
+      return [
+        item.name.trim(),
+        item.email.toLowerCase().trim(),
+        item.password ? item.password.trim() : "agm360",
+        item.signature ? item.signature.trim() : "",
+        sigImg,
+        item.canAccessPayslip ? "true" : "false",
+        item.isQCSupervisor ? "true" : "false"
+      ];
+    });
 
     if (rows.length > 0) {
-      await updateSheetRange(REFUND_ESCALATION_SHEET_ID, `SUPERVISORS!A2:F${rows.length + 1}`, rows, token);
+      await updateSheetRange(REFUND_ESCALATION_SHEET_ID, `SUPERVISORS!A2:G${rows.length + 1}`, rows, token);
     }
 
-    // Update local storage caches
     localStorage.setItem("agm_supervisors_detailed", JSON.stringify(list));
     const defaultAllowed = [
       "mcano@agmarketingflorida.com",
@@ -3665,7 +3712,7 @@ export interface PayslipRepData {
   includeBBBReview?: boolean;
   bbbCount?: number;
   rawData?: { [key: string]: any };
-  emailMatchSource?: "Rep List (Exact)" | "Rep List (Fuzzy)" | "Sheet Column" | "Generated Fallback" | "Custom Confirmed";
+  emailMatchSource?: "Rep List (Exact)" | "Rep List (Fuzzy)" | "Rep Alias" | "Sheet Column" | "Generated Fallback" | "Custom Confirmed";
   emailMatchConfidence?: "exact" | "high" | "medium" | "low" | "none";
   matchedRepListName?: string;
 }
@@ -3840,26 +3887,177 @@ export async function getPayslipSheetReps(token: string, selectedTab?: string, c
       console.warn("Could not fetch Rep List for corporate emails:", e);
     }
 
-    // Token-based matching function for Rep List corporate email resolution
+    // Fetch Rep Alias tab from sheet 1BMrFqjehyon1-mDZe5hFZHSXdK6qnlRzkGu8Ecvr3pI
+    // Column A is Rep Name (official name in Rep List or email), Column B is Alias Name (variation in Payslip sheet)
+    const repAliasEntries: { repName: string; cleanRepName: string; aliasName: string; cleanAliasName: string }[] = [];
+    try {
+      const aliasData = await getSheetValues(REFUND_ESCALATION_SHEET_ID, "Rep Alias!A1:Z500", token);
+      if (aliasData && aliasData.length > 0) {
+        const firstRowA = String(aliasData[0][0] || "").trim().toLowerCase();
+        const firstRowB = String(aliasData[0][1] || "").trim().toLowerCase();
+        const isHeaderRow = (aliasData.length > 1) && (firstRowA.includes("rep") || firstRowA.includes("name") || firstRowB.includes("alias") || firstRowB.includes("name"));
+        const startRow = isHeaderRow ? 1 : 0;
+
+        for (let a = startRow; a < aliasData.length; a++) {
+          const aRow = aliasData[a];
+          if (!aRow) continue;
+          const repName = String(aRow[0] || "").trim();   // Column A: Rep Name
+          const aliasName = String(aRow[1] || "").trim(); // Column B: Alias Name
+          if (repName || aliasName) {
+            repAliasEntries.push({
+              repName: repName,
+              cleanRepName: repName.toLowerCase(),
+              aliasName: aliasName,
+              cleanAliasName: aliasName.toLowerCase()
+            });
+          }
+        }
+      }
+    } catch (e) {
+      console.warn("Could not fetch Rep Alias tab for name matching:", e);
+    }
+
+    // Smart matching function for Rep List / Rep Alias corporate email resolution
     const findBestRepListMatch = (targetName: string) => {
       const cleanTarget = targetName.trim().toLowerCase();
-      if (!cleanTarget || repListEntries.length === 0) {
+      if (!cleanTarget) {
         return { email: "", matchedName: "", matchSource: "none" as const, confidence: "none" as const };
       }
 
-      // 1. Exact match
-      const exact = repListEntries.find(e => e.cleanName === cleanTarget);
-      if (exact) {
+      // 1. Direct Exact match in Rep List
+      const exactInRepList = repListEntries.find(e => e.cleanName === cleanTarget);
+      if (exactInRepList) {
         return {
-          email: exact.email,
-          matchedName: exact.rawName,
+          email: exactInRepList.email,
+          matchedName: exactInRepList.rawName,
           matchSource: "Rep List (Exact)" as const,
           confidence: "exact" as const
         };
       }
 
-      // Tokenize target name
+      // 2. Exact match in Rep Alias tab (check Column B Alias Name or Column A Rep Name)
+      // First check Column B (Alias Name) since targetName comes from Payslip (where aliases appear)
+      let aliasMatch = repAliasEntries.find(a => a.cleanAliasName && a.cleanAliasName === cleanTarget);
+      if (!aliasMatch) {
+        // Fallback check Column A (Rep Name)
+        aliasMatch = repAliasEntries.find(a => a.cleanRepName && a.cleanRepName === cleanTarget);
+      }
+
+      if (aliasMatch) {
+        const officialRepName = aliasMatch.repName || aliasMatch.aliasName;
+        const aliasRepName = aliasMatch.aliasName || aliasMatch.repName;
+
+        // Check if officialRepName or aliasRepName is directly a corporate email
+        if (officialRepName.includes("@")) {
+          return {
+            email: officialRepName,
+            matchedName: officialRepName,
+            matchSource: "Rep Alias" as const,
+            confidence: "exact" as const
+          };
+        }
+        if (aliasRepName.includes("@")) {
+          return {
+            email: aliasRepName,
+            matchedName: aliasRepName,
+            matchSource: "Rep Alias" as const,
+            confidence: "exact" as const
+          };
+        }
+
+        // Search Rep List for officialRepName (Column A from Rep Alias)
+        const cleanOfficial = officialRepName.toLowerCase();
+        const repListMatch = repListEntries.find(e => e.cleanName === cleanOfficial);
+        if (repListMatch) {
+          return {
+            email: repListMatch.email,
+            matchedName: repListMatch.rawName,
+            matchSource: "Rep Alias" as const,
+            confidence: "exact" as const
+          };
+        }
+
+        // Also search Rep List for aliasRepName
+        const cleanAlias = aliasRepName.toLowerCase();
+        const repListMatchAlias = repListEntries.find(e => e.cleanName === cleanAlias);
+        if (repListMatchAlias) {
+          return {
+            email: repListMatchAlias.email,
+            matchedName: repListMatchAlias.rawName,
+            matchSource: "Rep Alias" as const,
+            confidence: "exact" as const
+          };
+        }
+
+        // Fuzzy token match officialRepName against Rep List entries
+        const officialTokens = cleanOfficial.split(/[^a-z0-9]/).filter(Boolean);
+        if (officialTokens.length > 0) {
+          for (const entry of repListEntries) {
+            const entryTokens = entry.tokens;
+            let matchCount = 0;
+            for (const ot of officialTokens) {
+              if (entryTokens.includes(ot)) matchCount++;
+            }
+            if (matchCount > 0 && (matchCount === officialTokens.length || matchCount === entryTokens.length)) {
+              return {
+                email: entry.email,
+                matchedName: entry.rawName,
+                matchSource: "Rep Alias" as const,
+                confidence: "high" as const
+              };
+            }
+          }
+        }
+      }
+
+      // 3. Partial / Tokenized / Substring match in Rep Alias tab
       const targetTokens = cleanTarget.split(/[^a-z0-9]/).filter(Boolean);
+      for (const aEntry of repAliasEntries) {
+        const aliasTokens = aEntry.cleanAliasName.split(/[^a-z0-9]/).filter(Boolean);
+        const repTokens = aEntry.cleanRepName.split(/[^a-z0-9]/).filter(Boolean);
+
+        let matchAliasCount = 0;
+        for (const tt of targetTokens) {
+          if (aliasTokens.includes(tt)) matchAliasCount++;
+        }
+        let matchRepCount = 0;
+        for (const tt of targetTokens) {
+          if (repTokens.includes(tt)) matchRepCount++;
+        }
+
+        const isAliasSubMatch = (aliasTokens.length > 0 && (matchAliasCount === aliasTokens.length || matchAliasCount === targetTokens.length)) ||
+                                (aEntry.cleanAliasName && (aEntry.cleanAliasName.includes(cleanTarget) || cleanTarget.includes(aEntry.cleanAliasName)));
+        const isRepSubMatch = (repTokens.length > 0 && (matchRepCount === repTokens.length || matchRepCount === targetTokens.length)) ||
+                              (aEntry.cleanRepName && (aEntry.cleanRepName.includes(cleanTarget) || cleanTarget.includes(aEntry.cleanRepName)));
+
+        if (isAliasSubMatch || isRepSubMatch) {
+          const officialRepName = aEntry.repName || aEntry.aliasName;
+          if (officialRepName.includes("@")) {
+            return {
+              email: officialRepName,
+              matchedName: officialRepName,
+              matchSource: "Rep Alias" as const,
+              confidence: "high" as const
+            };
+          }
+          const cleanOfficial = officialRepName.toLowerCase();
+          const repListMatch = repListEntries.find(e => e.cleanName === cleanOfficial || e.cleanName.includes(cleanOfficial) || cleanOfficial.includes(e.cleanName));
+          if (repListMatch) {
+            return {
+              email: repListMatch.email,
+              matchedName: repListMatch.rawName,
+              matchSource: "Rep Alias" as const,
+              confidence: "high" as const
+            };
+          }
+        }
+      }
+
+      // 4. Tokenized fuzzy fallback on Rep List
+      if (repListEntries.length === 0) {
+        return { email: "", matchedName: "", matchSource: "none" as const, confidence: "none" as const };
+      }
+
       if (targetTokens.length === 0) {
         return { email: "", matchedName: "", matchSource: "none" as const, confidence: "none" as const };
       }
@@ -3890,7 +4088,7 @@ export async function getPayslipSheetReps(token: string, selectedTab?: string, c
         if (targetTokens.length >= 2 && entryTokens.length >= 2 && targetFirst === entryFirst && targetLast === entryLast) {
           score = 95 + (matchingTokenCount / Math.max(targetTokens.length, entryTokens.length)) * 5;
         }
-        // Token coverage: All tokens of entry in target or vice versa (e.g. 2 names vs 3 names like Katherine Smith vs Katherine Ann Smith)
+        // Token coverage: All tokens of entry in target or vice versa
         else if (matchingTokenCount === entryTokens.length || matchingTokenCount === targetTokens.length) {
           score = 88 + (matchingTokenCount / Math.max(targetTokens.length, entryTokens.length)) * 10;
         }
@@ -4043,6 +4241,326 @@ export async function getPayslipSheetReps(token: string, selectedTab?: string, c
     return { success: false, error: err.message || String(err) };
   }
 }
+
+/* ==========================================================================
+   CALL QC EVALUATION DISPUTE CENTER API
+   Spreadsheet ID: 1Q8fRKiYxVVDLOtGp70AwpQkchc7Uiow71dJPJWFDyf8
+   Tabs: rawFileDispite1 & Dispute Items
+   ========================================================================== */
+
+export const QC_DISPUTE_SHEET_ID = "1Q8fRKiYxVVDLOtGp70AwpQkchc7Uiow71dJPJWFDyf8";
+
+export interface QCDisputeItem {
+  rowIndex?: number;
+  timestamp: string;
+  email: string;
+  agentName: string;
+  supervisor: string;
+  callDate: string;
+  callType: string;
+  phoneNumber: string;
+  orderId: string;
+  leadId: string;
+  disputeExplanation: string;
+  status: "Under review" | "Approved" | "Reconsidered" | "Resolved" | "Denied";
+  explanation?: string;
+  sentNow?: string;
+}
+
+export async function submitQCDispute(
+  dispute: {
+    email: string;
+    agentName: string;
+    supervisor: string;
+    callDate: string;
+    callType: string;
+    phoneNumber: string;
+    orderId: string;
+    leadId: string;
+    disputeExplanation: string;
+  },
+  token: string
+): Promise<{ success: boolean; dispute: QCDisputeItem; error?: string }> {
+  try {
+    const rawHeaders = [
+      "Timestamp", "Email Address", "Agent Name", "Supervisor", "Call Date",
+      "Call Type", "Phone Number", "Order ID", "Lead ID", "Dispute Explanation"
+    ];
+    const itemsHeaders = [
+      "Timestamp", "Email Address", "Agent Name", "Supervisor", "Call Date",
+      "Call Type", "Phone Number", "Order ID", "Lead ID", "Dispute Explanation",
+      "Status", "Explanation", "Sent Email Flag", "Resolution Sent Timestamp"
+    ];
+
+    await ensureSheetAndHeaders(QC_DISPUTE_SHEET_ID, "rawFileDispute1", rawHeaders, token);
+    await ensureSheetAndHeaders(QC_DISPUTE_SHEET_ID, "Dispute Items", itemsHeaders, token);
+
+    const timestamp = new Date().toLocaleString("en-US", { timeZone: "America/New_York" }) + " EST";
+
+    const rawRow = [
+      timestamp,
+      dispute.email,
+      dispute.agentName,
+      dispute.supervisor,
+      dispute.callDate,
+      dispute.callType,
+      dispute.phoneNumber,
+      dispute.orderId,
+      dispute.leadId,
+      dispute.disputeExplanation
+    ];
+
+    const itemsRow = [
+      timestamp,
+      dispute.email,
+      dispute.agentName,
+      dispute.supervisor,
+      dispute.callDate,
+      dispute.callType,
+      dispute.phoneNumber,
+      dispute.orderId,
+      dispute.leadId,
+      dispute.disputeExplanation,
+      "Under review", // K: Status
+      "",             // L: Explanation
+      "No",           // M: Sent Email Flag (Yes/No)
+      ""              // N: Resolution Sent Timestamp
+    ];
+
+    await appendSheetRow(QC_DISPUTE_SHEET_ID, "rawFileDispute1", rawRow, token);
+    await appendSheetRow(QC_DISPUTE_SHEET_ID, "Dispute Items", itemsRow, token);
+
+    const disputeObj: QCDisputeItem = {
+      timestamp,
+      email: dispute.email,
+      agentName: dispute.agentName,
+      supervisor: dispute.supervisor,
+      callDate: dispute.callDate,
+      callType: dispute.callType,
+      phoneNumber: dispute.phoneNumber,
+      orderId: dispute.orderId,
+      leadId: dispute.leadId,
+      disputeExplanation: dispute.disputeExplanation,
+      status: "Under review",
+      explanation: "",
+      sentNow: ""
+    };
+
+    return { success: true, dispute: disputeObj };
+  } catch (err: any) {
+    console.error("Failed to submit QC Dispute:", err);
+    return { success: false, dispute: null as any, error: err.message || String(err) };
+  }
+}
+
+export async function getQCDisputes(token: string): Promise<QCDisputeItem[]> {
+  try {
+    const itemsHeaders = [
+      "Timestamp", "Email Address", "Agent Name", "Supervisor", "Call Date",
+      "Call Type", "Phone Number", "Order ID", "Lead ID", "Dispute Explanation",
+      "Status", "Explanation", "Sent Email Flag", "Resolution Sent Timestamp"
+    ];
+    await ensureSheetAndHeaders(QC_DISPUTE_SHEET_ID, "Dispute Items", itemsHeaders, token);
+
+    const data = await getSheetValues(QC_DISPUTE_SHEET_ID, "Dispute Items!A1:N1000", token);
+    if (!data || data.length < 2) {
+      let rawData = await getSheetValues(QC_DISPUTE_SHEET_ID, "rawFileDispute1!A1:J1000", token);
+      if (!rawData || rawData.length < 2) {
+        rawData = await getSheetValues(QC_DISPUTE_SHEET_ID, "rawFileDispite1!A1:J1000", token);
+      }
+      if (!rawData || rawData.length < 2) return [];
+
+      const fallbackList: QCDisputeItem[] = [];
+      for (let i = 1; i < rawData.length; i++) {
+        const row = rawData[i];
+        if (!row || row.length === 0) continue;
+        fallbackList.push({
+          rowIndex: i + 1,
+          timestamp: String(row[0] || ""),
+          email: String(row[1] || ""),
+          agentName: String(row[2] || ""),
+          supervisor: String(row[3] || ""),
+          callDate: String(row[4] || ""),
+          callType: String(row[5] || ""),
+          phoneNumber: String(row[6] || ""),
+          orderId: String(row[7] || ""),
+          leadId: String(row[8] || ""),
+          disputeExplanation: String(row[9] || ""),
+          status: "Under review",
+          explanation: "",
+          sentNow: ""
+        });
+      }
+      return fallbackList.reverse();
+    }
+
+    const disputes: QCDisputeItem[] = [];
+    for (let i = 1; i < data.length; i++) {
+      const row = data[i];
+      if (!row || row.length === 0) continue;
+      const ts = String(row[0] || "");
+      if (!ts && !row[2]) continue;
+
+      const rawStatus = String(row[10] || "Under review").trim();
+      let status: "Under review" | "Approved" | "Reconsidered" | "Resolved" | "Denied" = "Under review";
+      const lowerS = rawStatus.toLowerCase();
+      if (lowerS.includes("approve")) status = "Approved";
+      else if (lowerS.includes("reconsider")) status = "Reconsidered";
+      else if (lowerS.includes("resolv")) status = "Resolved";
+      else if (lowerS.includes("deni") || lowerS.includes("deny") || lowerS.includes("denied")) status = "Denied";
+      else status = "Under review";
+
+      disputes.push({
+        rowIndex: i + 1,
+        timestamp: ts,
+        email: String(row[1] || ""),
+        agentName: String(row[2] || ""),
+        supervisor: String(row[3] || ""),
+        callDate: String(row[4] || ""),
+        callType: String(row[5] || ""),
+        phoneNumber: String(row[6] || ""),
+        orderId: String(row[7] || ""),
+        leadId: String(row[8] || ""),
+        disputeExplanation: String(row[9] || ""),
+        status,
+        explanation: String(row[11] || ""),
+        sentNow: String(row[13] || row[14] || row[12] || "")
+      });
+    }
+
+    return disputes.reverse();
+  } catch (err) {
+    console.error("Failed to fetch QC Disputes:", err);
+    return [];
+  }
+}
+
+export function getReviewEmailSentTimestamp(date: Date = new Date()): string {
+  const formatter = new Intl.DateTimeFormat("en-US", {
+    timeZone: "America/New_York",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+    second: "2-digit",
+    hour12: false,
+  });
+  const parts = formatter.formatToParts(date);
+  const getPart = (type: string) => parts.find(p => p.type === type)?.value || "00";
+  let hour = getPart("hour");
+  if (hour === "24") hour = "00";
+  const month = getPart("month");
+  const day = getPart("day");
+  const year = getPart("year");
+  const minute = getPart("minute");
+  const second = getPart("second");
+
+  return `Review Email Sent - ${month}/${day}/${year} ${hour}:${minute}:${second}`;
+}
+
+export async function updateQCDisputeResolution(
+  params: {
+    rowIndex: number;
+    status: "Approved" | "Reconsidered" | "Resolved" | "Denied" | "Under review";
+    explanation: string;
+    sentNow?: string;
+  },
+  token: string
+): Promise<{ success: boolean; error?: string }> {
+  try {
+    const sentTs = params.sentNow || getReviewEmailSentTimestamp();
+    // Column K (Status), L (Explanation), M (Sent Email Flag - Yes), N (Resolution Email Sent Timestamp)
+    await updateSheetRange(
+      QC_DISPUTE_SHEET_ID,
+      `Dispute Items!K${params.rowIndex}:N${params.rowIndex}`,
+      [[params.status, params.explanation, "Yes", sentTs]],
+      token
+    );
+    return { success: true };
+  } catch (err: any) {
+    console.error("Failed to update dispute resolution:", err);
+    return { success: false, error: err.message || String(err) };
+  }
+}
+
+/* ==========================================================================
+   CALL DISPUTE CC LIST API
+   Spreadsheet ID: 1BMrFqjehyon1-mDZe5hFZHSXdK6qnlRzkGu8Ecvr3pI
+   Tab: Call Dispute CC
+   Column A: Name | Column B: Email Address
+   ========================================================================== */
+
+export interface CallDisputeCCItem {
+  name: string;
+  email: string;
+}
+
+export async function getCallDisputeCCList(token: string): Promise<CallDisputeCCItem[]> {
+  try {
+    await ensureSheetAndHeaders(
+      REFUND_ESCALATION_SHEET_ID,
+      "Call Dispute CC",
+      ["Name", "Email Address"],
+      token
+    );
+
+    const data = await getSheetValues(REFUND_ESCALATION_SHEET_ID, "Call Dispute CC!A1:B100", token);
+    const defaultList: CallDisputeCCItem[] = [
+      { name: "Yenesome Samuel", email: "yenesome.samuel@agmarketingflorida.com" },
+      { name: "Luis Centeno", email: "lcenteno@agmarketingflorida.com" },
+      { name: "Fritz", email: "fritz@agmarketingflorida.com" },
+      { name: "Gabriela Sequeira", email: "gabriela.sequeira@agmarketingflorida.com" },
+      { name: "Lucia Kavana", email: "lucia.kavana@agmarketingflorida.com" },
+      { name: "Maria Cano", email: "mcano@agmarketingflorida.com" },
+      { name: "Sergio Larios", email: "slarios@agmarketingflorida.com" },
+      { name: "Carlos Garcia", email: "carlos.garcia@agmarketingflorida.com" }
+    ];
+
+    if (!data || data.length < 2) {
+      return defaultList;
+    }
+
+    const ccList: CallDisputeCCItem[] = [];
+    for (let i = 1; i < data.length; i++) {
+      const name = String(data[i][0] || "").trim();
+      const email = String(data[i][1] || "").trim();
+      if (name || email) {
+        ccList.push({ name: name || email, email: email || name });
+      }
+    }
+    return ccList.length > 0 ? ccList : defaultList;
+  } catch (err) {
+    console.warn("Could not fetch Call Dispute CC list:", err);
+    return [];
+  }
+}
+
+export async function saveCallDisputeCCList(
+  list: CallDisputeCCItem[],
+  token: string
+): Promise<void> {
+  try {
+    await ensureSheetAndHeaders(
+      REFUND_ESCALATION_SHEET_ID,
+      "Call Dispute CC",
+      ["Name", "Email Address"],
+      token
+    );
+
+    const blankRows = Array.from({ length: 100 }, () => ["", ""]);
+    await updateSheetRange(REFUND_ESCALATION_SHEET_ID, "Call Dispute CC!A2:B101", blankRows, token);
+
+    const rows = list.map(item => [item.name.trim(), item.email.trim().toLowerCase()]);
+    if (rows.length > 0) {
+      await updateSheetRange(REFUND_ESCALATION_SHEET_ID, `Call Dispute CC!A2:B${rows.length + 1}`, rows, token);
+    }
+  } catch (err) {
+    console.error("Failed to save Call Dispute CC list:", err);
+    throw err;
+  }
+}
+
 
 
 

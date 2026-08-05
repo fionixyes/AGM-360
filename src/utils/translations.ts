@@ -30,6 +30,7 @@ export const translations = {
     reps_register: "👥 Representatives register",
     scrolling_banner: "📢 Scrolling Banner Messages",
     exception_form: "📋 AG Marketing Exception Form",
+    qc_dispute_center: "⚖️ Call QC Evaluation Dispute Center",
     admin_registry: "🔑 Admin Registry Control",
     
     // Restricted access
@@ -79,6 +80,7 @@ export const translations = {
     reps_register: "👥 Registro de representantes",
     scrolling_banner: "📢 Mensajes de banner deslizante",
     exception_form: "📋 Formulario de excepciones de AG Marketing",
+    qc_dispute_center: "⚖️ Centro de Disputas de Evaluación QC de Llamadas",
     admin_registry: "🔑 Control de registro de administrador",
     
     // Restricted access

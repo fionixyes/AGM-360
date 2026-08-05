@@ -49,6 +49,48 @@ export default function SupervisorsManagement({ token, onAlert }: SupervisorsMan
     fetchAdmins();
   }, [token]);
 
+  // Helper to compress uploaded image signatures so base64 strings stay under 45k chars for Google Sheets
+  const compressSignatureImage = (file: File): Promise<string> => {
+    return new Promise((resolve) => {
+      const reader = new FileReader();
+      reader.onload = (evt) => {
+        const img = new Image();
+        img.onload = () => {
+          const maxWidth = 350;
+          const maxHeight = 120;
+          let width = img.width;
+          let height = img.height;
+
+          if (width > maxWidth) {
+            height = Math.round((height * maxWidth) / width);
+            width = maxWidth;
+          }
+          if (height > maxHeight) {
+            width = Math.round((width * maxHeight) / height);
+            height = maxHeight;
+          }
+
+          const canvas = document.createElement("canvas");
+          canvas.width = width;
+          canvas.height = height;
+          const ctx = canvas.getContext("2d");
+          if (!ctx) {
+            resolve((evt.target?.result as string) || "");
+            return;
+          }
+          ctx.fillStyle = "#ffffff";
+          ctx.fillRect(0, 0, width, height);
+          ctx.drawImage(img, 0, 0, width, height);
+          resolve(canvas.toDataURL("image/jpeg", 0.75));
+        };
+        img.onerror = () => resolve((evt.target?.result as string) || "");
+        img.src = evt.target?.result as string;
+      };
+      reader.onerror = () => resolve("");
+      reader.readAsDataURL(file);
+    });
+  };
+
   const handleAddAdmin = async (e: React.FormEvent) => {
     e.preventDefault();
     const name = newName.trim();
@@ -173,6 +215,29 @@ export default function SupervisorsManagement({ token, onAlert }: SupervisorsMan
     }
   };
 
+  const handleToggleQCSupervisor = async (targetAdmin: SupervisorDetailed) => {
+    const nextQC = !targetAdmin.isQCSupervisor;
+    setLoading(true);
+    try {
+      const updatedList = admins.map(admin => {
+        if (admin.email.toLowerCase() === targetAdmin.email.toLowerCase()) {
+          return { ...admin, isQCSupervisor: nextQC };
+        }
+        return admin;
+      });
+      await saveSupervisorsList(updatedList, token);
+      onAlert(
+        `QC Supervisor privilege for "${targetAdmin.name}" has been ${nextQC ? "GRANTED" : "REVOKED"}.`,
+        nextQC ? "success" : "info"
+      );
+      await fetchAdmins();
+    } catch (err: any) {
+      onAlert("Failed to update QC Supervisor privilege: " + err.message, "error");
+    } finally {
+      setLoading(false);
+    }
+  };
+
   const handleDeleteAdmin = async (adminToDelete: SupervisorDetailed) => {
     if (adminToDelete.email.toLowerCase() === PRIMARY_ADMIN_EMAIL.toLowerCase()) {
       onAlert("Lock Protection: The Primary System Administrator account cannot be removed.", "error");
@@ -283,14 +348,11 @@ export default function SupervisorsManagement({ token, onAlert }: SupervisorsMan
                 <input
                   type="file"
                   accept="image/*"
-                  onChange={(e) => {
+                  onChange={async (e) => {
                     const file = e.target.files?.[0];
                     if (file) {
-                      const reader = new FileReader();
-                      reader.onload = (evt) => {
-                        setNewSignatureImage(evt.target?.result as string);
-                      };
-                      reader.readAsDataURL(file);
+                      const compressed = await compressSignatureImage(file);
+                      setNewSignatureImage(compressed);
                     }
                   }}
                   className="text-xs text-slate-500 file:mr-2 file:py-1 file:px-2.5 file:rounded-lg file:border-0 file:text-[11px] file:font-extrabold file:bg-rose-50 file:text-rose-700 dark:file:bg-rose-950 dark:file:text-rose-300 hover:file:bg-rose-100 cursor-pointer w-full"
@@ -372,14 +434,11 @@ export default function SupervisorsManagement({ token, onAlert }: SupervisorsMan
                 <input
                   type="file"
                   accept="image/*"
-                  onChange={(e) => {
+                  onChange={async (e) => {
                     const file = e.target.files?.[0];
                     if (file) {
-                      const reader = new FileReader();
-                      reader.onload = (evt) => {
-                        setEditSignatureImage(evt.target?.result as string);
-                      };
-                      reader.readAsDataURL(file);
+                      const compressed = await compressSignatureImage(file);
+                      setEditSignatureImage(compressed);
                     }
                   }}
                   className="text-xs text-slate-500 file:mr-2 file:py-1 file:px-2.5 file:rounded-lg file:border-0 file:text-[11px] file:font-extrabold file:bg-rose-100 file:text-rose-800 dark:file:bg-rose-900 dark:file:text-rose-200 hover:file:bg-rose-200 cursor-pointer w-full"
@@ -471,6 +530,7 @@ export default function SupervisorsManagement({ token, onAlert }: SupervisorsMan
                 <th className="p-3.5">Email Address</th>
                 <th className="p-3.5">Signature Tag / Image</th>
                 <th className="p-3.5">Payslip Access</th>
+                <th className="p-3.5">QC Evaluator</th>
                 <th className="p-3.5">Privilege Tag</th>
                 <th className="p-3.5 text-right pr-4">Commands</th>
               </tr>
@@ -531,6 +591,17 @@ export default function SupervisorsManagement({ token, onAlert }: SupervisorsMan
                       )}
                     </td>
                     <td className="p-3.5">
+                      {admin.isQCSupervisor ? (
+                        <span className="bg-purple-100 dark:bg-purple-950/80 text-purple-800 dark:text-purple-300 px-2.5 py-1 rounded-full text-[9px] tracking-wider uppercase border border-purple-200 dark:border-purple-900 font-black flex items-center gap-1 w-max shadow-2xs">
+                          <i className="fas fa-gavel text-purple-600 text-[10px]" /> QC SUPERVISOR
+                        </span>
+                      ) : (
+                        <span className="bg-slate-100 dark:bg-slate-900 text-slate-500 dark:text-slate-400 px-2.5 py-1 rounded-full text-[9px] tracking-wider uppercase border border-slate-200 dark:border-slate-800 font-bold flex items-center gap-1 w-max">
+                          <i className="fas fa-user text-[10px]" /> STANDARD
+                        </span>
+                      )}
+                    </td>
+                    <td className="p-3.5">
                       {isPrimary ? (
                         <span className="bg-rose-100 dark:bg-rose-950/80 text-rose-700 dark:text-rose-300 px-2.5 py-1 rounded-full text-[9px] tracking-wider uppercase border border-rose-200 dark:border-rose-900 font-black flex items-center gap-1 w-max shadow-xs">
                           <i className="fas fa-crown text-[10px]" /> FULL OWNER CONTROL
@@ -554,6 +625,19 @@ export default function SupervisorsManagement({ token, onAlert }: SupervisorsMan
                         >
                           <i className={`fas ${admin.canAccessPayslip ? "fa-user-lock" : "fa-key"} text-[10px]`} />
                           {admin.canAccessPayslip ? "Revoke Payslip" : "Grant Payslip"}
+                        </button>
+
+                        <button
+                          onClick={() => handleToggleQCSupervisor(admin)}
+                          title={admin.isQCSupervisor ? "Revoke QC Supervisor Privilege" : "Grant QC Supervisor Privilege"}
+                          className={`p-1 px-2.5 border rounded-lg text-xs font-bold transition-colors cursor-pointer flex items-center gap-1 ${
+                            admin.isQCSupervisor
+                              ? "bg-purple-100 dark:bg-purple-950/50 border-purple-300 text-purple-900 hover:bg-purple-200 dark:text-purple-200"
+                              : "bg-slate-100 dark:bg-slate-800 border-slate-200 text-slate-700 hover:bg-slate-200 dark:text-slate-300"
+                          }`}
+                        >
+                          <i className={`fas ${admin.isQCSupervisor ? "fa-gavel" : "fa-user-shield"} text-[10px]`} />
+                          {admin.isQCSupervisor ? "QC Privileged" : "Make QC Sup"}
                         </button>
 
                         <button

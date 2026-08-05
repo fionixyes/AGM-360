@@ -8,6 +8,7 @@ import RosterBoard from "./RosterBoard";
 import ApprovalEmailForm from "./ApprovalEmailForm";
 import HRToolsDashboard from "./HRToolsDashboard";
 import SupervisorsManagement from "./SupervisorsManagement";
+import QCDisputeCenter from "./QCDisputeCenter";
 import { getAnnouncements, saveAnnouncements, AnnouncementMessage, getGloballyControlledSpeed, saveGloballyControlledSpeed } from "./ScrollingAnnouncements";
 import { translations, Language } from "../utils/translations";
 
@@ -21,7 +22,7 @@ interface AdminDashboardProps {
 
 export default function AdminDashboard({ token, supervisorName, supervisorEmail, onAlert, lang = "en" }: AdminDashboardProps) {
   const isOwner = (supervisorEmail || "").toLowerCase().trim() === "yenesome.samuel@agmarketingflorida.com";
-  const [adminTab, setAdminTab] = useState<"monitor" | "emails" | "saves" | "floor" | "users" | "messages" | "hrTools" | "admins" | "exceptionForm">("monitor");
+  const [adminTab, setAdminTab] = useState<"monitor" | "emails" | "saves" | "floor" | "users" | "messages" | "hrTools" | "admins" | "exceptionForm" | "qcDisputes">("monitor");
 
   useEffect(() => {
     if (!isOwner && adminTab === "admins") {
@@ -217,7 +218,7 @@ export default function AdminDashboard({ token, supervisorName, supervisorEmail,
           <div className="flex flex-wrap items-center gap-2">
           {(() => {
             const isOwner = supervisorEmail.toLowerCase().trim() === "yenesome.samuel@agmarketingflorida.com";
-            const tabsList = ["monitor", "emails", "hrTools", "saves", "floor", "users", "messages", "exceptionForm", "admins"];
+            const tabsList = ["monitor", "emails", "hrTools", "saves", "floor", "users", "messages", "exceptionForm", "qcDisputes", "admins"];
             const labels: Record<string, string> = {
               monitor: translations[lang].escalated_refunds,
               emails: translations[lang].ops_emails,
@@ -227,6 +228,7 @@ export default function AdminDashboard({ token, supervisorName, supervisorEmail,
               users: translations[lang].reps_register,
               messages: translations[lang].scrolling_banner,
               exceptionForm: translations[lang].exception_form,
+              qcDisputes: translations[lang].qc_dispute_center || "⚖️ Call QC Evaluation Dispute Center",
               admins: translations[lang].admin_registry
             };
 
@@ -615,6 +617,17 @@ export default function AdminDashboard({ token, supervisorName, supervisorEmail,
         {/* TAB 8: ADMIN ACCESS CONTROL PANEL */}
         {adminTab === "admins" && isOwner && (
           <SupervisorsManagement token={token} onAlert={onAlert} />
+        )}
+
+        {/* TAB 9: CALL QC EVALUATION DISPUTE CENTER */}
+        {adminTab === "qcDisputes" && (
+          <QCDisputeCenter
+            token={token}
+            supervisorName={supervisorName}
+            supervisorEmail={supervisorEmail}
+            onAlert={onAlert}
+            lang={lang}
+          />
         )}
       </div>
     </div>
