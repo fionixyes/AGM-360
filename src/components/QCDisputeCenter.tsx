@@ -306,7 +306,7 @@ export default function QCDisputeCenter({
 
           <!-- QC Remark Note -->
           <div style="background-color: #faf5ff; border: 1px solid #e9d5ff; border-radius: 8px; padding: 14px 18px; margin-bottom: 20px; color: #6b21a8; font-size: 13px; line-height: 1.5; font-weight: 600;">
-            ℹ️ <strong>QC Remark:</strong> This dispute will be reviewed within 24 to 48 business hours. You will be notified automatically upon resolution.<p>Thank you</p>
+            ℹ️ <strong>QC Remark:</strong> This dispute will be reviewed within 24 to 48 business hours. You will be notified automatically upon resolution. Thank you.
           </div>
 
           <!-- Footer -->
