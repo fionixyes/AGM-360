@@ -257,7 +257,7 @@ export default function AdminDashboard({ token, supervisorName, supervisorEmail,
               users: translations[lang].reps_register,
               messages: translations[lang].scrolling_banner,
               exceptionForm: translations[lang].exception_form,
-              qcDisputes: translations[lang].qc_dispute_center || "⚖️ Call QC Evaluation Dispute Center",
+              qcDisputes: translations[lang].qc_dispute_center || "⚖️ QC Call Evaluation Dispute Center",
               admins: translations[lang].admin_registry
             };
 

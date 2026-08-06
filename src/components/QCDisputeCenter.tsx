@@ -260,7 +260,7 @@ export default function QCDisputeCenter({
             Hello <strong>${formSupervisor.trim() || "Supervisor"}</strong>,
           </p>
           <div style="background-color: #e0f2fe; border: 1px solid #7dd3fc; padding: 14px 18px; border-radius: 10px; margin-bottom: 20px; color: #0369a1; font-size: 14.5px; font-weight: 700; line-height: 1.5;">
-            You submitted a new Call QC Evaluation Dispute for agent <strong>${formAgentName.trim()}</strong>.
+            You submitted a new QC Call Evaluation Dispute for agent <strong>${formAgentName.trim()}</strong>.
           </div>
 
           <!-- Call & Agent Details Table -->
@@ -449,7 +449,7 @@ QA Remarks: ${finalQaRemarks}`;
             Hello <strong>${selectedDispute.supervisor || selectedDispute.agentName || "Supervisor"}</strong>,
           </p>
           <div style="background-color: ${lightBadgeBg}; border: 1px solid ${badgeBg}44; padding: 14px 18px; border-radius: 10px; margin-bottom: 20px; color: ${lightBadgeText}; font-size: 14.5px; font-weight: 700; line-height: 1.5;">
-            Your Call QC Evaluation Dispute for agent <strong>${selectedDispute.agentName}</strong> has been <strong>${resStatus.toUpperCase()}</strong> after QC review.
+            Your QC Call Evaluation Dispute for agent <strong>${selectedDispute.agentName}</strong> has been <strong>${resStatus.toUpperCase()}</strong> after QC review.
           </div>
 
           <!-- 3. Call & Agent Details Table -->
@@ -651,7 +651,7 @@ QA Remarks: ${finalQaRemarks}`;
         <form onSubmit={handleSubmitForm} className="bg-slate-800/90 p-6 rounded-2xl border border-slate-700/80 space-y-5 animate-fadeIn shadow-lg">
           <div className="border-b border-slate-700 pb-3 flex justify-between items-center">
             <h3 className="text-base font-extrabold text-white flex items-center gap-2">
-              <i className="fas fa-edit text-purple-400" /> Call QC Evaluation Dispute Form
+              <i className="fas fa-edit text-purple-400" /> QC Call Evaluation Dispute Form
             </h3>
             <span className="text-xs text-slate-400 font-bold">* Required fields</span>
           </div>
@@ -951,7 +951,7 @@ QA Remarks: ${finalQaRemarks}`;
           {loading ? (
             <div className="py-16 text-center text-slate-400 space-y-2 bg-slate-800/50 rounded-2xl border border-slate-700">
               <i className="fas fa-spinner fa-spin text-3xl text-purple-400" />
-              <p className="text-xs font-bold uppercase tracking-wider">Loading Call QC Disputes from Google Sheet...</p>
+              <p className="text-xs font-bold uppercase tracking-wider">Loading QC Call Disputes from Google Sheet...</p>
             </div>
           ) : filteredDisputes.length === 0 ? (
             <div className="py-16 border-2 border-dashed border-slate-700 rounded-2xl text-center text-slate-400 text-xs font-semibold bg-slate-800/40">

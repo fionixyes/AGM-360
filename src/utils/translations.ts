@@ -24,13 +24,13 @@ export const translations = {
     // Admin Tabs
     escalated_refunds: "🎯 Escalated refunds log",
     ops_emails: "📧 Ops email composers",
-    hr_audits: "💼 HR Tool Audits Terminal",
+    hr_audits: "💼 HR Tool Terminal",
     inbound_saves: "📊 Inbound saves report",
     floor_support: "🏢 Floor support schedules",
     reps_register: "👥 Representatives register",
     scrolling_banner: "📢 Scrolling Banner Messages",
     exception_form: "📋 AG Marketing Exception Form",
-    qc_dispute_center: "⚖️ Call QC Evaluation Dispute Center",
+    qc_dispute_center: "⚖️ QC Call Evaluation Dispute Center",
     admin_registry: "🔑 Admin Registry Control",
     
     // Restricted access
