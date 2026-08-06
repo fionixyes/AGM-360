@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from "react";
 import { HighRefundAlert } from "../types";
-import { getSheetValues, updateSheetRange } from "../services/googleService";
+import { getSheetValues, updateSheetRange, getSupervisorsDetailed } from "../services/googleService";
 import { logout } from "../services/firebaseAuth";
 import UserManagement from "./UserManagement";
 import InboundSavesPanel from "./InboundSavesPanel";
@@ -24,11 +24,40 @@ export default function AdminDashboard({ token, supervisorName, supervisorEmail,
   const isOwner = (supervisorEmail || "").toLowerCase().trim() === "yenesome.samuel@agmarketingflorida.com";
   const [adminTab, setAdminTab] = useState<"monitor" | "emails" | "saves" | "floor" | "users" | "messages" | "hrTools" | "admins" | "exceptionForm" | "qcDisputes">("monitor");
 
+  const [isQCSupervisor, setIsQCSupervisor] = useState<boolean>(false);
+  const [canAccessPayslip, setCanAccessPayslip] = useState<boolean>(false);
+
   useEffect(() => {
-    if (!isOwner && adminTab === "admins") {
+    if (!token || !supervisorEmail) return;
+    const isOwnerEmail = supervisorEmail.toLowerCase().trim() === "yenesome.samuel@agmarketingflorida.com";
+
+    getSupervisorsDetailed(token)
+      .then((sups) => {
+        const match = sups.find(s => s.email.toLowerCase().trim() === supervisorEmail.toLowerCase().trim());
+        if (match) {
+          setIsQCSupervisor(isOwnerEmail ? true : !!match.isQCSupervisor);
+          setCanAccessPayslip(isOwnerEmail ? true : !!match.canAccessPayslip);
+        } else {
+          setIsQCSupervisor(isOwnerEmail);
+          setCanAccessPayslip(isOwnerEmail);
+        }
+      })
+      .catch((err) => {
+        console.error("Failed to load detailed supervisor permissions:", err);
+        setIsQCSupervisor(isOwnerEmail);
+        setCanAccessPayslip(isOwnerEmail);
+      });
+  }, [token, supervisorEmail]);
+
+  const isOnlyQCSup = isQCSupervisor && !canAccessPayslip && !isOwner;
+
+  useEffect(() => {
+    if (isOnlyQCSup && adminTab !== "qcDisputes") {
+      setAdminTab("qcDisputes");
+    } else if (!isOwner && adminTab === "admins") {
       setAdminTab("monitor");
     }
-  }, [isOwner, adminTab]);
+  }, [isOnlyQCSup, isOwner, adminTab]);
   const [loadingAlerts, setLoadingAlerts] = useState(false);
   const [alerts, setAlerts] = useState<HighRefundAlert[]>([]);
   const [processingIdx, setProcessingIdx] = useState<number | null>(null);
@@ -162,12 +191,12 @@ export default function AdminDashboard({ token, supervisorName, supervisorEmail,
     }
   }, [token]);
 
-  // Automated scheduling polling: monitors high refund actions and updates sheet metrics every 15 seconds when authenticated
+  // Automated scheduling polling: monitors high refund actions and updates sheet metrics every 60 seconds when authenticated
   useEffect(() => {
     if (!token) return;
     const poll = setInterval(() => {
       fetchAlertsFromSheet(false);
-    }, 15000); // 15s interval
+    }, 60000); // 60s interval
 
     return () => clearInterval(poll);
   }, [token]);
@@ -233,6 +262,9 @@ export default function AdminDashboard({ token, supervisorName, supervisorEmail,
             };
 
             const filteredTabs = tabsList.filter((tab) => {
+              if (isOnlyQCSup) {
+                return tab === "qcDisputes";
+              }
               if (!isOwner && tab === "admins") return false;
               return true;
             });
@@ -378,6 +410,7 @@ export default function AdminDashboard({ token, supervisorName, supervisorEmail,
             supervisorEmail={supervisorEmail}
             onAlert={onAlert}
             lang={lang}
+            canAccessPayslip={canAccessPayslip}
           />
         )}
 

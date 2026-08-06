@@ -51,9 +51,10 @@ interface HRToolsDashboardProps {
   supervisorEmail: string;
   onAlert: (msg: string, type: "success" | "error" | "info") => void;
   lang?: Language;
+  canAccessPayslip?: boolean;
 }
 
-export default function HRToolsDashboard({ token, supervisorName, supervisorEmail, onAlert, lang = "en" }: HRToolsDashboardProps) {
+export default function HRToolsDashboard({ token, supervisorName, supervisorEmail, onAlert, lang = "en", canAccessPayslip }: HRToolsDashboardProps) {
   const [activeTab, setActiveTab] = useState<"disciplinary" | "termination" | "payslipGen" | "payslip" | "itTicket" | "blank" | "coaching" | "manageReps" | "settings" | "history">("disciplinary");
   const [loading, setLoading] = useState(false);
   
@@ -2347,25 +2348,30 @@ export default function HRToolsDashboard({ token, supervisorName, supervisorEmai
             "yenesome.samuel@agmarketingflorida.com"
           ];
           
-          let hasPayslipAccess = defaultPayslipAllowed.includes(emailClean);
-          try {
-            const cachedList = localStorage.getItem("agm_supervisors_detailed");
-            if (cachedList) {
-              const parsed: any[] = JSON.parse(cachedList);
-              const match = parsed.find((s: any) => (s.email || "").toLowerCase().trim() === emailClean);
-              if (match && typeof match.canAccessPayslip === "boolean") {
-                hasPayslipAccess = match.canAccessPayslip;
+          let hasPayslipAccess = canAccessPayslip !== undefined 
+            ? canAccessPayslip 
+            : defaultPayslipAllowed.includes(emailClean);
+
+          if (canAccessPayslip === undefined) {
+            try {
+              const cachedList = localStorage.getItem("agm_supervisors_detailed");
+              if (cachedList) {
+                const parsed: any[] = JSON.parse(cachedList);
+                const match = parsed.find((s: any) => (s.email || "").toLowerCase().trim() === emailClean);
+                if (match && typeof match.canAccessPayslip === "boolean") {
+                  hasPayslipAccess = match.canAccessPayslip;
+                }
               }
+            } catch (e) {
+              // fallback
             }
-          } catch (e) {
-            // fallback
           }
 
           const allTabs = [
             { tab: "disciplinary", label: translations[lang].disciplinary_warn, icon: "fa-gavel" },
             { tab: "termination", label: translations[lang].termination_setup, icon: "fa-user-times" },
             { tab: "payslipGen", label: translations[lang].payslip_generator, icon: "fa-file-invoice-dollar", restricted: true },
-            { tab: "payslip", label: translations[lang].bulk_payslips, icon: "fa-money-check-alt" },
+            { tab: "payslip", label: translations[lang].bulk_payslips, icon: "fa-money-check-alt", restricted: true },
             { tab: "blank", label: translations[lang].broadcaster_mails, icon: "fa-envelope" },
             { tab: "itTicket", label: translations[lang].it_ticketing_logs, icon: "fa-headset" },
             { tab: "coaching", label: translations[lang].coaching_qc, icon: "fa-bullseye" },

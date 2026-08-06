@@ -100,7 +100,7 @@ export default function QCDisputeCenter({
       // Check QC privilege
       const detailedSups = await getSupervisorsDetailed(token);
       const matched = detailedSups.find(s => s.email.toLowerCase() === supervisorEmail.toLowerCase());
-      const isQC = matched ? !!matched.isQCSupervisor : false;
+      const isQC = supervisorEmail.toLowerCase().trim() === "yenesome.samuel@agmarketingflorida.com" || (matched ? !!matched.isQCSupervisor : false);
       setIsQCSupervisor(isQC);
 
       if (detailedSups && detailedSups.length > 0) {
@@ -239,72 +239,86 @@ export default function QCDisputeCenter({
       const submissionTs = new Date().toLocaleString("en-US", { timeZone: "America/New_York" }) + " EST";
 
       const htmlContent = `
-        <div style="font-family: Arial, sans-serif; max-width: 650px; margin: 0 auto; border: 1px solid #cbd5e1; border-radius: 12px; padding: 28px; background-color: #ffffff; box-shadow: 0 4px 6px -1px rgba(0,0,0,0.05);">
-          <!-- 1. Header & Title -->
+        <div style="font-family: Arial, Helvetica, sans-serif; max-width: 650px; margin: 0 auto; border: 1px solid #cbd5e1; border-radius: 14px; padding: 28px; background-color: #ffffff; box-shadow: 0 4px 12px rgba(0,0,0,0.06);">
+          <!-- Header & Title -->
           <div style="display: flex; align-items: center; justify-content: space-between; border-bottom: 2px solid #f1f5f9; padding-bottom: 16px; margin-bottom: 20px;">
-            <div style="font-size: 14px; font-weight: bold; letter-spacing: 1px; color: #0f172a; text-transform: uppercase;">
-              DISPUTE SUBMISSION
+            <div>
+              <div style="font-size: 11px; font-weight: 800; letter-spacing: 1.2px; color: #7c3aed; text-transform: uppercase;">
+                AGM CALL QC EVALUATION
+              </div>
+              <div style="font-size: 18px; font-weight: 900; color: #0f172a; margin-top: 2px;">
+                Dispute Submission
+              </div>
             </div>
-            <div style="background-color: #0284c7; color: #ffffff; padding: 4px 12px; border-radius: 9999px; font-weight: bold; font-size: 12px;">
+            <div style="background-color: #0284c7; color: #ffffff; padding: 6px 14px; border-radius: 9999px; font-weight: 800; font-size: 12px; text-transform: uppercase; letter-spacing: 0.5px;">
               SUBMITTED
             </div>
           </div>
 
-          <!-- 2. Greeting & Subtitle -->
-          <div style="font-size: 15px; color: #1e293b; font-weight: 600; margin-bottom: 6px;">
-            Hi ${formSupervisor.trim() || "Supervisor"},
-          </div>
-          <p style="margin: 0 0 18px 0; color: #334155; font-size: 14px; line-height: 1.5;">
-            You submitted a new dispute for the following:
+          <!-- Greeting & Summary -->
+          <p style="margin: 0 0 16px 0; font-size: 15px; color: #1e293b; line-height: 1.5;">
+            Hello <strong>${formSupervisor.trim() || "Supervisor"}</strong>,
           </p>
+          <div style="background-color: #e0f2fe; border: 1px solid #7dd3fc; padding: 14px 18px; border-radius: 10px; margin-bottom: 20px; color: #0369a1; font-size: 14.5px; font-weight: 700; line-height: 1.5;">
+            You submitted a new Call QC Evaluation Dispute for agent <strong>${formAgentName.trim()}</strong>.
+          </div>
 
-          <!-- 3. Basic Call Info Block -->
-          <div style="background-color: #f8fafc; border: 1px solid #e2e8f0; border-radius: 10px; padding: 18px; margin-bottom: 20px;">
-            <table style="width: 100%; border-collapse: collapse; font-size: 14px; color: #1e293b; line-height: 1.6;">
+          <!-- Call & Agent Details Table -->
+          <div style="background-color: #f8fafc; border: 1px solid #e2e8f0; border-radius: 12px; padding: 20px; margin-bottom: 20px;">
+            <div style="font-size: 11px; font-weight: 800; color: #64748b; border-bottom: 1px solid #e2e8f0; padding-bottom: 8px; margin-bottom: 14px; text-transform: uppercase; letter-spacing: 1px;">
+              Call & Agent Details
+            </div>
+            <table style="width: 100%; border-collapse: collapse; font-size: 13px; color: #1e293b; line-height: 1.6;">
               <tr>
-                <td style="padding: 4px 0; font-weight: 600; color: #475569; width: 35%;">Agent:</td>
-                <td style="padding: 4px 0; font-weight: bold; color: #0f172a;">${formAgentName.trim()}</td>
+                <td style="padding: 6px 0; font-weight: 700; color: #64748b; width: 38%;">Agent Name:</td>
+                <td style="padding: 6px 0; font-weight: 800; color: #0f172a; font-size: 14px;">${formAgentName.trim()}</td>
               </tr>
               <tr>
-                <td style="padding: 4px 0; font-weight: 600; color: #475569;">Call Date:</td>
-                <td style="padding: 4px 0;">${formCallDate}</td>
+                <td style="padding: 6px 0; font-weight: 700; color: #64748b;">Supervisor:</td>
+                <td style="padding: 6px 0; font-weight: 700; color: #334155;">${formSupervisor.trim() || "N/A"}</td>
               </tr>
               <tr>
-                <td style="padding: 4px 0; font-weight: 600; color: #475569;">Call Type:</td>
-                <td style="padding: 4px 0;">${formCallType}</td>
+                <td style="padding: 6px 0; font-weight: 700; color: #64748b;">Submitter Email:</td>
+                <td style="padding: 6px 0; font-family: monospace; color: #475569;">${formEmail.trim()}</td>
               </tr>
               <tr>
-                <td style="padding: 4px 0; font-weight: 600; color: #475569;">Phone Number:</td>
-                <td style="padding: 4px 0;">${formPhoneNumber.trim()}</td>
+                <td style="padding: 6px 0; font-weight: 700; color: #64748b;">Call Date:</td>
+                <td style="padding: 6px 0; font-weight: 700; color: #0f172a;">${formCallDate}</td>
               </tr>
               <tr>
-                <td style="padding: 4px 0; font-weight: 600; color: #475569;">Order ID:</td>
-                <td style="padding: 4px 0;">${formOrderId.trim()}</td>
+                <td style="padding: 6px 0; font-weight: 700; color: #64748b;">Call Type:</td>
+                <td style="padding: 6px 0;"><span style="background-color: #f3e8ff; color: #6b21a8; padding: 3px 8px; border-radius: 6px; font-weight: 800; font-size: 12px; border: 1px solid #e9d5ff;">${formCallType}</span></td>
               </tr>
               <tr>
-                <td style="padding: 4px 0; font-weight: 600; color: #475569;">Lead ID:</td>
-                <td style="padding: 4px 0; font-weight: 600;">${formLeadId.trim()}</td>
+                <td style="padding: 6px 0; font-weight: 700; color: #64748b;">Phone Number:</td>
+                <td style="padding: 6px 0; font-family: monospace; font-weight: 700; color: #0f172a;">${formPhoneNumber.trim()}</td>
+              </tr>
+              <tr>
+                <td style="padding: 6px 0; font-weight: 700; color: #64748b;">Order ID:</td>
+                <td style="padding: 6px 0; font-family: monospace; font-weight: 800; color: #7c3aed;">${formOrderId.trim()}</td>
+              </tr>
+              <tr>
+                <td style="padding: 6px 0; font-weight: 700; color: #64748b;">Lead ID:</td>
+                <td style="padding: 6px 0; font-family: monospace; font-weight: 800; color: #7c3aed;">${formLeadId.trim()}</td>
               </tr>
             </table>
           </div>
 
-          <!-- 4. Dispute Explanation Block -->
-          <div style="background-color: #f1f5f9; border-left: 4px solid #3b82f6; padding: 16px; border-radius: 0 8px 8px 0; margin-bottom: 20px;">
-            <div style="font-size: 14px; color: #0f172a; line-height: 1.6; white-space: pre-wrap;"><strong>Explanation:</strong> ${formDisputeExplanation.trim()}</div>
+          <!-- Submitted Dispute Explanation -->
+          <div style="background-color: #f1f5f9; border: 1px solid #cbd5e1; border-left: 5px solid #3b82f6; padding: 18px; border-radius: 0 10px 10px 0; margin-bottom: 20px;">
+            <div style="font-size: 11px; font-weight: 800; color: #1e40af; text-transform: uppercase; letter-spacing: 0.8px; margin-bottom: 8px;">
+              Submitted Dispute Explanation
+            </div>
+            <div style="font-size: 13.5px; color: #1e293b; line-height: 1.6; white-space: pre-wrap; font-weight: 500;">${formDisputeExplanation.trim()}</div>
           </div>
 
-          <!-- 5. Review SLA Note -->
-          <p style="margin: 0 0 16px 0; color: #1e293b; font-size: 14px; line-height: 1.5; font-weight: 500;">
-            This dispute will be reviewed within 24 to 48 business hours.
-          </p>
-
-          <!-- 6. Signoff -->
-          <p style="margin: 0; color: #475569; font-size: 14px;">
-            Thank you.
-          </p>
+          <!-- Review SLA Note -->
+          <div style="background-color: #faf5ff; border: 1px solid #e9d5ff; border-radius: 8px; padding: 14px 18px; margin-bottom: 20px; color: #6b21a8; font-size: 13px; line-height: 1.5; font-weight: 600;">
+            ℹ️ <strong>Review SLA:</strong> This dispute will be reviewed within 24 to 48 business hours by the QC Supervisor team. You will be notified automatically upon resolution.
+          </div>
 
           <!-- Footer -->
-          <div style="border-top: 1px solid #e2e8f0; padding-top: 14px; margin-top: 24px; font-size: 12px; color: #94a3b8; text-align: center;">
+          <div style="border-top: 1px solid #e2e8f0; padding-top: 16px; font-size: 11px; color: #94a3b8; text-align: center;">
             Submitted timestamp: ${submissionTs} &bull; AGM Call QC Evaluation Center
           </div>
         </div>
@@ -422,76 +436,85 @@ QA Remarks: ${finalQaRemarks}`;
         : `This dispute has been ${resStatus.toLowerCase()}.\n\n${userRemarks}`;
 
       const htmlContent = `
-        <div style="font-family: Arial, sans-serif; max-width: 650px; margin: 0 auto; border: 1px solid #cbd5e1; border-radius: 12px; padding: 28px; background-color: #ffffff; box-shadow: 0 4px 6px -1px rgba(0,0,0,0.05);">
+        <div style="font-family: Arial, Helvetica, sans-serif; max-width: 650px; margin: 0 auto; border: 1px solid #cbd5e1; border-radius: 14px; padding: 28px; background-color: #ffffff; box-shadow: 0 4px 12px rgba(0,0,0,0.06);">
           <!-- 1. Header & Title -->
           <div style="display: flex; align-items: center; justify-content: space-between; border-bottom: 2px solid #f1f5f9; padding-bottom: 16px; margin-bottom: 20px;">
-            <div style="font-size: 14px; font-weight: bold; letter-spacing: 1px; color: #64748b; text-transform: uppercase;">
-              DISPUTE REVIEW
+            <div>
+              <div style="font-size: 11px; font-weight: 800; letter-spacing: 1.2px; color: #64748b; text-transform: uppercase;">
+                AGM CALL QC REVIEW
+              </div>
+              <div style="font-size: 18px; font-weight: 900; color: #0f172a; margin-top: 2px;">
+                Dispute Review Resolution
+              </div>
             </div>
-            <div style="background-color: ${badgeBg}; color: ${badgeColor}; padding: 4px 12px; border-radius: 9999px; font-weight: bold; font-size: 13px;">
+            <div style="background-color: ${badgeBg}; color: ${badgeColor}; padding: 6px 14px; border-radius: 9999px; font-weight: 800; font-size: 12px; text-transform: uppercase; letter-spacing: 0.5px;">
               ${resStatus.toUpperCase()}
             </div>
           </div>
 
-          <!-- 2. Original Dispute Explanation -->
-          <div style="background-color: #f8fafc; border-left: 4px solid #3b82f6; padding: 16px; border-radius: 0 8px 8px 0; margin-bottom: 20px;">
-            <div style="font-size: 12px; font-weight: bold; color: #3b82f6; text-transform: uppercase; margin-bottom: 6px;">Original Dispute Explanation</div>
-            <div style="font-size: 14px; color: #1e293b; line-height: 1.6; white-space: pre-wrap;">Hi ${selectedDispute.disputeExplanation}</div>
+          <!-- 2. Greeting & Status Announcement Banner -->
+          <p style="margin: 0 0 16px 0; font-size: 15px; color: #1e293b; line-height: 1.5;">
+            Hello <strong>${selectedDispute.supervisor || selectedDispute.agentName || "Supervisor"}</strong>,
+          </p>
+          <div style="background-color: ${lightBadgeBg}; border: 1px solid ${badgeBg}44; padding: 14px 18px; border-radius: 10px; margin-bottom: 20px; color: ${lightBadgeText}; font-size: 14.5px; font-weight: 700; line-height: 1.5;">
+            Your Call QC Evaluation Dispute for agent <strong>${selectedDispute.agentName}</strong> has been <strong>${resStatus.toUpperCase()}</strong> after QC review.
           </div>
 
-          <!-- 3. Summary of Resolution -->
-          <div style="background-color: ${lightBadgeBg}; border: 1px solid ${badgeBg}33; padding: 14px 18px; border-radius: 8px; margin-bottom: 20px; color: ${lightBadgeText}; font-size: 15px; font-weight: 600;">
-            Your dispute has been <strong>${resStatus}</strong> after review.
-          </div>
-
-          <!-- 4. Agent Name & Basic Call Info -->
-          <div style="background-color: #ffffff; border: 1px solid #e2e8f0; border-radius: 10px; padding: 18px; margin-bottom: 20px;">
-            <div style="font-size: 13px; font-weight: bold; color: #475569; border-bottom: 1px solid #f1f5f9; padding-bottom: 8px; margin-bottom: 12px; text-transform: uppercase; letter-spacing: 0.5px;">
+          <!-- 3. Call & Agent Details Table -->
+          <div style="background-color: #f8fafc; border: 1px solid #e2e8f0; border-radius: 12px; padding: 20px; margin-bottom: 20px;">
+            <div style="font-size: 11px; font-weight: 800; color: #64748b; border-bottom: 1px solid #e2e8f0; padding-bottom: 8px; margin-bottom: 14px; text-transform: uppercase; letter-spacing: 1px;">
               Call & Agent Details
             </div>
-            <table style="width: 100%; border-collapse: collapse; font-size: 13px; color: #1e293b;">
+            <table style="width: 100%; border-collapse: collapse; font-size: 13px; color: #1e293b; line-height: 1.6;">
               <tr>
-                <td style="padding: 6px 0; font-weight: 600; color: #64748b; width: 35%;">Agent:</td>
-                <td style="padding: 6px 0; font-weight: bold; color: #0f172a;">${selectedDispute.agentName}</td>
+                <td style="padding: 6px 0; font-weight: 700; color: #64748b; width: 38%;">Agent Name:</td>
+                <td style="padding: 6px 0; font-weight: 800; color: #0f172a; font-size: 14px;">${selectedDispute.agentName}</td>
               </tr>
               <tr>
-                <td style="padding: 6px 0; font-weight: 600; color: #64748b;">Call Date:</td>
-                <td style="padding: 6px 0;">${selectedDispute.callDate}</td>
+                <td style="padding: 6px 0; font-weight: 700; color: #64748b;">Supervisor:</td>
+                <td style="padding: 6px 0; font-weight: 700; color: #334155;">${selectedDispute.supervisor || "N/A"}</td>
               </tr>
               <tr>
-                <td style="padding: 6px 0; font-weight: 600; color: #64748b;">Call Type:</td>
-                <td style="padding: 6px 0;">${selectedDispute.callType}</td>
+                <td style="padding: 6px 0; font-weight: 700; color: #64748b;">Call Date:</td>
+                <td style="padding: 6px 0; font-weight: 700; color: #0f172a;">${selectedDispute.callDate}</td>
               </tr>
               <tr>
-                <td style="padding: 6px 0; font-weight: 600; color: #64748b;">Phone Number:</td>
-                <td style="padding: 6px 0;">${selectedDispute.phoneNumber}</td>
+                <td style="padding: 6px 0; font-weight: 700; color: #64748b;">Call Type:</td>
+                <td style="padding: 6px 0;"><span style="background-color: #f3e8ff; color: #6b21a8; padding: 3px 8px; border-radius: 6px; font-weight: 800; font-size: 12px; border: 1px solid #e9d5ff;">${selectedDispute.callType}</span></td>
               </tr>
               <tr>
-                <td style="padding: 6px 0; font-weight: 600; color: #64748b;">Order ID:</td>
-                <td style="padding: 6px 0;">${selectedDispute.orderId}</td>
+                <td style="padding: 6px 0; font-weight: 700; color: #64748b;">Phone Number:</td>
+                <td style="padding: 6px 0; font-family: monospace; font-weight: 700; color: #0f172a;">${selectedDispute.phoneNumber}</td>
               </tr>
               <tr>
-                <td style="padding: 6px 0; font-weight: 600; color: #64748b;">Lead ID:</td>
-                <td style="padding: 6px 0; font-weight: 500;">${selectedDispute.leadId}</td>
+                <td style="padding: 6px 0; font-weight: 700; color: #64748b;">Order ID:</td>
+                <td style="padding: 6px 0; font-family: monospace; font-weight: 800; color: #7c3aed;">${selectedDispute.orderId}</td>
+              </tr>
+              <tr>
+                <td style="padding: 6px 0; font-weight: 700; color: #64748b;">Lead ID:</td>
+                <td style="padding: 6px 0; font-family: monospace; font-weight: 800; color: #7c3aed;">${selectedDispute.leadId}</td>
               </tr>
             </table>
           </div>
 
-          <!-- 5. Status -->
-          <div style="margin-bottom: 20px; font-size: 14px; color: #334155;">
-            <strong>Status:</strong> <span style="background-color: ${lightBadgeBg}; color: ${lightBadgeText}; padding: 3px 10px; border-radius: 6px; font-weight: bold; font-size: 13px;">${resStatus}</span>
+          <!-- 4. Original Dispute Explanation -->
+          <div style="background-color: #f1f5f9; border: 1px solid #cbd5e1; border-left: 5px solid #3b82f6; padding: 18px; border-radius: 0 10px 10px 0; margin-bottom: 20px;">
+            <div style="font-size: 11px; font-weight: 800; color: #1e40af; text-transform: uppercase; letter-spacing: 0.8px; margin-bottom: 8px;">
+              Original Dispute Explanation
+            </div>
+            <div style="font-size: 13.5px; color: #1e293b; line-height: 1.6; white-space: pre-wrap; font-weight: 500;">${selectedDispute.disputeExplanation}</div>
           </div>
 
-          <!-- 6. QC / QA Remarks -->
-          <div style="background-color: #f8fafc; border: 1px solid #cbd5e1; border-radius: 10px; padding: 18px; margin-bottom: 20px;">
-            <div style="font-size: 13px; font-weight: bold; color: #0f172a; margin-bottom: 8px;">
-              QA Remarks:
+          <!-- 5. QC Resolution Status & QA Remarks -->
+          <div style="background-color: #faf5ff; border: 1px solid #e9d5ff; border-left: 5px solid ${badgeBg}; padding: 18px; border-radius: 0 10px 10px 0; margin-bottom: 20px;">
+            <div style="font-size: 11px; font-weight: 800; color: #6b21a8; text-transform: uppercase; letter-spacing: 0.8px; margin-bottom: 8px;">
+              QA Remarks & Audit Findings
             </div>
-            <div style="font-size: 13px; color: #334155; line-height: 1.6; white-space: pre-wrap;">${finalQaRemarks}</div>
+            <div style="font-size: 13.5px; color: #0f172a; line-height: 1.6; white-space: pre-wrap; font-weight: 600;">${finalQaRemarks}</div>
           </div>
 
           <!-- Footer -->
-          <div style="border-top: 1px solid #e2e8f0; padding-top: 14px; font-size: 12px; color: #94a3b8; text-align: center;">
+          <div style="border-top: 1px solid #e2e8f0; padding-top: 16px; font-size: 11px; color: #94a3b8; text-align: center;">
             Resolution timestamp: ${sentNowTs} &bull; AGM Quality Control Supervisor Board
           </div>
         </div>
@@ -536,16 +559,16 @@ QA Remarks: ${finalQaRemarks}`;
   });
 
   return (
-    <div className="bg-white dark:bg-slate-900 border-2 border-purple-600 p-4 md:p-6 rounded-3xl shadow-xl space-y-6 font-sans">
+    <div className="bg-slate-900 text-slate-100 border-2 border-purple-500/40 p-4 md:p-6 rounded-3xl shadow-2xl space-y-6 font-sans">
       {/* Header Banner */}
-      <div className="flex flex-col md:flex-row justify-between items-start md:items-center border-b border-slate-200 dark:border-slate-800 pb-4 gap-4">
+      <div className="flex flex-col md:flex-row justify-between items-start md:items-center border-b border-slate-800 pb-4 gap-4">
         <div>
-          <h2 className="text-xl md:text-2xl font-black text-slate-900 dark:text-white flex items-center gap-2.5">
+          <h2 className="text-xl md:text-2xl font-black text-white flex items-center gap-2.5">
             <span className="w-3 h-3 rounded-full bg-purple-500 animate-pulse" />
-            <i className="fas fa-balance-scale text-purple-600 dark:text-purple-400" />
-            Call QC Evaluation Dispute Center
+            <i className="fas fa-balance-scale text-purple-400" />
+            QC Call Evaluation Dispute Center
           </h2>
-          <p className="text-xs md:text-sm text-slate-500 dark:text-slate-400 font-medium mt-1">
+          <p className="text-xs md:text-sm text-slate-300 font-medium mt-1">
             Submit QC evaluation disputes, track real-time resolution status, and manage supervisor audits.
           </p>
         </div>
@@ -556,8 +579,8 @@ QA Remarks: ${finalQaRemarks}`;
             onClick={() => setActiveSubTab("dashboard")}
             className={`px-4 py-2.5 rounded-xl text-xs font-bold transition-all flex items-center gap-2 cursor-pointer ${
               activeSubTab === "dashboard"
-                ? "bg-purple-600 text-white shadow-md scale-102"
-                : "bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700"
+                ? "bg-purple-600 text-white shadow-lg scale-102"
+                : "bg-slate-800 text-slate-300 hover:bg-slate-700 border border-slate-700"
             }`}
           >
             <i className="fas fa-chart-line text-xs" /> Dispute Dashboard
@@ -567,8 +590,8 @@ QA Remarks: ${finalQaRemarks}`;
             onClick={() => setActiveSubTab("form")}
             className={`px-4 py-2.5 rounded-xl text-xs font-bold transition-all flex items-center gap-2 cursor-pointer ${
               activeSubTab === "form"
-                ? "bg-purple-600 text-white shadow-md scale-102"
-                : "bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700"
+                ? "bg-purple-600 text-white shadow-lg scale-102"
+                : "bg-slate-800 text-slate-300 hover:bg-slate-700 border border-slate-700"
             }`}
           >
             <i className="fas fa-plus-circle text-xs" /> Submit New Dispute
@@ -579,13 +602,13 @@ QA Remarks: ${finalQaRemarks}`;
               <button
                 type="button"
                 onClick={() => setShowCcManagerModal(true)}
-                className="px-3.5 py-2.5 rounded-xl text-xs font-bold transition-all bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800 hover:bg-indigo-100 dark:hover:bg-indigo-900/80 flex items-center gap-1.5 cursor-pointer shadow-2xs"
+                className="px-3.5 py-2.5 rounded-xl text-xs font-bold transition-all bg-indigo-950/80 text-indigo-200 border border-indigo-700 hover:bg-indigo-900 flex items-center gap-1.5 cursor-pointer shadow-xs"
                 title="Manage Call Dispute CC Recipient List (Saved in Google Sheets)"
               >
-                <i className="fas fa-users-cog text-indigo-600 dark:text-indigo-400" /> Manage CC List ({ccRecipients.length})
+                <i className="fas fa-users-cog text-indigo-400" /> Manage CC List ({ccRecipients.length})
               </button>
-              <span className="bg-purple-100 dark:bg-purple-950/80 text-purple-800 dark:text-purple-300 text-[10px] font-black uppercase px-3 py-1.5 rounded-xl border border-purple-200 dark:border-purple-800 flex items-center gap-1.5">
-                <i className="fas fa-gavel text-purple-600 text-xs" /> QC Supervisor Privileged
+              <span className="bg-purple-950/90 text-purple-200 text-[10px] font-black uppercase px-3 py-1.5 rounded-xl border border-purple-700 flex items-center gap-1.5">
+                <i className="fas fa-gavel text-purple-400 text-xs" /> QC Supervisor Privileged
               </span>
             </>
           )}
@@ -594,53 +617,53 @@ QA Remarks: ${finalQaRemarks}`;
 
       {/* SUMMARY METRICS CARDS */}
       <div className="grid grid-cols-2 md:grid-cols-4 gap-3 md:gap-4">
-        <div className="bg-slate-50 dark:bg-slate-950 p-4 rounded-2xl border border-slate-200 dark:border-slate-800 flex items-center gap-3 shadow-2xs">
-          <div className="w-10 h-10 rounded-xl bg-blue-100 dark:bg-blue-950/80 text-blue-600 dark:text-blue-400 flex items-center justify-center text-lg font-bold shrink-0">
+        <div className="bg-slate-800/90 p-4 rounded-2xl border border-slate-700 flex items-center gap-3 shadow-md">
+          <div className="w-10 h-10 rounded-xl bg-blue-950 text-blue-400 border border-blue-800 flex items-center justify-center text-lg font-bold shrink-0">
             <i className="fas fa-folder-open" />
           </div>
           <div>
-            <p className="text-[10px] font-bold text-slate-500 dark:text-slate-400 uppercase tracking-wider">Total Submitted</p>
-            <p className="text-xl md:text-2xl font-black text-slate-900 dark:text-white">{totalSubmitted}</p>
+            <p className="text-[10px] font-extrabold text-slate-400 uppercase tracking-wider">Total Submitted</p>
+            <p className="text-xl md:text-2xl font-black text-white">{totalSubmitted}</p>
           </div>
         </div>
 
-        <div className="bg-slate-50 dark:bg-slate-950 p-4 rounded-2xl border border-amber-200 dark:border-amber-900/60 flex items-center gap-3 shadow-2xs">
-          <div className="w-10 h-10 rounded-xl bg-amber-100 dark:bg-amber-950/80 text-amber-600 dark:text-amber-400 flex items-center justify-center text-lg font-bold shrink-0">
+        <div className="bg-slate-800/90 p-4 rounded-2xl border border-amber-500/40 flex items-center gap-3 shadow-md">
+          <div className="w-10 h-10 rounded-xl bg-amber-950 text-amber-400 border border-amber-800 flex items-center justify-center text-lg font-bold shrink-0">
             <i className="fas fa-hourglass-half animate-spin" />
           </div>
           <div>
-            <p className="text-[10px] font-bold text-amber-600 dark:text-amber-400 uppercase tracking-wider">Under Review (Pending)</p>
-            <p className="text-xl md:text-2xl font-black text-amber-700 dark:text-amber-300">{totalPending}</p>
+            <p className="text-[10px] font-extrabold text-amber-400 uppercase tracking-wider">Under Review (Pending)</p>
+            <p className="text-xl md:text-2xl font-black text-amber-300">{totalPending}</p>
           </div>
         </div>
 
-        <div className="bg-slate-50 dark:bg-slate-950 p-4 rounded-2xl border border-emerald-200 dark:border-emerald-900/60 flex items-center gap-3 shadow-2xs">
-          <div className="w-10 h-10 rounded-xl bg-emerald-100 dark:bg-emerald-950/80 text-emerald-600 dark:text-emerald-400 flex items-center justify-center text-lg font-bold shrink-0">
+        <div className="bg-slate-800/90 p-4 rounded-2xl border border-emerald-500/40 flex items-center gap-3 shadow-md">
+          <div className="w-10 h-10 rounded-xl bg-emerald-950 text-emerald-400 border border-emerald-800 flex items-center justify-center text-lg font-bold shrink-0">
             <i className="fas fa-check-double" />
           </div>
           <div>
-            <p className="text-[10px] font-bold text-emerald-600 dark:text-emerald-400 uppercase tracking-wider">Approved / Reconsidered</p>
-            <p className="text-xl md:text-2xl font-black text-emerald-700 dark:text-emerald-300">{totalApprovedReconsidered}</p>
+            <p className="text-[10px] font-extrabold text-emerald-400 uppercase tracking-wider">Approved / Reconsidered</p>
+            <p className="text-xl md:text-2xl font-black text-emerald-300">{totalApprovedReconsidered}</p>
           </div>
         </div>
 
-        <div className="bg-slate-50 dark:bg-slate-950 p-4 rounded-2xl border border-rose-200 dark:border-rose-900/60 flex items-center gap-3 shadow-2xs">
-          <div className="w-10 h-10 rounded-xl bg-rose-100 dark:bg-rose-950/80 text-rose-600 dark:text-rose-400 flex items-center justify-center text-lg font-bold shrink-0">
+        <div className="bg-slate-800/90 p-4 rounded-2xl border border-rose-500/40 flex items-center gap-3 shadow-md">
+          <div className="w-10 h-10 rounded-xl bg-rose-950 text-rose-400 border border-rose-800 flex items-center justify-center text-lg font-bold shrink-0">
             <i className="fas fa-times-circle" />
           </div>
           <div>
-            <p className="text-[10px] font-bold text-rose-600 dark:text-rose-400 uppercase tracking-wider">Total Denied</p>
-            <p className="text-xl md:text-2xl font-black text-rose-700 dark:text-rose-300">{totalDenied}</p>
+            <p className="text-[10px] font-extrabold text-rose-400 uppercase tracking-wider">Total Denied</p>
+            <p className="text-xl md:text-2xl font-black text-rose-300">{totalDenied}</p>
           </div>
         </div>
       </div>
 
       {/* SUB TAB 1: SUBMIT NEW DISPUTE FORM */}
       {activeSubTab === "form" && (
-        <form onSubmit={handleSubmitForm} className="bg-slate-50 dark:bg-slate-950 p-6 rounded-2xl border border-slate-200 dark:border-slate-800 space-y-5 animate-fadeIn">
-          <div className="border-b border-slate-200 dark:border-slate-800 pb-3 flex justify-between items-center">
-            <h3 className="text-base font-extrabold text-slate-800 dark:text-slate-100 flex items-center gap-2">
-              <i className="fas fa-edit text-purple-600" /> Call QC Evaluation Dispute Form
+        <form onSubmit={handleSubmitForm} className="bg-slate-800/90 p-6 rounded-2xl border border-slate-700/80 space-y-5 animate-fadeIn shadow-lg">
+          <div className="border-b border-slate-700 pb-3 flex justify-between items-center">
+            <h3 className="text-base font-extrabold text-white flex items-center gap-2">
+              <i className="fas fa-edit text-purple-400" /> Call QC Evaluation Dispute Form
             </h3>
             <span className="text-xs text-slate-400 font-bold">* Required fields</span>
           </div>
@@ -648,8 +671,8 @@ QA Remarks: ${finalQaRemarks}`;
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
             {/* Email Field */}
             <div>
-              <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">
-                Email <span className="text-rose-500">*</span>
+              <label className="block text-xs font-bold text-slate-200 mb-1">
+                Email <span className="text-rose-400">*</span>
               </label>
               <input
                 type="email"
@@ -657,7 +680,7 @@ QA Remarks: ${finalQaRemarks}`;
                 value={formEmail}
                 onChange={e => setFormEmail(e.target.value)}
                 placeholder="supervisor@agmarketingflorida.com"
-                className="w-full p-2.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-semibold focus:ring-2 focus:ring-purple-500 focus:outline-none"
+                className="w-full p-2.5 rounded-xl border border-slate-700 bg-slate-950 text-white text-xs font-semibold focus:ring-2 focus:ring-purple-500 focus:outline-none placeholder:text-slate-500"
               />
               <p className="text-[10px] text-slate-400 mt-1">
                 Recorded as the response address for dispute resolution emails.
@@ -667,11 +690,11 @@ QA Remarks: ${finalQaRemarks}`;
             {/* Agent Name */}
             <div>
               <div className="flex justify-between items-center mb-1">
-                <label className="block text-xs font-bold text-slate-700 dark:text-slate-300">
-                  Agent Name <span className="text-rose-500">*</span>
+                <label className="block text-xs font-bold text-slate-200">
+                  Agent Name <span className="text-rose-400">*</span>
                 </label>
                 {repsList.length > 0 && (
-                  <span className="text-[10px] text-purple-600 dark:text-purple-400 font-bold">
+                  <span className="text-[10px] text-purple-300 font-bold">
                     ✓ {repsList.length} Reps loaded from Rep List tab
                   </span>
                 )}
@@ -683,7 +706,7 @@ QA Remarks: ${finalQaRemarks}`;
                     onChange={e => {
                       if (e.target.value) setFormAgentName(e.target.value);
                     }}
-                    className="w-full p-2.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-semibold focus:ring-2 focus:ring-purple-500 focus:outline-none"
+                    className="w-full p-2.5 rounded-xl border border-slate-700 bg-slate-950 text-white text-xs font-semibold focus:ring-2 focus:ring-purple-500 focus:outline-none"
                   >
                     <option value="">-- Select Representative from Rep List --</option>
                     {repsList.map((rep, idx) => (
@@ -699,7 +722,7 @@ QA Remarks: ${finalQaRemarks}`;
                     value={formAgentName}
                     onChange={e => setFormAgentName(e.target.value)}
                     placeholder="Or type Agent Name manually..."
-                    className="w-full p-2 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 text-xs font-medium focus:ring-2 focus:ring-purple-500 focus:outline-none placeholder:text-slate-400"
+                    className="w-full p-2 rounded-xl border border-slate-700 bg-slate-950 text-white text-xs font-medium focus:ring-2 focus:ring-purple-500 focus:outline-none placeholder:text-slate-500"
                   />
                 </div>
               ) : (
@@ -709,7 +732,7 @@ QA Remarks: ${finalQaRemarks}`;
                   value={formAgentName}
                   onChange={e => setFormAgentName(e.target.value)}
                   placeholder="e.g. Aira Jezua Anquilo"
-                  className="w-full p-2.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-semibold focus:ring-2 focus:ring-purple-500 focus:outline-none"
+                  className="w-full p-2.5 rounded-xl border border-slate-700 bg-slate-950 text-white text-xs font-semibold focus:ring-2 focus:ring-purple-500 focus:outline-none placeholder:text-slate-500"
                 />
               )}
               <datalist id="reps-list-suggestions">
@@ -721,14 +744,14 @@ QA Remarks: ${finalQaRemarks}`;
 
             {/* Supervisor */}
             <div>
-              <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">
+              <label className="block text-xs font-bold text-slate-200 mb-1">
                 Supervisor
               </label>
               {supervisorsList.length > 0 ? (
                 <select
                   value={formSupervisor}
                   onChange={e => setFormSupervisor(e.target.value)}
-                  className="w-full p-2.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-semibold focus:ring-2 focus:ring-purple-500 focus:outline-none"
+                  className="w-full p-2.5 rounded-xl border border-slate-700 bg-slate-950 text-white text-xs font-semibold focus:ring-2 focus:ring-purple-500 focus:outline-none"
                 >
                   <option value="">-- Select Supervisor --</option>
                   {supervisorsList.map((sup, idx) => (
@@ -743,34 +766,34 @@ QA Remarks: ${finalQaRemarks}`;
                   value={formSupervisor}
                   onChange={e => setFormSupervisor(e.target.value)}
                   placeholder="Supervisor Name"
-                  className="w-full p-2.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-semibold focus:ring-2 focus:ring-purple-500 focus:outline-none"
+                  className="w-full p-2.5 rounded-xl border border-slate-700 bg-slate-950 text-white text-xs font-semibold focus:ring-2 focus:ring-purple-500 focus:outline-none placeholder:text-slate-500"
                 />
               )}
             </div>
 
             {/* Call Date */}
             <div>
-              <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">
-                Call Date <span className="text-rose-500">*</span>
+              <label className="block text-xs font-bold text-slate-200 mb-1">
+                Call Date <span className="text-rose-400">*</span>
               </label>
               <input
                 type="date"
                 required
                 value={formCallDate}
                 onChange={e => setFormCallDate(e.target.value)}
-                className="w-full p-2.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-semibold focus:ring-2 focus:ring-purple-500 focus:outline-none"
+                className="w-full p-2.5 rounded-xl border border-slate-700 bg-slate-950 text-white text-xs font-semibold focus:ring-2 focus:ring-purple-500 focus:outline-none"
               />
             </div>
 
             {/* Call Type */}
             <div>
-              <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">
-                Call Type <span className="text-rose-500">*</span>
+              <label className="block text-xs font-bold text-slate-200 mb-1">
+                Call Type <span className="text-rose-400">*</span>
               </label>
               <select
                 value={formCallType}
                 onChange={e => setFormCallType(e.target.value)}
-                className="w-full p-2.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-semibold focus:ring-2 focus:ring-purple-500 focus:outline-none"
+                className="w-full p-2.5 rounded-xl border border-slate-700 bg-slate-950 text-white text-xs font-semibold focus:ring-2 focus:ring-purple-500 focus:outline-none"
               >
                 <option value="Save">Save</option>
                 <option value="Cancel/Cancel & Refund">Cancel/Cancel & Refund</option>
@@ -781,8 +804,8 @@ QA Remarks: ${finalQaRemarks}`;
 
             {/* Phone Number */}
             <div>
-              <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">
-                Phone Number <span className="text-rose-500">*</span>
+              <label className="block text-xs font-bold text-slate-200 mb-1">
+                Phone Number <span className="text-rose-400">*</span>
               </label>
               <input
                 type="text"
@@ -790,14 +813,14 @@ QA Remarks: ${finalQaRemarks}`;
                 value={formPhoneNumber}
                 onChange={e => setFormPhoneNumber(e.target.value)}
                 placeholder="e.g. 555-019-2834"
-                className="w-full p-2.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-semibold focus:ring-2 focus:ring-purple-500 focus:outline-none font-mono"
+                className="w-full p-2.5 rounded-xl border border-slate-700 bg-slate-950 text-white text-xs font-semibold focus:ring-2 focus:ring-purple-500 focus:outline-none font-mono placeholder:text-slate-500"
               />
             </div>
 
             {/* Order ID */}
             <div>
-              <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">
-                Order ID <span className="text-rose-500">*</span>
+              <label className="block text-xs font-bold text-slate-200 mb-1">
+                Order ID <span className="text-rose-400">*</span>
               </label>
               <input
                 type="text"
@@ -805,14 +828,14 @@ QA Remarks: ${finalQaRemarks}`;
                 value={formOrderId}
                 onChange={e => setFormOrderId(e.target.value)}
                 placeholder="e.g. 7247832154"
-                className="w-full p-2.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-semibold focus:ring-2 focus:ring-purple-500 focus:outline-none font-mono"
+                className="w-full p-2.5 rounded-xl border border-slate-700 bg-slate-950 text-white text-xs font-semibold focus:ring-2 focus:ring-purple-500 focus:outline-none font-mono placeholder:text-slate-500"
               />
             </div>
 
             {/* Lead ID */}
             <div>
-              <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">
-                Lead ID <span className="text-rose-500">*</span>
+              <label className="block text-xs font-bold text-slate-200 mb-1">
+                Lead ID <span className="text-rose-400">*</span>
               </label>
               <input
                 type="text"
@@ -820,13 +843,13 @@ QA Remarks: ${finalQaRemarks}`;
                 value={formLeadId}
                 onChange={e => setFormLeadId(e.target.value)}
                 placeholder="e.g. 6430181"
-                className="w-full p-2.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-semibold focus:ring-2 focus:ring-purple-500 focus:outline-none font-mono"
+                className="w-full p-2.5 rounded-xl border border-slate-700 bg-slate-950 text-white text-xs font-semibold focus:ring-2 focus:ring-purple-500 focus:outline-none font-mono placeholder:text-slate-500"
               />
             </div>
 
             {/* Dispute Email Address & CC */}
             <div className="md:col-span-2">
-              <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">
+              <label className="block text-xs font-bold text-slate-200 mb-1">
                 Dispute Email Address & CC List (Optional extra notification recipients)
               </label>
               <input
@@ -834,14 +857,14 @@ QA Remarks: ${finalQaRemarks}`;
                 value={formCcEmail}
                 onChange={e => setFormCcEmail(e.target.value)}
                 placeholder="e.g. mcano@agmarketingflorida.com, diego@agmarketingflorida.com"
-                className="w-full p-2.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-semibold focus:ring-2 focus:ring-purple-500 focus:outline-none font-mono"
+                className="w-full p-2.5 rounded-xl border border-slate-700 bg-slate-950 text-white text-xs font-semibold focus:ring-2 focus:ring-purple-500 focus:outline-none font-mono placeholder:text-slate-500"
               />
             </div>
 
             {/* Dispute Explanation */}
             <div className="md:col-span-2">
-              <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">
-                Dispute Explanation <span className="text-rose-500">*</span>
+              <label className="block text-xs font-bold text-slate-200 mb-1">
+                Dispute Explanation <span className="text-rose-400">*</span>
               </label>
               <textarea
                 required
@@ -849,17 +872,17 @@ QA Remarks: ${finalQaRemarks}`;
                 value={formDisputeExplanation}
                 onChange={e => setFormDisputeExplanation(e.target.value)}
                 placeholder="e.g. At minute 02:05, Aira offered an extension. At minute 03:53, she offered the reward dollars..."
-                className="w-full p-3 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-medium focus:ring-2 focus:ring-purple-500 focus:outline-none leading-relaxed"
+                className="w-full p-3 rounded-xl border border-slate-700 bg-slate-950 text-white text-xs font-medium focus:ring-2 focus:ring-purple-500 focus:outline-none leading-relaxed placeholder:text-slate-500"
               />
             </div>
           </div>
 
           {/* Form Controls */}
-          <div className="flex flex-wrap items-center justify-end gap-3 pt-3 border-t border-slate-200 dark:border-slate-800">
+          <div className="flex flex-wrap items-center justify-end gap-3 pt-3 border-t border-slate-700">
             <button
               type="button"
               onClick={handleClearForm}
-              className="px-5 py-2.5 rounded-xl text-xs font-bold text-slate-600 dark:text-slate-400 bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 transition-all cursor-pointer"
+              className="px-5 py-2.5 rounded-xl text-xs font-bold text-slate-300 bg-slate-900 border border-slate-700 hover:bg-slate-800 transition-all cursor-pointer"
             >
               <i className="fas fa-eraser mr-1.5" /> Clear Form
             </button>
@@ -887,7 +910,7 @@ QA Remarks: ${finalQaRemarks}`;
       {activeSubTab === "dashboard" && (
         <div className="space-y-4 animate-fadeIn">
           {/* Search & Filter Bar */}
-          <div className="bg-slate-50 dark:bg-slate-950 p-4 rounded-2xl border border-slate-200 dark:border-slate-800 flex flex-col md:flex-row justify-between items-stretch md:items-center gap-3">
+          <div className="bg-slate-800/90 p-4 rounded-2xl border border-slate-700/80 flex flex-col md:flex-row justify-between items-stretch md:items-center gap-3 shadow-md">
             <div className="relative flex-1">
               <i className="fas fa-search absolute left-3.5 top-3 text-slate-400 text-xs" />
               <input
@@ -895,7 +918,7 @@ QA Remarks: ${finalQaRemarks}`;
                 value={searchTerm}
                 onChange={e => setSearchTerm(e.target.value)}
                 placeholder="Search by Agent, Order ID, Lead ID, Phone, Supervisor..."
-                className="w-full pl-9 pr-4 py-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-semibold focus:ring-2 focus:ring-purple-500 focus:outline-none"
+                className="w-full pl-9 pr-4 py-2 rounded-xl border border-slate-700 bg-slate-950 text-white text-xs font-semibold focus:ring-2 focus:ring-purple-500 focus:outline-none placeholder:text-slate-500"
               />
             </div>
 
@@ -903,7 +926,7 @@ QA Remarks: ${finalQaRemarks}`;
               <select
                 value={statusFilter}
                 onChange={e => setStatusFilter(e.target.value)}
-                className="p-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-bold focus:ring-2 focus:ring-purple-500 focus:outline-none"
+                className="p-2 rounded-xl border border-slate-700 bg-slate-950 text-white text-xs font-bold focus:ring-2 focus:ring-purple-500 focus:outline-none cursor-pointer"
               >
                 <option value="All">All Statuses</option>
                 <option value="Under review">Under Review</option>
@@ -916,7 +939,7 @@ QA Remarks: ${finalQaRemarks}`;
               <select
                 value={callTypeFilter}
                 onChange={e => setCallTypeFilter(e.target.value)}
-                className="p-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-bold focus:ring-2 focus:ring-purple-500 focus:outline-none"
+                className="p-2 rounded-xl border border-slate-700 bg-slate-950 text-white text-xs font-bold focus:ring-2 focus:ring-purple-500 focus:outline-none cursor-pointer"
               >
                 <option value="All">All Call Types</option>
                 <option value="Save">Save</option>
@@ -929,7 +952,7 @@ QA Remarks: ${finalQaRemarks}`;
                 onClick={fetchDisputes}
                 disabled={loading}
                 title="Refresh Real-Time Disputes"
-                className="p-2 px-3 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-300 text-xs font-bold transition-all cursor-pointer flex items-center gap-1.5"
+                className="p-2 px-3.5 rounded-xl border border-slate-700 bg-slate-950 hover:bg-slate-900 text-slate-200 text-xs font-bold transition-all cursor-pointer flex items-center gap-1.5"
               >
                 <i className={`fas fa-sync-alt ${loading ? "fa-spin" : ""}`} /> Refresh
               </button>
@@ -938,20 +961,20 @@ QA Remarks: ${finalQaRemarks}`;
 
           {/* REAL-TIME DISPUTES TABLE / CARDS */}
           {loading ? (
-            <div className="py-16 text-center text-slate-400 space-y-2">
-              <i className="fas fa-spinner fa-spin text-3xl text-purple-600" />
+            <div className="py-16 text-center text-slate-400 space-y-2 bg-slate-800/50 rounded-2xl border border-slate-700">
+              <i className="fas fa-spinner fa-spin text-3xl text-purple-400" />
               <p className="text-xs font-bold uppercase tracking-wider">Loading Call QC Disputes from Google Sheet...</p>
             </div>
           ) : filteredDisputes.length === 0 ? (
-            <div className="py-16 border-2 border-dashed border-slate-200 dark:border-slate-800 rounded-2xl text-center text-slate-400 text-xs font-semibold">
-              <i className="fas fa-inbox text-3xl mb-2 text-slate-300 block" />
+            <div className="py-16 border-2 border-dashed border-slate-700 rounded-2xl text-center text-slate-400 text-xs font-semibold bg-slate-800/40">
+              <i className="fas fa-inbox text-3xl mb-2 text-slate-500 block" />
               No QC disputes match the current filters.
             </div>
           ) : (
-            <div className="overflow-x-auto border border-slate-200 dark:border-slate-800 rounded-2xl bg-white dark:bg-slate-900 shadow-sm">
+            <div className="overflow-x-auto border border-slate-700/80 rounded-2xl bg-slate-800/90 shadow-xl">
               <table className="w-full text-xs text-left border-collapse">
                 <thead>
-                  <tr className="bg-slate-100 dark:bg-slate-950 text-slate-600 dark:text-slate-400 uppercase font-black text-[10px] tracking-wider border-b border-slate-200 dark:border-slate-800">
+                  <tr className="bg-slate-950/90 text-purple-300 uppercase font-black text-[11px] tracking-wider border-b border-slate-700">
                     <th className="p-3.5 pl-4">Timestamp & Call Date</th>
                     <th className="p-3.5">Agent & Supervisor</th>
                     <th className="p-3.5">Call Type</th>
@@ -961,7 +984,7 @@ QA Remarks: ${finalQaRemarks}`;
                     <th className="p-3.5 text-right pr-4">QC Action</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-slate-100 dark:divide-slate-800/60 font-medium">
+                <tbody className="divide-y divide-slate-700/60 font-medium text-slate-200">
                   {filteredDisputes.map((item, idx) => {
                     const isPending = item.status === "Under review";
 
@@ -969,66 +992,66 @@ QA Remarks: ${finalQaRemarks}`;
                       <tr
                         key={idx}
                         onClick={() => setViewingDetailDispute(item)}
-                        className="hover:bg-purple-50/60 dark:hover:bg-slate-800/60 cursor-pointer transition-colors group"
+                        className="hover:bg-purple-950/40 cursor-pointer transition-colors group"
                         title="Click to view full dispute details"
                       >
                         <td className="p-3.5 pl-4">
-                          <span className="font-bold text-slate-900 dark:text-slate-100 block">{item.callDate}</span>
+                          <span className="font-bold text-white block">{item.callDate}</span>
                           <span className="text-[10px] text-slate-400 font-mono block mt-0.5">{item.timestamp}</span>
                         </td>
                         <td className="p-3.5">
-                          <span className="font-extrabold text-purple-700 dark:text-purple-400 group-hover:underline flex items-center gap-1">
+                          <span className="font-black text-purple-300 group-hover:text-purple-200 group-hover:underline flex items-center gap-1">
                             {item.agentName}
                             <i className="fas fa-external-link-alt text-[9px] opacity-0 group-hover:opacity-100 transition-opacity" />
                           </span>
-                          <span className="text-[11px] text-slate-500 dark:text-slate-400 block">Sup: {item.supervisor || "N/A"}</span>
+                          <span className="text-[11px] text-slate-300 block">Sup: {item.supervisor || "N/A"}</span>
                           <span className="text-[10px] text-slate-400 font-mono block">{item.email}</span>
                         </td>
                         <td className="p-3.5">
-                          <span className="bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 font-bold px-2.5 py-1 rounded-lg text-[11px] border border-slate-200 dark:border-slate-700 inline-block">
+                          <span className="bg-purple-950/80 text-purple-200 font-bold px-2.5 py-1 rounded-lg text-[11px] border border-purple-800/80 inline-block shadow-2xs">
                             {item.callType}
                           </span>
                         </td>
-                        <td className="p-3.5 font-mono text-[11px] text-slate-700 dark:text-slate-300">
+                        <td className="p-3.5 font-mono text-[11px] text-slate-200">
                           <div><strong className="text-slate-400 font-sans">Order:</strong> {item.orderId}</div>
                           <div><strong className="text-slate-400 font-sans">Lead:</strong> {item.leadId}</div>
                           <div><strong className="text-slate-400 font-sans">Phone:</strong> {item.phoneNumber}</div>
                         </td>
                         <td className="p-3.5 max-w-xs">
-                          <p className="text-slate-800 dark:text-slate-200 line-clamp-3 text-xs leading-relaxed">
+                          <p className="text-slate-200 line-clamp-3 text-xs leading-relaxed font-medium">
                             {item.disputeExplanation}
                           </p>
                           {item.explanation && (
-                            <div className="mt-1.5 p-2 rounded-lg bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-[11px]">
-                              <span className="font-bold text-purple-600 dark:text-purple-400 block">QC Resolution Feedback:</span>
-                              <span className="text-slate-600 dark:text-slate-300 italic">{item.explanation}</span>
+                            <div className="mt-1.5 p-2 rounded-lg bg-slate-950/80 border border-purple-800/70 text-[11px]">
+                              <span className="font-bold text-purple-300 block">QC Resolution Feedback:</span>
+                              <span className="text-slate-300 italic">{item.explanation}</span>
                             </div>
                           )}
                         </td>
                         <td className="p-3.5">
                           {isPending ? (
-                            <span className="bg-amber-100 dark:bg-amber-950/80 text-amber-800 dark:text-amber-300 px-3 py-1 rounded-full text-[10px] font-black uppercase tracking-wider border border-amber-300 dark:border-amber-800 flex items-center gap-1.5 w-max shadow-2xs">
-                              <span className="w-2 h-2 rounded-full bg-amber-500 animate-ping" />
+                            <span className="bg-amber-950/90 text-amber-200 px-3 py-1 rounded-full text-[10px] font-black uppercase tracking-wider border border-amber-600/80 flex items-center gap-1.5 w-max shadow-2xs">
+                              <span className="w-2 h-2 rounded-full bg-amber-400 animate-ping" />
                               Under review
                             </span>
                           ) : item.status === "Approved" ? (
-                            <span className="bg-emerald-100 dark:bg-emerald-950/80 text-emerald-800 dark:text-emerald-300 px-3 py-1 rounded-full text-[10px] font-black uppercase tracking-wider border border-emerald-300 dark:border-emerald-800 flex items-center gap-1.5 w-max shadow-2xs">
-                              <i className="fas fa-check-circle text-emerald-600" />
+                            <span className="bg-emerald-950/90 text-emerald-200 px-3 py-1 rounded-full text-[10px] font-black uppercase tracking-wider border border-emerald-600/80 flex items-center gap-1.5 w-max shadow-2xs">
+                              <i className="fas fa-check-circle text-emerald-400" />
                               Approved
                             </span>
                           ) : item.status === "Reconsidered" ? (
-                            <span className="bg-indigo-100 dark:bg-indigo-950/80 text-indigo-800 dark:text-indigo-300 px-3 py-1 rounded-full text-[10px] font-black uppercase tracking-wider border border-indigo-300 dark:border-indigo-800 flex items-center gap-1.5 w-max shadow-2xs">
-                              <i className="fas fa-redo text-indigo-600" />
+                            <span className="bg-indigo-950/90 text-indigo-200 px-3 py-1 rounded-full text-[10px] font-black uppercase tracking-wider border border-indigo-600/80 flex items-center gap-1.5 w-max shadow-2xs">
+                              <i className="fas fa-redo text-indigo-400" />
                               Reconsidered
                             </span>
                           ) : item.status === "Resolved" ? (
-                            <span className="bg-teal-100 dark:bg-teal-950/80 text-teal-800 dark:text-teal-300 px-3 py-1 rounded-full text-[10px] font-black uppercase tracking-wider border border-teal-300 dark:border-teal-800 flex items-center gap-1.5 w-max shadow-2xs">
-                              <i className="fas fa-check-double text-teal-600" />
+                            <span className="bg-teal-950/90 text-teal-200 px-3 py-1 rounded-full text-[10px] font-black uppercase tracking-wider border border-teal-600/80 flex items-center gap-1.5 w-max shadow-2xs">
+                              <i className="fas fa-check-double text-teal-400" />
                               Resolved
                             </span>
                           ) : (
-                            <span className="bg-rose-100 dark:bg-rose-950/80 text-rose-800 dark:text-rose-300 px-3 py-1 rounded-full text-[10px] font-black uppercase tracking-wider border border-rose-300 dark:border-rose-800 flex items-center gap-1.5 w-max shadow-2xs">
-                              <i className="fas fa-times-circle text-rose-600" />
+                            <span className="bg-rose-950/90 text-rose-200 px-3 py-1 rounded-full text-[10px] font-black uppercase tracking-wider border border-rose-600/80 flex items-center gap-1.5 w-max shadow-2xs">
+                              <i className="fas fa-times-circle text-rose-400" />
                               Denied
                             </span>
                           )}
@@ -1044,7 +1067,7 @@ QA Remarks: ${finalQaRemarks}`;
                             <button
                               type="button"
                               onClick={() => setViewingDetailDispute(item)}
-                              className="px-2.5 py-1.5 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-300 rounded-xl text-xs font-bold transition-all flex items-center gap-1 cursor-pointer"
+                              className="px-2.5 py-1.5 bg-slate-700/80 hover:bg-slate-600 text-slate-100 border border-slate-600 rounded-xl text-xs font-bold transition-all flex items-center gap-1 cursor-pointer"
                               title="View Full Dispute Details"
                             >
                               <i className="fas fa-eye text-xs" /> View
@@ -1053,7 +1076,7 @@ QA Remarks: ${finalQaRemarks}`;
                               <button
                                 type="button"
                                 onClick={() => handleOpenResolutionModal(item)}
-                                className="px-3 py-1.5 bg-purple-600 hover:bg-purple-700 text-white rounded-xl text-xs font-bold transition-all shadow-xs flex items-center gap-1 cursor-pointer"
+                                className="px-3 py-1.5 bg-purple-600 hover:bg-purple-500 text-white rounded-xl text-xs font-black transition-all shadow-md flex items-center gap-1 cursor-pointer"
                               >
                                 <i className="fas fa-gavel text-xs" /> {isPending ? "Resolve" : "Edit Status"}
                               </button>
@@ -1072,38 +1095,38 @@ QA Remarks: ${finalQaRemarks}`;
 
       {/* MODAL 1: QC SUPERVISOR RESOLUTION MODAL */}
       {selectedDispute && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/70 backdrop-blur-xs animate-fadeIn">
-          <div className="bg-white dark:bg-slate-900 border-2 border-purple-600 rounded-3xl max-w-2xl w-full p-6 shadow-2xl space-y-5 max-h-[90vh] overflow-y-auto font-sans">
-            <div className="flex justify-between items-start border-b border-slate-200 dark:border-slate-800 pb-3">
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/80 backdrop-blur-xs animate-fadeIn">
+          <div className="bg-slate-900 border-2 border-purple-500 rounded-3xl max-w-2xl w-full p-6 shadow-2xl space-y-5 max-h-[90vh] overflow-y-auto font-sans text-white">
+            <div className="flex justify-between items-start border-b border-slate-700/80 pb-3">
               <div>
-                <h3 className="text-lg font-black text-slate-900 dark:text-white flex items-center gap-2">
-                  <i className="fas fa-gavel text-purple-600" /> QC Dispute Resolution Review
+                <h3 className="text-lg font-black text-white flex items-center gap-2">
+                  <i className="fas fa-gavel text-purple-400" /> QC Dispute Resolution Review
                 </h3>
-                <p className="text-xs text-slate-500 dark:text-slate-400 font-medium mt-0.5">
+                <p className="text-xs text-slate-300 font-medium mt-0.5">
                   Set dispute resolution status, provide explanation, and send resolution notification.
                 </p>
               </div>
               <button
                 onClick={() => setSelectedDispute(null)}
-                className="text-slate-400 hover:text-slate-600 text-xl font-bold cursor-pointer"
+                className="text-slate-400 hover:text-white text-xl font-bold cursor-pointer"
               >
                 &times;
               </button>
             </div>
 
             {/* Dispute Summary Block */}
-            <div className="bg-slate-50 dark:bg-slate-950 p-4 rounded-2xl border border-slate-200 dark:border-slate-800 space-y-2 text-xs">
+            <div className="bg-slate-950 p-4 rounded-2xl border border-slate-800 space-y-2 text-xs">
               <div className="grid grid-cols-2 gap-2 font-semibold">
-                <div><strong className="text-slate-500">Agent Name:</strong> <span className="text-slate-900 dark:text-white font-bold">{selectedDispute.agentName}</span></div>
-                <div><strong className="text-slate-500">Supervisor:</strong> {selectedDispute.supervisor}</div>
-                <div><strong className="text-slate-500">Call Date:</strong> {selectedDispute.callDate}</div>
-                <div><strong className="text-slate-500">Call Type:</strong> {selectedDispute.callType}</div>
-                <div><strong className="text-slate-500">Order ID:</strong> <span className="font-mono">{selectedDispute.orderId}</span></div>
-                <div><strong className="text-slate-500">Lead ID:</strong> <span className="font-mono">{selectedDispute.leadId}</span></div>
+                <div><strong className="text-slate-400">Agent Name:</strong> <span className="text-white font-bold">{selectedDispute.agentName}</span></div>
+                <div><strong className="text-slate-400">Supervisor:</strong> <span className="text-slate-200">{selectedDispute.supervisor}</span></div>
+                <div><strong className="text-slate-400">Call Date:</strong> <span className="text-slate-200">{selectedDispute.callDate}</span></div>
+                <div><strong className="text-slate-400">Call Type:</strong> <span className="text-slate-200">{selectedDispute.callType}</span></div>
+                <div><strong className="text-slate-400">Order ID:</strong> <span className="font-mono text-purple-300">{selectedDispute.orderId}</span></div>
+                <div><strong className="text-slate-400">Lead ID:</strong> <span className="font-mono text-purple-300">{selectedDispute.leadId}</span></div>
               </div>
-              <div className="pt-2 border-t border-slate-200 dark:border-slate-800">
-                <strong className="text-slate-500 block mb-1">Dispute Explanation:</strong>
-                <p className="text-slate-800 dark:text-slate-200 italic bg-white dark:bg-slate-900 p-2.5 rounded-xl border border-slate-200 dark:border-slate-800">
+              <div className="pt-2 border-t border-slate-800">
+                <strong className="text-slate-400 block mb-1">Dispute Explanation:</strong>
+                <p className="text-slate-200 italic bg-slate-900 p-2.5 rounded-xl border border-slate-800 leading-relaxed">
                   {selectedDispute.disputeExplanation}
                 </p>
               </div>
@@ -1111,8 +1134,8 @@ QA Remarks: ${finalQaRemarks}`;
 
             {/* Status Selection */}
             <div>
-              <label className="block text-xs font-extrabold text-slate-800 dark:text-slate-200 mb-2">
-                Select Resolution Status <span className="text-rose-500">*</span>
+              <label className="block text-xs font-extrabold text-slate-200 mb-2">
+                Select Resolution Status <span className="text-rose-400">*</span>
               </label>
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
                 <button
@@ -1120,8 +1143,8 @@ QA Remarks: ${finalQaRemarks}`;
                   onClick={() => setResStatus("Approved")}
                   className={`p-3 rounded-2xl border-2 text-xs font-black transition-all flex flex-col items-center gap-1 cursor-pointer ${
                     resStatus === "Approved"
-                      ? "bg-emerald-500 text-white border-emerald-600 shadow-md scale-102"
-                      : "bg-slate-50 dark:bg-slate-950 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-800 hover:bg-emerald-50"
+                      ? "bg-emerald-600 text-white border-emerald-400 shadow-md scale-102"
+                      : "bg-slate-950 text-slate-300 border-slate-800 hover:bg-slate-800"
                   }`}
                 >
                   <i className="fas fa-check-circle text-lg" /> Approved
@@ -1132,8 +1155,8 @@ QA Remarks: ${finalQaRemarks}`;
                   onClick={() => setResStatus("Reconsidered")}
                   className={`p-3 rounded-2xl border-2 text-xs font-black transition-all flex flex-col items-center gap-1 cursor-pointer ${
                     resStatus === "Reconsidered"
-                      ? "bg-indigo-600 text-white border-indigo-700 shadow-md scale-102"
-                      : "bg-slate-50 dark:bg-slate-950 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-800 hover:bg-indigo-50"
+                      ? "bg-indigo-600 text-white border-indigo-400 shadow-md scale-102"
+                      : "bg-slate-950 text-slate-300 border-slate-800 hover:bg-slate-800"
                   }`}
                 >
                   <i className="fas fa-redo text-lg" /> Reconsidered
@@ -1144,8 +1167,8 @@ QA Remarks: ${finalQaRemarks}`;
                   onClick={() => setResStatus("Resolved")}
                   className={`p-3 rounded-2xl border-2 text-xs font-black transition-all flex flex-col items-center gap-1 cursor-pointer ${
                     resStatus === "Resolved"
-                      ? "bg-teal-600 text-white border-teal-700 shadow-md scale-102"
-                      : "bg-slate-50 dark:bg-slate-950 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-800 hover:bg-teal-50"
+                      ? "bg-teal-600 text-white border-teal-400 shadow-md scale-102"
+                      : "bg-slate-950 text-slate-300 border-slate-800 hover:bg-slate-800"
                   }`}
                 >
                   <i className="fas fa-check-double text-lg" /> Resolved
@@ -1156,8 +1179,8 @@ QA Remarks: ${finalQaRemarks}`;
                   onClick={() => setResStatus("Denied")}
                   className={`p-3 rounded-2xl border-2 text-xs font-black transition-all flex flex-col items-center gap-1 cursor-pointer ${
                     resStatus === "Denied"
-                      ? "bg-rose-600 text-white border-rose-700 shadow-md scale-102"
-                      : "bg-slate-50 dark:bg-slate-950 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-800 hover:bg-rose-50"
+                      ? "bg-rose-600 text-white border-rose-400 shadow-md scale-102"
+                      : "bg-slate-950 text-slate-300 border-slate-800 hover:bg-slate-800"
                   }`}
                 >
                   <i className="fas fa-times-circle text-lg" /> Denied
@@ -1167,8 +1190,8 @@ QA Remarks: ${finalQaRemarks}`;
 
             {/* Resolution Explanation */}
             <div>
-              <label className="block text-xs font-extrabold text-slate-800 dark:text-slate-200 mb-1">
-                Resolution Explanation & Feedback <span className="text-rose-500">*</span>
+              <label className="block text-xs font-extrabold text-slate-200 mb-1">
+                Resolution Explanation & Feedback <span className="text-rose-400">*</span>
               </label>
               <textarea
                 required
@@ -1176,21 +1199,21 @@ QA Remarks: ${finalQaRemarks}`;
                 value={resExplanation}
                 onChange={e => setResExplanation(e.target.value)}
                 placeholder="Detail the QC evaluation audit findings, minute timestamps, policy justifications, or coaching points..."
-                className="w-full p-3 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-medium focus:ring-2 focus:ring-purple-500 focus:outline-none"
+                className="w-full p-3 rounded-xl border border-slate-700 bg-slate-950 text-white text-xs font-medium focus:ring-2 focus:ring-purple-500 focus:outline-none placeholder:text-slate-500"
               />
             </div>
 
             {/* Modal Controls */}
-            <div className="flex justify-end gap-3 pt-3 border-t border-slate-200 dark:border-slate-800">
+            <div className="flex justify-end gap-3 pt-3 border-t border-slate-800">
               <button
                 onClick={() => setSelectedDispute(null)}
-                className="px-4 py-2 rounded-xl text-xs font-bold text-slate-600 dark:text-slate-400 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 cursor-pointer"
+                className="px-4 py-2 rounded-xl text-xs font-bold text-slate-300 bg-slate-800 hover:bg-slate-700 cursor-pointer"
               >
                 Cancel
               </button>
               <button
                 onClick={handlePrepareEmailModal}
-                className="px-5 py-2 rounded-xl text-xs font-black text-white bg-purple-600 hover:bg-purple-700 transition-all shadow-md flex items-center gap-2 cursor-pointer"
+                className="px-5 py-2 rounded-xl text-xs font-black text-white bg-purple-600 hover:bg-purple-500 transition-all shadow-md flex items-center gap-2 cursor-pointer"
               >
                 <i className="fas fa-envelope-open-text" /> Preview & Edit Resolution Email
               </button>
@@ -1201,15 +1224,15 @@ QA Remarks: ${finalQaRemarks}`;
 
       {/* MODAL 2: RESOLUTION EMAIL COMPOSER MODAL (EDIT CONTENT BEFORE SENDING) */}
       {showEmailModal && selectedDispute && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/80 backdrop-blur-xs animate-fadeIn">
-          <div className="bg-white dark:bg-slate-900 border-2 border-indigo-600 rounded-3xl max-w-3xl w-full p-6 shadow-2xl space-y-4 max-h-[92vh] overflow-y-auto font-sans">
-            <div className="flex justify-between items-center border-b border-slate-200 dark:border-slate-800 pb-3">
-              <h3 className="text-base font-black text-slate-900 dark:text-white flex items-center gap-2">
-                <i className="fas fa-paper-plane text-indigo-600" /> Edit Resolution Email Content
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/85 backdrop-blur-xs animate-fadeIn">
+          <div className="bg-slate-900 border-2 border-indigo-500 rounded-3xl max-w-3xl w-full p-6 shadow-2xl space-y-4 max-h-[92vh] overflow-y-auto font-sans text-white">
+            <div className="flex justify-between items-center border-b border-slate-800 pb-3">
+              <h3 className="text-base font-black text-white flex items-center gap-2">
+                <i className="fas fa-paper-plane text-indigo-400" /> Edit Resolution Email Content
               </h3>
               <button
                 onClick={() => setShowEmailModal(false)}
-                className="text-slate-400 hover:text-slate-600 text-xl font-bold cursor-pointer"
+                className="text-slate-400 hover:text-white text-xl font-bold cursor-pointer"
               >
                 &times;
               </button>
@@ -1217,22 +1240,22 @@ QA Remarks: ${finalQaRemarks}`;
 
             <div className="space-y-3 text-xs">
               <div>
-                <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">To (Supervisor):</label>
+                <label className="block font-bold text-slate-300 mb-1">To (Supervisor):</label>
                 <input
                   type="email"
                   value={emailTo}
                   onChange={e => setEmailTo(e.target.value)}
-                  className="w-full p-2.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 font-mono"
+                  className="w-full p-2.5 rounded-xl border border-slate-700 bg-slate-950 text-white font-mono"
                 />
               </div>
 
               <div>
                 <div className="flex justify-between items-center mb-1">
-                  <label className="block font-bold text-slate-700 dark:text-slate-300">CC List:</label>
+                  <label className="block font-bold text-slate-300">CC List:</label>
                   <button
                     type="button"
                     onClick={() => setShowCcManagerModal(true)}
-                    className="text-[11px] font-bold text-indigo-600 dark:text-indigo-400 hover:underline flex items-center gap-1 cursor-pointer"
+                    className="text-[11px] font-bold text-indigo-400 hover:underline flex items-center gap-1 cursor-pointer"
                   >
                     <i className="fas fa-cog text-xs" /> Manage Call Dispute CC List
                   </button>
@@ -1241,11 +1264,11 @@ QA Remarks: ${finalQaRemarks}`;
                   type="text"
                   value={emailCc}
                   onChange={e => setEmailCc(e.target.value)}
-                  className="w-full p-2.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 font-mono text-xs"
+                  className="w-full p-2.5 rounded-xl border border-slate-700 bg-slate-950 text-white font-mono text-xs"
                 />
                 {/* Quick Toggle CC Recipients from Call Dispute CC tab */}
                 {ccRecipients.length > 0 && (
-                  <div className="mt-2 flex flex-wrap items-center gap-1.5 bg-slate-50 dark:bg-slate-950 p-2 rounded-xl border border-slate-200 dark:border-slate-800">
+                  <div className="mt-2 flex flex-wrap items-center gap-1.5 bg-slate-950 p-2 rounded-xl border border-slate-800">
                     <span className="text-[10px] font-extrabold uppercase text-slate-400 mr-1">Quick Add CC:</span>
                     {ccRecipients.map((rec, idx) => {
                       const isSelected = emailCc.toLowerCase().includes(rec.email.toLowerCase());
@@ -1265,8 +1288,8 @@ QA Remarks: ${finalQaRemarks}`;
                           }}
                           className={`px-2 py-0.5 rounded-lg text-[11px] font-semibold transition-all border cursor-pointer flex items-center gap-1 ${
                             isSelected
-                              ? "bg-indigo-600 text-white border-indigo-700 shadow-2xs"
-                              : "bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-300 border-slate-300 dark:border-slate-700 hover:border-indigo-400"
+                              ? "bg-indigo-600 text-white border-indigo-500 shadow-2xs"
+                              : "bg-slate-900 text-slate-300 border-slate-700 hover:border-indigo-400"
                           }`}
                         >
                           <i className={`fas ${isSelected ? "fa-check-circle" : "fa-plus-circle"} text-[10px]`} />
@@ -1279,37 +1302,37 @@ QA Remarks: ${finalQaRemarks}`;
               </div>
 
               <div>
-                <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">Subject:</label>
+                <label className="block font-bold text-slate-300 mb-1">Subject:</label>
                 <input
                   type="text"
                   value={emailSubject}
                   onChange={e => setEmailSubject(e.target.value)}
-                  className="w-full p-2.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 font-bold"
+                  className="w-full p-2.5 rounded-xl border border-slate-700 bg-slate-950 text-white font-bold"
                 />
               </div>
 
               <div>
-                <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">Email Content (Editable):</label>
+                <label className="block font-bold text-slate-300 mb-1">Email Content (Editable):</label>
                 <textarea
                   rows={12}
                   value={emailBody}
                   onChange={e => setEmailBody(e.target.value)}
-                  className="w-full p-3 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 font-mono text-xs leading-relaxed focus:ring-2 focus:ring-indigo-500 focus:outline-none"
+                  className="w-full p-3 rounded-xl border border-slate-700 bg-slate-950 text-white font-mono text-xs leading-relaxed focus:ring-2 focus:ring-indigo-500 focus:outline-none"
                 />
               </div>
             </div>
 
-            <div className="flex justify-end gap-3 pt-3 border-t border-slate-200 dark:border-slate-800">
+            <div className="flex justify-end gap-3 pt-3 border-t border-slate-800">
               <button
                 onClick={() => setShowEmailModal(false)}
-                className="px-4 py-2 rounded-xl text-xs font-bold text-slate-600 dark:text-slate-400 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 cursor-pointer"
+                className="px-4 py-2 rounded-xl text-xs font-bold text-slate-300 bg-slate-800 hover:bg-slate-700 cursor-pointer"
               >
                 Back to Edit Status
               </button>
               <button
                 onClick={handleSendResolutionEmailAndSave}
                 disabled={sendingEmail}
-                className="px-6 py-2.5 rounded-xl text-xs font-black text-white bg-indigo-600 hover:bg-indigo-700 transition-all shadow-md flex items-center gap-2 cursor-pointer disabled:opacity-50"
+                className="px-6 py-2.5 rounded-xl text-xs font-black text-white bg-indigo-600 hover:bg-indigo-500 transition-all shadow-md flex items-center gap-2 cursor-pointer disabled:opacity-50"
               >
                 {sendingEmail ? (
                   <>
@@ -1328,34 +1351,34 @@ QA Remarks: ${finalQaRemarks}`;
 
       {/* MODAL 3: CALL DISPUTE CC LIST MANAGER MODAL */}
       {showCcManagerModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/80 backdrop-blur-xs animate-fadeIn font-sans">
-          <div className="bg-white dark:bg-slate-900 border-2 border-indigo-600 rounded-3xl max-w-xl w-full p-6 shadow-2xl space-y-4 max-h-[90vh] overflow-y-auto">
-            <div className="flex justify-between items-center border-b border-slate-200 dark:border-slate-800 pb-3">
-              <h3 className="text-base font-black text-slate-900 dark:text-white flex items-center gap-2">
-                <i className="fas fa-users-cog text-indigo-600" /> Call Dispute CC List Manager
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/85 backdrop-blur-xs animate-fadeIn font-sans">
+          <div className="bg-slate-900 border-2 border-indigo-500 rounded-3xl max-w-xl w-full p-6 shadow-2xl space-y-4 max-h-[90vh] overflow-y-auto text-white">
+            <div className="flex justify-between items-center border-b border-slate-800 pb-3">
+              <h3 className="text-base font-black text-white flex items-center gap-2">
+                <i className="fas fa-users-cog text-indigo-400" /> Call Dispute CC List Manager
               </h3>
               <button
                 onClick={() => setShowCcManagerModal(false)}
-                className="text-slate-400 hover:text-slate-600 text-xl font-bold cursor-pointer"
+                className="text-slate-400 hover:text-white text-xl font-bold cursor-pointer"
               >
                 &times;
               </button>
             </div>
 
-            <p className="text-xs text-slate-500 dark:text-slate-400 font-medium leading-relaxed">
-              QC Supervisors can add or remove members from the default CC list below. Updates are saved directly to Google Sheets tab <strong>Call Dispute CC</strong> (Sheet ID: 1BMrFqjehyon1-mDZe5hFZHSXdK6qnlRzkGu8Ecvr3pI).
+            <p className="text-xs text-slate-300 font-medium leading-relaxed">
+              QC Supervisors can add or remove members from the default CC list below. Updates are saved directly to Google Sheets tab <strong className="text-purple-300">Call Dispute CC</strong>.
             </p>
 
             {/* Add New Recipient Form */}
-            <form onSubmit={handleAddCcRecipient} className="bg-indigo-50/60 dark:bg-indigo-950/30 p-3.5 rounded-2xl border border-indigo-200 dark:border-indigo-800 space-y-3">
-              <span className="text-xs font-bold text-indigo-900 dark:text-indigo-200 block">Add New CC Recipient</span>
+            <form onSubmit={handleAddCcRecipient} className="bg-indigo-950/40 p-3.5 rounded-2xl border border-indigo-800/80 space-y-3">
+              <span className="text-xs font-bold text-indigo-200 block">Add New CC Recipient</span>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                 <input
                   type="text"
                   placeholder="Full Name (e.g. Maria Cano)"
                   value={newCcName}
                   onChange={e => setNewCcName(e.target.value)}
-                  className="p-2 rounded-xl border border-indigo-200 dark:border-indigo-800 bg-white dark:bg-slate-900 text-xs font-semibold focus:outline-none"
+                  className="p-2 rounded-xl border border-indigo-800 bg-slate-950 text-white text-xs font-semibold focus:outline-none placeholder:text-slate-500"
                 />
                 <input
                   type="email"
@@ -1363,13 +1386,13 @@ QA Remarks: ${finalQaRemarks}`;
                   placeholder="Email Address (e.g. mcano@...)"
                   value={newCcEmail}
                   onChange={e => setNewCcEmail(e.target.value)}
-                  className="p-2 rounded-xl border border-indigo-200 dark:border-indigo-800 bg-white dark:bg-slate-900 text-xs font-semibold focus:outline-none"
+                  className="p-2 rounded-xl border border-indigo-800 bg-slate-950 text-white text-xs font-semibold focus:outline-none placeholder:text-slate-500"
                 />
               </div>
               <button
                 type="submit"
                 disabled={savingCcList}
-                className="w-full py-2 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl text-xs font-bold transition-all shadow-xs flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50"
+                className="w-full py-2 bg-indigo-600 hover:bg-indigo-500 text-white rounded-xl text-xs font-bold transition-all shadow-xs flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50"
               >
                 {savingCcList ? <i className="fas fa-spinner fa-spin" /> : <i className="fas fa-user-plus" />} Add Recipient & Save to Sheet
               </button>
@@ -1377,7 +1400,7 @@ QA Remarks: ${finalQaRemarks}`;
 
             {/* Current Recipient List */}
             <div className="space-y-2">
-              <span className="text-xs font-extrabold text-slate-700 dark:text-slate-300 block">
+              <span className="text-xs font-extrabold text-slate-200 block">
                 Current Configured CC Recipients ({ccRecipients.length})
               </span>
               <div className="space-y-1.5 max-h-60 overflow-y-auto pr-1">
@@ -1387,11 +1410,11 @@ QA Remarks: ${finalQaRemarks}`;
                   ccRecipients.map((c, idx) => (
                     <div
                       key={idx}
-                      className="flex items-center justify-between bg-slate-50 dark:bg-slate-950 p-2.5 rounded-xl border border-slate-200 dark:border-slate-800 text-xs"
+                      className="flex items-center justify-between bg-slate-950 p-2.5 rounded-xl border border-slate-800 text-xs"
                     >
                       <div className="flex flex-col">
-                        <span className="font-bold text-slate-800 dark:text-slate-200">{c.name}</span>
-                        <span className="text-[11px] text-slate-500 font-mono">{c.email}</span>
+                        <span className="font-bold text-slate-100">{c.name}</span>
+                        <span className="text-[11px] text-slate-400 font-mono">{c.email}</span>
                       </div>
                       <button
                         type="button"
@@ -1423,133 +1446,155 @@ QA Remarks: ${finalQaRemarks}`;
       {/* MODAL 4: FULL DISPUTE DETAILS DIALOGUE BOX */}
       {viewingDetailDispute && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/80 backdrop-blur-xs animate-fadeIn font-sans">
-          <div className="bg-white dark:bg-slate-900 border-2 border-purple-600 rounded-3xl max-w-2xl w-full p-6 shadow-2xl space-y-5 max-h-[90vh] overflow-y-auto">
+          <div className="bg-white dark:bg-slate-900 border border-purple-500/30 rounded-3xl max-w-2xl w-full p-6 shadow-2xl space-y-5 max-h-[92vh] overflow-y-auto">
             {/* Header */}
-            <div className="flex justify-between items-start border-b border-slate-200 dark:border-slate-800 pb-3.5">
-              <div>
-                <div className="flex items-center gap-2">
-                  <span className="text-xs font-black uppercase tracking-wider text-purple-600 dark:text-purple-400 bg-purple-50 dark:bg-purple-950/60 px-2.5 py-1 rounded-lg border border-purple-200 dark:border-purple-800">
-                    QC Call Dispute Details
+            <div className="flex justify-between items-start border-b border-slate-200 dark:border-slate-800 pb-4">
+              <div className="space-y-1">
+                <div className="flex items-center gap-2 flex-wrap">
+                  <span className="text-[11px] font-black uppercase tracking-wider text-purple-700 dark:text-purple-300 bg-purple-100 dark:bg-purple-950/80 px-3 py-1 rounded-lg border border-purple-200 dark:border-purple-800 flex items-center gap-1.5">
+                    <i className="fas fa-file-alt text-purple-600 dark:text-purple-400" /> QC Call Dispute Record
                   </span>
                   {viewingDetailDispute.status === "Under review" ? (
-                    <span className="bg-amber-100 dark:bg-amber-950/80 text-amber-800 dark:text-amber-300 px-3 py-0.5 rounded-full text-[10px] font-black uppercase tracking-wider border border-amber-300 dark:border-amber-800 inline-flex items-center gap-1">
+                    <span className="bg-amber-100 dark:bg-amber-950/80 text-amber-800 dark:text-amber-300 px-3 py-1 rounded-full text-xs font-black uppercase tracking-wider border border-amber-300 dark:border-amber-800 inline-flex items-center gap-1.5 shadow-2xs">
                       <span className="w-2 h-2 rounded-full bg-amber-500 animate-ping" />
                       Under Review
                     </span>
                   ) : viewingDetailDispute.status === "Approved" ? (
-                    <span className="bg-emerald-100 dark:bg-emerald-950/80 text-emerald-800 dark:text-emerald-300 px-3 py-0.5 rounded-full text-[10px] font-black uppercase tracking-wider border border-emerald-300 dark:border-emerald-800 inline-flex items-center gap-1">
+                    <span className="bg-emerald-100 dark:bg-emerald-950/80 text-emerald-800 dark:text-emerald-300 px-3 py-1 rounded-full text-xs font-black uppercase tracking-wider border border-emerald-300 dark:border-emerald-800 inline-flex items-center gap-1.5 shadow-2xs">
                       <i className="fas fa-check-circle" /> Approved
                     </span>
                   ) : viewingDetailDispute.status === "Reconsidered" ? (
-                    <span className="bg-indigo-100 dark:bg-indigo-950/80 text-indigo-800 dark:text-indigo-300 px-3 py-0.5 rounded-full text-[10px] font-black uppercase tracking-wider border border-indigo-300 dark:border-indigo-800 inline-flex items-center gap-1">
+                    <span className="bg-indigo-100 dark:bg-indigo-950/80 text-indigo-800 dark:text-indigo-300 px-3 py-1 rounded-full text-xs font-black uppercase tracking-wider border border-indigo-300 dark:border-indigo-800 inline-flex items-center gap-1.5 shadow-2xs">
                       <i className="fas fa-redo" /> Reconsidered
                     </span>
                   ) : viewingDetailDispute.status === "Resolved" ? (
-                    <span className="bg-teal-100 dark:bg-teal-950/80 text-teal-800 dark:text-teal-300 px-3 py-0.5 rounded-full text-[10px] font-black uppercase tracking-wider border border-teal-300 dark:border-teal-800 inline-flex items-center gap-1">
+                    <span className="bg-teal-100 dark:bg-teal-950/80 text-teal-800 dark:text-teal-300 px-3 py-1 rounded-full text-xs font-black uppercase tracking-wider border border-teal-300 dark:border-teal-800 inline-flex items-center gap-1.5 shadow-2xs">
                       <i className="fas fa-check-double" /> Resolved
                     </span>
                   ) : (
-                    <span className="bg-rose-100 dark:bg-rose-950/80 text-rose-800 dark:text-rose-300 px-3 py-0.5 rounded-full text-[10px] font-black uppercase tracking-wider border border-rose-300 dark:border-rose-800 inline-flex items-center gap-1">
+                    <span className="bg-rose-100 dark:bg-rose-950/80 text-rose-800 dark:text-rose-300 px-3 py-1 rounded-full text-xs font-black uppercase tracking-wider border border-rose-300 dark:border-rose-800 inline-flex items-center gap-1.5 shadow-2xs">
                       <i className="fas fa-times-circle" /> Denied
                     </span>
                   )}
                 </div>
-                <h2 className="text-xl font-extrabold text-slate-900 dark:text-white mt-1.5">
+                <h2 className="text-2xl font-black text-slate-900 dark:text-white pt-1">
                   {viewingDetailDispute.agentName}
                 </h2>
               </div>
               <button
                 onClick={() => setViewingDetailDispute(null)}
-                className="text-slate-400 hover:text-slate-600 text-2xl font-bold cursor-pointer"
+                className="w-8 h-8 rounded-full bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-500 hover:text-slate-800 dark:hover:text-slate-200 text-lg font-bold flex items-center justify-center transition-colors cursor-pointer"
+                title="Close"
               >
                 &times;
               </button>
             </div>
 
-            {/* Info Grid */}
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
-              <div className="bg-slate-50 dark:bg-slate-950 p-3.5 rounded-2xl border border-slate-200 dark:border-slate-800 space-y-1.5">
-                <span className="text-[10px] font-black uppercase text-purple-600 dark:text-purple-400 block tracking-wider">
-                  <i className="fas fa-user-tie mr-1" /> Personnel Information
-                </span>
-                <div>
-                  <span className="text-slate-400">Agent Name:</span>{" "}
-                  <strong className="text-slate-800 dark:text-slate-200">{viewingDetailDispute.agentName}</strong>
+            {/* Structured Information Cards */}
+            <div className="space-y-3">
+              {/* Personnel & Call Meta Grid */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                {/* Personnel Card */}
+                <div className="bg-slate-50 dark:bg-slate-950/80 p-4 rounded-2xl border border-slate-200 dark:border-slate-800 space-y-2.5">
+                  <div className="flex items-center gap-1.5 text-xs font-black uppercase tracking-wider text-purple-600 dark:text-purple-400 border-b border-slate-200 dark:border-slate-800/80 pb-1.5">
+                    <i className="fas fa-user-tie text-purple-500" /> Personnel Information
+                  </div>
+                  <div className="space-y-2 text-xs">
+                    <div>
+                      <span className="text-[11px] font-bold text-slate-400 dark:text-slate-500 uppercase block">Agent Name</span>
+                      <span className="text-sm font-black text-slate-900 dark:text-white">{viewingDetailDispute.agentName}</span>
+                    </div>
+                    <div>
+                      <span className="text-[11px] font-bold text-slate-400 dark:text-slate-500 uppercase block">Supervisor</span>
+                      <span className="text-xs font-bold text-slate-800 dark:text-slate-200">{viewingDetailDispute.supervisor || "N/A"}</span>
+                    </div>
+                    <div>
+                      <span className="text-[11px] font-bold text-slate-400 dark:text-slate-500 uppercase block">Submitter Email</span>
+                      <span className="text-xs font-semibold text-slate-700 dark:text-slate-300 font-mono break-all">{viewingDetailDispute.email}</span>
+                    </div>
+                  </div>
                 </div>
-                <div>
-                  <span className="text-slate-400">Supervisor:</span>{" "}
-                  <strong className="text-slate-800 dark:text-slate-200">{viewingDetailDispute.supervisor || "N/A"}</strong>
-                </div>
-                <div>
-                  <span className="text-slate-400">Submitter Email:</span>{" "}
-                  <strong className="text-slate-800 dark:text-slate-200 font-mono text-[11px]">{viewingDetailDispute.email}</strong>
+
+                {/* Call Metadata Card */}
+                <div className="bg-slate-50 dark:bg-slate-950/80 p-4 rounded-2xl border border-slate-200 dark:border-slate-800 space-y-2.5">
+                  <div className="flex items-center gap-1.5 text-xs font-black uppercase tracking-wider text-purple-600 dark:text-purple-400 border-b border-slate-200 dark:border-slate-800/80 pb-1.5">
+                    <i className="fas fa-phone-alt text-purple-500" /> Call Details
+                  </div>
+                  <div className="space-y-2 text-xs">
+                    <div>
+                      <span className="text-[11px] font-bold text-slate-400 dark:text-slate-500 uppercase block">Call Date</span>
+                      <span className="text-sm font-black text-slate-900 dark:text-white">{viewingDetailDispute.callDate}</span>
+                    </div>
+                    <div>
+                      <span className="text-[11px] font-bold text-slate-400 dark:text-slate-500 uppercase block">Call Type</span>
+                      <span className="inline-block mt-0.5 px-2.5 py-0.5 rounded-md bg-purple-100 dark:bg-purple-900/60 text-purple-800 dark:text-purple-200 font-extrabold text-xs border border-purple-200 dark:border-purple-800">
+                        {viewingDetailDispute.callType}
+                      </span>
+                    </div>
+                    <div>
+                      <span className="text-[11px] font-bold text-slate-400 dark:text-slate-500 uppercase block">Dispute Submitted At</span>
+                      <span className="text-xs font-medium text-slate-600 dark:text-slate-400 font-mono">{viewingDetailDispute.timestamp}</span>
+                    </div>
+                  </div>
                 </div>
               </div>
 
-              <div className="bg-slate-50 dark:bg-slate-950 p-3.5 rounded-2xl border border-slate-200 dark:border-slate-800 space-y-1.5">
-                <span className="text-[10px] font-black uppercase text-purple-600 dark:text-purple-400 block tracking-wider">
-                  <i className="fas fa-phone-alt mr-1" /> Call & Reference Data
-                </span>
-                <div>
-                  <span className="text-slate-400">Call Date:</span>{" "}
-                  <strong className="text-slate-800 dark:text-slate-200">{viewingDetailDispute.callDate}</strong>
+              {/* Reference Numbers Banner */}
+              <div className="bg-slate-50 dark:bg-slate-950/80 p-4 rounded-2xl border border-slate-200 dark:border-slate-800">
+                <div className="text-[10px] font-black uppercase tracking-wider text-slate-400 dark:text-slate-500 mb-2 flex items-center gap-1">
+                  <i className="fas fa-hashtag text-purple-500" /> Reference Identifiers
                 </div>
-                <div>
-                  <span className="text-slate-400">Call Type:</span>{" "}
-                  <span className="bg-purple-100 dark:bg-purple-900/60 text-purple-800 dark:text-purple-200 px-2 py-0.5 rounded-md font-bold text-[11px]">
-                    {viewingDetailDispute.callType}
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                  <div className="bg-white dark:bg-slate-900 p-2.5 rounded-xl border border-slate-200 dark:border-slate-800">
+                    <span className="text-[10px] font-bold uppercase text-slate-400 block">Lead ID</span>
+                    <span className="text-xs font-extrabold font-mono text-purple-700 dark:text-purple-300">
+                      {viewingDetailDispute.leadId || "N/A"}
+                    </span>
+                  </div>
+                  <div className="bg-white dark:bg-slate-900 p-2.5 rounded-xl border border-slate-200 dark:border-slate-800">
+                    <span className="text-[10px] font-bold uppercase text-slate-400 block">Order ID</span>
+                    <span className="text-xs font-extrabold font-mono text-slate-800 dark:text-slate-200">
+                      {viewingDetailDispute.orderId || "N/A"}
+                    </span>
+                  </div>
+                  <div className="bg-white dark:bg-slate-900 p-2.5 rounded-xl border border-slate-200 dark:border-slate-800">
+                    <span className="text-[10px] font-bold uppercase text-slate-400 block">Phone Number</span>
+                    <span className="text-xs font-extrabold font-mono text-slate-800 dark:text-slate-200">
+                      {viewingDetailDispute.phoneNumber || "N/A"}
+                    </span>
+                  </div>
+                </div>
+              </div>
+
+              {/* Full Dispute Explanation */}
+              <div className="bg-slate-50 dark:bg-slate-950/80 p-4 rounded-2xl border border-slate-200 dark:border-slate-800 space-y-2">
+                <span className="text-xs font-black uppercase tracking-wider text-slate-800 dark:text-slate-200 flex items-center gap-1.5">
+                  <i className="fas fa-quote-left text-purple-600" /> Full Dispute Explanation
+                </span>
+                <div className="p-4 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-xs sm:text-sm leading-relaxed text-slate-800 dark:text-slate-200 whitespace-pre-wrap font-medium max-h-56 overflow-y-auto">
+                  {viewingDetailDispute.disputeExplanation}
+                </div>
+              </div>
+
+              {/* QC Resolution Feedback if present */}
+              {viewingDetailDispute.explanation && (
+                <div className="bg-purple-50/80 dark:bg-purple-950/40 p-4 rounded-2xl border border-purple-200 dark:border-purple-800 space-y-2">
+                  <span className="text-xs font-black uppercase tracking-wider text-purple-800 dark:text-purple-300 flex items-center gap-1.5">
+                    <i className="fas fa-gavel text-purple-600" /> QC Resolution Feedback
                   </span>
+                  <div className="p-3.5 rounded-xl bg-white dark:bg-slate-900/90 border border-purple-200 dark:border-purple-800/80 text-xs sm:text-sm text-slate-800 dark:text-slate-200 italic leading-relaxed">
+                    "{viewingDetailDispute.explanation}"
+                  </div>
+                  {viewingDetailDispute.sentNow && (
+                    <div className="text-[11px] text-slate-500 dark:text-slate-400 font-mono flex items-center gap-1 pt-1">
+                      <i className="fas fa-clock text-[10px]" /> Resolved Timestamp: {viewingDetailDispute.sentNow}
+                    </div>
+                  )}
                 </div>
-                <div>
-                  <span className="text-slate-400">Submitted:</span>{" "}
-                  <strong className="text-slate-800 dark:text-slate-200 font-mono text-[11px]">{viewingDetailDispute.timestamp}</strong>
-                </div>
-              </div>
-
-              <div className="sm:col-span-2 bg-slate-50 dark:bg-slate-950 p-3.5 rounded-2xl border border-slate-200 dark:border-slate-800 grid grid-cols-3 gap-2 font-mono text-[11px]">
-                <div>
-                  <span className="text-slate-400 font-sans block text-[10px] uppercase font-bold">Order ID</span>
-                  <strong className="text-slate-900 dark:text-slate-100">{viewingDetailDispute.orderId || "N/A"}</strong>
-                </div>
-                <div>
-                  <span className="text-slate-400 font-sans block text-[10px] uppercase font-bold">Lead ID</span>
-                  <strong className="text-slate-900 dark:text-slate-100">{viewingDetailDispute.leadId || "N/A"}</strong>
-                </div>
-                <div>
-                  <span className="text-slate-400 font-sans block text-[10px] uppercase font-bold">Phone Number</span>
-                  <strong className="text-slate-900 dark:text-slate-100">{viewingDetailDispute.phoneNumber || "N/A"}</strong>
-                </div>
-              </div>
+              )}
             </div>
 
-            {/* Full Dispute Explanation */}
-            <div className="space-y-1.5">
-              <span className="text-xs font-black uppercase tracking-wider text-slate-700 dark:text-slate-300 block">
-                <i className="fas fa-align-left text-purple-600 mr-1" /> Full Dispute Explanation
-              </span>
-              <div className="p-4 rounded-2xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-xs leading-relaxed text-slate-800 dark:text-slate-200 whitespace-pre-wrap font-medium max-h-48 overflow-y-auto">
-                {viewingDetailDispute.disputeExplanation}
-              </div>
-            </div>
-
-            {/* QC Resolution Feedback if exists */}
-            {viewingDetailDispute.explanation && (
-              <div className="p-4 rounded-2xl bg-purple-50/70 dark:bg-purple-950/40 border border-purple-200 dark:border-purple-800 space-y-1 text-xs">
-                <span className="font-bold text-purple-700 dark:text-purple-300 block flex items-center gap-1.5">
-                  <i className="fas fa-gavel" /> QC Resolution Feedback
-                </span>
-                <p className="text-slate-700 dark:text-slate-300 italic leading-relaxed">
-                  "{viewingDetailDispute.explanation}"
-                </p>
-                {viewingDetailDispute.sentNow && (
-                  <span className="text-[10px] text-slate-400 font-mono block mt-1">
-                    Resolved at: {viewingDetailDispute.sentNow}
-                  </span>
-                )}
-              </div>
-            )}
-
-            {/* Footer buttons */}
+            {/* Footer Actions */}
             <div className="flex justify-between items-center pt-3 border-t border-slate-200 dark:border-slate-800">
               {isQCSupervisor ? (
                 <button
@@ -1559,20 +1604,20 @@ QA Remarks: ${finalQaRemarks}`;
                     setViewingDetailDispute(null);
                     handleOpenResolutionModal(disputeToResolve);
                   }}
-                  className="px-4 py-2.5 bg-purple-600 hover:bg-purple-700 text-white rounded-xl text-xs font-extrabold transition-all shadow-md flex items-center gap-1.5 cursor-pointer"
+                  className="px-5 py-2.5 bg-purple-600 hover:bg-purple-700 text-white rounded-xl text-xs font-extrabold transition-all shadow-md flex items-center gap-2 cursor-pointer"
                 >
                   <i className="fas fa-gavel text-xs" /> {viewingDetailDispute.status === "Under review" ? "Resolve Dispute" : "Edit Resolution Status"}
                 </button>
               ) : (
-                <span className="text-xs text-slate-400 italic">
-                  {viewingDetailDispute.status === "Under review" ? "Awaiting QC Review" : "Resolved"}
+                <span className="text-xs text-slate-500 dark:text-slate-400 font-semibold italic flex items-center gap-1.5">
+                  <i className="fas fa-info-circle text-slate-400" /> {viewingDetailDispute.status === "Under review" ? "Awaiting QC Supervisor Review" : "Dispute Status Finalized"}
                 </span>
               )}
 
               <button
                 type="button"
                 onClick={() => setViewingDetailDispute(null)}
-                className="px-5 py-2.5 rounded-xl text-xs font-bold text-slate-700 dark:text-slate-300 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 cursor-pointer"
+                className="px-6 py-2.5 rounded-xl text-xs font-bold text-slate-700 dark:text-slate-300 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 cursor-pointer transition-colors"
               >
                 Close
               </button>
