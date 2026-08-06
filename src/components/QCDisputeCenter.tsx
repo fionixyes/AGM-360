@@ -244,7 +244,7 @@ export default function QCDisputeCenter({
           <div style="display: flex; align-items: center; justify-content: space-between; border-bottom: 2px solid #f1f5f9; padding-bottom: 16px; margin-bottom: 20px;">
             <div>
               <div style="font-size: 11px; font-weight: 800; letter-spacing: 1.2px; color: #7c3aed; text-transform: uppercase;">
-                AGM CALL QC EVALUATION
+                AGM QC CALL EVALUATION
               </div>
               <div style="font-size: 18px; font-weight: 900; color: #0f172a; margin-top: 2px;">
                 Dispute Submission
@@ -270,16 +270,8 @@ export default function QCDisputeCenter({
             </div>
             <table style="width: 100%; border-collapse: collapse; font-size: 13px; color: #1e293b; line-height: 1.6;">
               <tr>
-                <td style="padding: 6px 0; font-weight: 700; color: #64748b; width: 38%;">Agent Name:</td>
+                <td style="padding: 6px 0; font-weight: 700; color: #64748b; width: 38%;">Agent:</td>
                 <td style="padding: 6px 0; font-weight: 800; color: #0f172a; font-size: 14px;">${formAgentName.trim()}</td>
-              </tr>
-              <tr>
-                <td style="padding: 6px 0; font-weight: 700; color: #64748b;">Supervisor:</td>
-                <td style="padding: 6px 0; font-weight: 700; color: #334155;">${formSupervisor.trim() || "N/A"}</td>
-              </tr>
-              <tr>
-                <td style="padding: 6px 0; font-weight: 700; color: #64748b;">Submitter Email:</td>
-                <td style="padding: 6px 0; font-family: monospace; color: #475569;">${formEmail.trim()}</td>
               </tr>
               <tr>
                 <td style="padding: 6px 0; font-weight: 700; color: #64748b;">Call Date:</td>
@@ -312,14 +304,14 @@ export default function QCDisputeCenter({
             <div style="font-size: 13.5px; color: #1e293b; line-height: 1.6; white-space: pre-wrap; font-weight: 500;">${formDisputeExplanation.trim()}</div>
           </div>
 
-          <!-- Review SLA Note -->
+          <!-- QC Remark Note -->
           <div style="background-color: #faf5ff; border: 1px solid #e9d5ff; border-radius: 8px; padding: 14px 18px; margin-bottom: 20px; color: #6b21a8; font-size: 13px; line-height: 1.5; font-weight: 600;">
             ℹ️ <strong>Review SLA:</strong> This dispute will be reviewed within 24 to 48 business hours by the QC Supervisor team. You will be notified automatically upon resolution.
           </div>
 
           <!-- Footer -->
           <div style="border-top: 1px solid #e2e8f0; padding-top: 16px; font-size: 11px; color: #94a3b8; text-align: center;">
-            Submitted timestamp: ${submissionTs} &bull; AGM Call QC Evaluation Center
+            Submitted timestamp: ${submissionTs} &bull; AGM QC Call Evaluation Center
           </div>
         </div>
       `;
@@ -441,7 +433,7 @@ QA Remarks: ${finalQaRemarks}`;
           <div style="display: flex; align-items: center; justify-content: space-between; border-bottom: 2px solid #f1f5f9; padding-bottom: 16px; margin-bottom: 20px;">
             <div>
               <div style="font-size: 11px; font-weight: 800; letter-spacing: 1.2px; color: #64748b; text-transform: uppercase;">
-                AGM CALL QC REVIEW
+                AGM QC CALL REVIEW
               </div>
               <div style="font-size: 18px; font-weight: 900; color: #0f172a; margin-top: 2px;">
                 Dispute Review Resolution
@@ -467,12 +459,8 @@ QA Remarks: ${finalQaRemarks}`;
             </div>
             <table style="width: 100%; border-collapse: collapse; font-size: 13px; color: #1e293b; line-height: 1.6;">
               <tr>
-                <td style="padding: 6px 0; font-weight: 700; color: #64748b; width: 38%;">Agent Name:</td>
+                <td style="padding: 6px 0; font-weight: 700; color: #64748b; width: 38%;">Agent:</td>
                 <td style="padding: 6px 0; font-weight: 800; color: #0f172a; font-size: 14px;">${selectedDispute.agentName}</td>
-              </tr>
-              <tr>
-                <td style="padding: 6px 0; font-weight: 700; color: #64748b;">Supervisor:</td>
-                <td style="padding: 6px 0; font-weight: 700; color: #334155;">${selectedDispute.supervisor || "N/A"}</td>
               </tr>
               <tr>
                 <td style="padding: 6px 0; font-weight: 700; color: #64748b;">Call Date:</td>
@@ -515,7 +503,7 @@ QA Remarks: ${finalQaRemarks}`;
 
           <!-- Footer -->
           <div style="border-top: 1px solid #e2e8f0; padding-top: 16px; font-size: 11px; color: #94a3b8; text-align: center;">
-            Resolution timestamp: ${sentNowTs} &bull; AGM Quality Control Supervisor Board
+            Resolution timestamp: ${sentNowTs} &bull; AGM QC Call Evaluation Center
           </div>
         </div>
       `;
