@@ -10,6 +10,7 @@ export const INBOUND_SAVES_SHEET_ID = "1FnKTs3YzOaehdfqh-aCGat3ri_Ti8QYQZPEfawvp
 export const ROSTER_SHEET_ID = "1Z7hXglpOcxld0M8ibcBNTupLFJbnzNNaoc-ALsKebaU";
 export const NEW_REFUND_SHEET_ID = "1SZBKU-QsROHrqCuUNtvWrslt2XX6JqaAZDJyX3c7sVI";
 export const PAYSLIP_DETAILS_SHEET_ID = "17Sh2wRIF0ZUdmaKsaCaQUL0AtwFwWhi-MaSCPaKqU80";
+export const PRIMARY_ADMIN_EMAIL = "yenesome.samuel@agmarketingflorida.com";
 
 export interface RepUser {
   name: string;
@@ -743,7 +744,7 @@ export async function getSupervisorsDetailed(token: string): Promise<SupervisorD
 
     localStorage.setItem("agm_supervisors_detailed", JSON.stringify(supervisors));
     const allowedList = supervisors.filter(s => s.canAccessPayslip).map(s => s.email.toLowerCase());
-    localStorage.setItem("agm_payslip_access_list", JSON.stringify(Array.from(new Set([...defaultAllowed, ...allowedList]))));
+    localStorage.setItem("agm_payslip_access_list", JSON.stringify(Array.from(new Set([PRIMARY_ADMIN_EMAIL.toLowerCase(), ...allowedList]))));
 
     return supervisors;
   } catch (err) {
@@ -789,13 +790,12 @@ export async function saveSupervisorsList(
     }
 
     localStorage.setItem("agm_supervisors_detailed", JSON.stringify(list));
-    const defaultAllowed = [
-      "mcano@agmarketingflorida.com",
-      "diego@agmarketingflorida.com",
-      "yenesome.samuel@agmarketingflorida.com"
-    ];
     const allowedList = list.filter(s => s.canAccessPayslip).map(s => s.email.toLowerCase());
-    localStorage.setItem("agm_payslip_access_list", JSON.stringify(Array.from(new Set([...defaultAllowed, ...allowedList]))));
+    localStorage.setItem("agm_payslip_access_list", JSON.stringify(Array.from(new Set([PRIMARY_ADMIN_EMAIL.toLowerCase(), ...allowedList]))));
+
+    if (typeof window !== "undefined") {
+      window.dispatchEvent(new Event("agm_permissions_updated"));
+    }
   } catch (err: any) {
     console.error("Failed to save supervisors list: ", err);
     throw err;

@@ -27,7 +27,7 @@ export default function AdminDashboard({ token, supervisorName, supervisorEmail,
   const [isQCSupervisor, setIsQCSupervisor] = useState<boolean>(false);
   const [canAccessPayslip, setCanAccessPayslip] = useState<boolean>(false);
 
-  useEffect(() => {
+  const loadPermissions = () => {
     if (!token || !supervisorEmail) return;
     const isOwnerEmail = supervisorEmail.toLowerCase().trim() === "yenesome.samuel@agmarketingflorida.com";
 
@@ -35,8 +35,8 @@ export default function AdminDashboard({ token, supervisorName, supervisorEmail,
       .then((sups) => {
         const match = sups.find(s => s.email.toLowerCase().trim() === supervisorEmail.toLowerCase().trim());
         if (match) {
-          setIsQCSupervisor(isOwnerEmail ? true : !!match.isQCSupervisor);
-          setCanAccessPayslip(isOwnerEmail ? true : !!match.canAccessPayslip);
+          setIsQCSupervisor(!!match.isQCSupervisor);
+          setCanAccessPayslip(!!match.canAccessPayslip);
         } else {
           setIsQCSupervisor(isOwnerEmail);
           setCanAccessPayslip(isOwnerEmail);
@@ -47,6 +47,19 @@ export default function AdminDashboard({ token, supervisorName, supervisorEmail,
         setIsQCSupervisor(isOwnerEmail);
         setCanAccessPayslip(isOwnerEmail);
       });
+  };
+
+  useEffect(() => {
+    loadPermissions();
+
+    const handlePermsUpdated = () => {
+      loadPermissions();
+    };
+
+    window.addEventListener("agm_permissions_updated", handlePermsUpdated);
+    return () => {
+      window.removeEventListener("agm_permissions_updated", handlePermsUpdated);
+    };
   }, [token, supervisorEmail]);
 
   const isOnlyQCSup = isQCSupervisor && !canAccessPayslip && !isOwner;

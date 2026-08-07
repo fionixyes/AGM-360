@@ -2161,6 +2161,12 @@ export default function HRToolsDashboard({ token, supervisorName, supervisorEmai
   };
 
   useEffect(() => {
+    if (canAccessPayslip === false && (activeTab === "payslipGen" || activeTab === "payslip")) {
+      setActiveTab("disciplinary");
+    }
+  }, [canAccessPayslip, activeTab]);
+
+  useEffect(() => {
     if (activeTab === "history") {
       loadHistory();
     }

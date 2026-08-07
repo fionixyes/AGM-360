@@ -60,7 +60,7 @@ export default function QCDisputeCenter({
 
   // Resolution Modal State
   const [selectedDispute, setSelectedDispute] = useState<QCDisputeItem | null>(null);
-  const [resStatus, setResStatus] = useState<"Approved" | "Reconsidered" | "Resolved" | "Denied">("Approved");
+  const [resStatus, setResStatus] = useState<"Approved" | "Reconsidered" | "Denied">("Approved");
   const [resExplanation, setResExplanation] = useState("");
 
   // Email Preview Modal State
@@ -100,7 +100,7 @@ export default function QCDisputeCenter({
       // Check QC privilege
       const detailedSups = await getSupervisorsDetailed(token);
       const matched = detailedSups.find(s => s.email.toLowerCase() === supervisorEmail.toLowerCase());
-      const isQC = supervisorEmail.toLowerCase().trim() === "yenesome.samuel@agmarketingflorida.com" || (matched ? !!matched.isQCSupervisor : false);
+      const isQC = matched ? !!matched.isQCSupervisor : (supervisorEmail.toLowerCase().trim() === "yenesome.samuel@agmarketingflorida.com");
       setIsQCSupervisor(isQC);
 
       if (detailedSups && detailedSups.length > 0) {
@@ -160,6 +160,15 @@ export default function QCDisputeCenter({
   useEffect(() => {
     fetchDisputes();
     loadMetadata();
+
+    const handlePermsUpdated = () => {
+      loadMetadata();
+    };
+
+    window.addEventListener("agm_permissions_updated", handlePermsUpdated);
+    return () => {
+      window.removeEventListener("agm_permissions_updated", handlePermsUpdated);
+    };
   }, [token, supervisorEmail]);
 
   useEffect(() => {
@@ -417,10 +426,10 @@ QA Remarks: ${finalQaRemarks}`;
       }
 
       // 2. Format HTML Body using rich UI design maintaining structured content
-      const badgeBg = resStatus === "Approved" ? "#059669" : resStatus === "Reconsidered" ? "#4f46e5" : resStatus === "Resolved" ? "#0d9488" : "#dc2626";
+      const badgeBg = resStatus === "Approved" ? "#059669" : resStatus === "Reconsidered" ? "#4f46e5" : "#dc2626";
       const badgeColor = "#ffffff";
-      const lightBadgeBg = resStatus === "Approved" ? "#d1fae5" : resStatus === "Reconsidered" ? "#e0e7ff" : resStatus === "Resolved" ? "#ccfbf1" : "#fee2e2";
-      const lightBadgeText = resStatus === "Approved" ? "#065f46" : resStatus === "Reconsidered" ? "#3730a3" : resStatus === "Resolved" ? "#115e59" : "#991b1b";
+      const lightBadgeBg = resStatus === "Approved" ? "#d1fae5" : resStatus === "Reconsidered" ? "#e0e7ff" : "#fee2e2";
+      const lightBadgeText = resStatus === "Approved" ? "#065f46" : resStatus === "Reconsidered" ? "#3730a3" : "#991b1b";
 
       const userRemarks = resExplanation.trim();
       const finalQaRemarks = userRemarks.toLowerCase().startsWith("this dispute has been")
@@ -495,25 +504,20 @@ QA Remarks: ${finalQaRemarks}`;
 
           <!-- 5. QC Resolution Status & QA Remarks -->
           <div style="background-color: #faf5ff; border: 1px solid #e9d5ff; border-left: 5px solid ${badgeBg}; padding: 18px; border-radius: 0 10px 10px 0; margin-bottom: 20px;">
-            <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px;">
-              <div style="font-size: 11px; font-weight: 800; color: #6b21a8; text-transform: uppercase; letter-spacing: 0.8px;">
-                QA Remarks & Audit Findings
-              </div>
-              <div style="font-size: 11px; font-weight: 800; color: #581c87;">
-                QC Supervisor: ${supervisorName || "QC Supervisor"}
-              </div>
+            <div style="font-size: 11px; font-weight: 800; color: #6b21a8; text-transform: uppercase; letter-spacing: 0.8px; margin-bottom: 8px;">
+              QA Remarks & Audit Findings
             </div>
             <div style="font-size: 13.5px; color: #0f172a; line-height: 1.6; white-space: pre-wrap; font-weight: 600;">${finalQaRemarks}</div>
           </div>
 
           <!-- Footer -->
           <div style="border-top: 1px solid #e2e8f0; padding-top: 16px; font-size: 11px; color: #94a3b8; text-align: center;">
-            Resolution timestamp: ${sentNowTs} &bull; Reviewed by ${supervisorName || "QC Supervisor"} &bull; AGM QC Call Evaluation Center
+            Resolution timestamp: ${sentNowTs} &bull; AGM QC Call Evaluation Center
           </div>
         </div>
       `;
 
-      await sendGmailHTML(supervisorName || "AGM QC Supervisor", emailTo.trim(), emailSubject.trim(), htmlContent, token, emailCc.trim());
+      await sendGmailHTML("AGM QC Resolution", emailTo.trim(), emailSubject.trim(), htmlContent, token, emailCc.trim());
 
       onAlert(`Dispute resolution set to "${resStatus}" and notification email dispatched successfully!`, "success");
       setShowEmailModal(false);
@@ -925,7 +929,6 @@ QA Remarks: ${finalQaRemarks}`;
                 <option value="Under review">Under Review</option>
                 <option value="Approved">Approved</option>
                 <option value="Reconsidered">Reconsidered</option>
-                <option value="Resolved">Resolved</option>
                 <option value="Denied">Denied</option>
               </select>
 
@@ -1130,7 +1133,7 @@ QA Remarks: ${finalQaRemarks}`;
               <label className="block text-xs font-extrabold text-slate-200 mb-2">
                 Select Resolution Status <span className="text-rose-400">*</span>
               </label>
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                 <button
                   type="button"
                   onClick={() => setResStatus("Approved")}
@@ -1153,18 +1156,6 @@ QA Remarks: ${finalQaRemarks}`;
                   }`}
                 >
                   <i className="fas fa-redo text-lg" /> Reconsidered
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => setResStatus("Resolved")}
-                  className={`p-3 rounded-2xl border-2 text-xs font-black transition-all flex flex-col items-center gap-1 cursor-pointer ${
-                    resStatus === "Resolved"
-                      ? "bg-teal-600 text-white border-teal-400 shadow-md scale-102"
-                      : "bg-slate-950 text-slate-300 border-slate-800 hover:bg-slate-800"
-                  }`}
-                >
-                  <i className="fas fa-check-double text-lg" /> Resolved
                 </button>
 
                 <button
@@ -1232,19 +1223,6 @@ QA Remarks: ${finalQaRemarks}`;
             </div>
 
             <div className="space-y-3 text-xs">
-              <div>
-                <label className="block font-bold text-slate-300 mb-1">Sender (QC Reviewer):</label>
-                <div className="w-full p-2.5 rounded-xl border border-slate-700 bg-slate-950/80 text-purple-300 font-bold flex items-center justify-between cursor-not-allowed select-none">
-                  <span className="flex items-center gap-2">
-                    <i className="fas fa-user-shield text-purple-400" />
-                    {supervisorName || "QC Supervisor"} ({supervisorEmail})
-                  </span>
-                  <span className="text-[10px] bg-purple-900/60 text-purple-200 border border-purple-700 px-2 py-0.5 rounded-md font-extrabold uppercase">
-                    Locked Sender
-                  </span>
-                </div>
-              </div>
-
               <div>
                 <label className="block font-bold text-slate-300 mb-1">To (Supervisor):</label>
                 <input

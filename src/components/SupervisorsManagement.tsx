@@ -114,13 +114,8 @@ export default function SupervisorsManagement({ token, onAlert }: SupervisorsMan
         throw new Error(`An administrator with the email "${email}" is already registered.`);
       }
 
-      // Default access for Maria Cano, Diego Abud, and System Owner
-      const isDefaultPayslip = 
-        email === "mcano@agmarketingflorida.com" || 
-        email === "diego@agmarketingflorida.com" || 
-        email === PRIMARY_ADMIN_EMAIL.toLowerCase();
-
-      const canAccessPayslip = newCanAccessPayslip || isDefaultPayslip;
+      const isOwner = email === PRIMARY_ADMIN_EMAIL.toLowerCase();
+      const canAccessPayslip = isOwner ? true : newCanAccessPayslip;
 
       const updatedList: SupervisorDetailed[] = [
         ...admins, 
