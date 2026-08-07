@@ -495,20 +495,25 @@ QA Remarks: ${finalQaRemarks}`;
 
           <!-- 5. QC Resolution Status & QA Remarks -->
           <div style="background-color: #faf5ff; border: 1px solid #e9d5ff; border-left: 5px solid ${badgeBg}; padding: 18px; border-radius: 0 10px 10px 0; margin-bottom: 20px;">
-            <div style="font-size: 11px; font-weight: 800; color: #6b21a8; text-transform: uppercase; letter-spacing: 0.8px; margin-bottom: 8px;">
-              QA Remarks & Audit Findings
+            <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px;">
+              <div style="font-size: 11px; font-weight: 800; color: #6b21a8; text-transform: uppercase; letter-spacing: 0.8px;">
+                QA Remarks & Audit Findings
+              </div>
+              <div style="font-size: 11px; font-weight: 800; color: #581c87;">
+                QC Supervisor: ${supervisorName || "QC Supervisor"}
+              </div>
             </div>
             <div style="font-size: 13.5px; color: #0f172a; line-height: 1.6; white-space: pre-wrap; font-weight: 600;">${finalQaRemarks}</div>
           </div>
 
           <!-- Footer -->
           <div style="border-top: 1px solid #e2e8f0; padding-top: 16px; font-size: 11px; color: #94a3b8; text-align: center;">
-            Resolution timestamp: ${sentNowTs} &bull; AGM QC Call Evaluation Center
+            Resolution timestamp: ${sentNowTs} &bull; Reviewed by ${supervisorName || "QC Supervisor"} &bull; AGM QC Call Evaluation Center
           </div>
         </div>
       `;
 
-      await sendGmailHTML("AGM QC Resolution", emailTo.trim(), emailSubject.trim(), htmlContent, token, emailCc.trim());
+      await sendGmailHTML(supervisorName || "AGM QC Supervisor", emailTo.trim(), emailSubject.trim(), htmlContent, token, emailCc.trim());
 
       onAlert(`Dispute resolution set to "${resStatus}" and notification email dispatched successfully!`, "success");
       setShowEmailModal(false);
@@ -1227,6 +1232,19 @@ QA Remarks: ${finalQaRemarks}`;
             </div>
 
             <div className="space-y-3 text-xs">
+              <div>
+                <label className="block font-bold text-slate-300 mb-1">Sender (QC Reviewer):</label>
+                <div className="w-full p-2.5 rounded-xl border border-slate-700 bg-slate-950/80 text-purple-300 font-bold flex items-center justify-between cursor-not-allowed select-none">
+                  <span className="flex items-center gap-2">
+                    <i className="fas fa-user-shield text-purple-400" />
+                    {supervisorName || "QC Supervisor"} ({supervisorEmail})
+                  </span>
+                  <span className="text-[10px] bg-purple-900/60 text-purple-200 border border-purple-700 px-2 py-0.5 rounded-md font-extrabold uppercase">
+                    Locked Sender
+                  </span>
+                </div>
+              </div>
+
               <div>
                 <label className="block font-bold text-slate-300 mb-1">To (Supervisor):</label>
                 <input
