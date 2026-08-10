@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from "react";
 import { HighRefundAlert } from "../types";
-import { getSheetValues, updateSheetRange, getSupervisorsDetailed } from "../services/googleService";
+import { getSheetValues, updateSheetRange, getSupervisorsDetailed, ensureSheetAndHeaders } from "../services/googleService";
 import { logout } from "../services/firebaseAuth";
 import UserManagement from "./UserManagement";
 import InboundSavesPanel from "./InboundSavesPanel";
@@ -151,8 +151,13 @@ export default function AdminDashboard({ token, supervisorName, supervisorEmail,
     if (!token) return;
     if (showLoading) setLoadingAlerts(true);
     try {
-      // Fetch headers and rows from ADMIN_LOGS sheet
-      // Schema: ["ActionType", "Notes", "RepName", "DetailsCode", "Status", "Amount", "OrdersCount", "ReviewNotes", "Timestamp"]
+      // Ensure headers and tab exist before fetching from ADMIN_LOGS sheet
+      await ensureSheetAndHeaders(
+        ESCALATION_SPREADSHEET_ID,
+        "ADMIN_LOGS",
+        ["Timestamp", "Type", "Action", "User", "Details", "Status", "Amount", "OrderCount", "Notes", "ID"],
+        token
+      );
       const data = await getSheetValues(ESCALATION_SPREADSHEET_ID, "ADMIN_LOGS!A1:I300", token);
       if (!data) return; // If fetch failed or token expired, keep existing state
       if (data.length < 2) {

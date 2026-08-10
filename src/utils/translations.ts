@@ -14,7 +14,7 @@ export const translations = {
     // Main Navigation
     refund_calc: "Refund Calculator",
     billing_ext: "Billing Extension",
-    status_tracker: "Status Tracker",
+    status_tracker: "Refund Status Tracker",
     phone_formatter: "Phone Formatter",
     survey_form: "Survey Form",
     cs_schedule: "CS Schedule 2026",
@@ -64,7 +64,7 @@ export const translations = {
     // Main Navigation
     refund_calc: "Calculadora de Reembolsos",
     billing_ext: "Prórroga de Facturación",
-    status_tracker: "Rastreador de Estado",
+    status_tracker: "Rastreador de Estado de Reembolsos",
     phone_formatter: "Formateador de Teléfono",
     survey_form: "Formulario de Encuesta",
     cs_schedule: "Horario de CS 2026",

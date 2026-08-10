@@ -8,7 +8,8 @@ export const REPS_LIST_SHEET_ID = "1odCSRWr56zJKOPMjJSDzimOKXpmjbsV7_-fhb3Xw0yw"
 export const REFUND_ESCALATION_SHEET_ID = "1BMrFqjehyon1-mDZe5hFZHSXdK6qnlRzkGu8Ecvr3pI";
 export const INBOUND_SAVES_SHEET_ID = "1FnKTs3YzOaehdfqh-aCGat3ri_Ti8QYQZPEfawvpGMs";
 export const ROSTER_SHEET_ID = "1Z7hXglpOcxld0M8ibcBNTupLFJbnzNNaoc-ALsKebaU";
-export const NEW_REFUND_SHEET_ID = "1SZBKU-QsROHrqCuUNtvWrslt2XX6JqaAZDJyX3c7sVI";
+export const NEW_REFUND_SHEET_ID = "1T1Mg_EJLh2wbW12YiQcis_Ff0oVpf9YtboonqsuHQw4";
+export const BACKUP_REFUND_SHEET_ID = "1SZBKU-QsROHrqCuUNtvWrslt2XX6JqaAZDJyX3c7sVI";
 export const PAYSLIP_DETAILS_SHEET_ID = "17Sh2wRIF0ZUdmaKsaCaQUL0AtwFwWhi-MaSCPaKqU80";
 export const PRIMARY_ADMIN_EMAIL = "yenesome.samuel@agmarketingflorida.com";
 
@@ -292,7 +293,7 @@ export async function getSheetValues(
     if (isAuthErr) {
       console.warn(`[Google Sheets API] Token expired or unauthenticated while fetching range ${range}.`);
     } else {
-      console.error(`Failed to fetch sheet values for ${range}:`, error);
+      console.warn(`[Google Sheets API] Failed to fetch sheet values for ${range}:`, error?.message || error);
     }
     return null;
   }
@@ -826,25 +827,58 @@ export async function getSpreadsheetTabs(spreadsheetId: string, token: string): 
       { method: "GET" },
       token
     );
-    if (spreadsheetInfo && spreadsheetInfo.sheets) {
+    if (spreadsheetInfo && spreadsheetInfo.sheets && spreadsheetInfo.sheets.length > 0) {
       return spreadsheetInfo.sheets.map((s: any) => s.properties.title);
     }
   } catch (err) {
-    console.error("Failed to get spreadsheet tabs:", err);
+    console.error(`Failed to get spreadsheet tabs for ${spreadsheetId}:`, err);
   }
+
+  // If primary refund sheet tab fetching fails, automatically fall back to backup refund sheet
+  if (spreadsheetId === NEW_REFUND_SHEET_ID) {
+    console.warn("Primary refund sheet failed to return tabs, trying backup refund sheet...");
+    try {
+      const backupInfo = await callGoogleAPI(
+        `https://sheets.googleapis.com/v4/spreadsheets/${BACKUP_REFUND_SHEET_ID}`,
+        { method: "GET" },
+        token
+      );
+      if (backupInfo && backupInfo.sheets && backupInfo.sheets.length > 0) {
+        return backupInfo.sheets.map((s: any) => s.properties.title);
+      }
+    } catch (backupErr) {
+      console.error("Failed to get spreadsheet tabs for backup refund sheet as well:", backupErr);
+    }
+  }
+
   return [];
 }
 
 // === UNIFIED REFUND STATUS FINDER ===
 
-export async function searchRefundStatus(orderNumber: string, name: string, token: string, targetSheetName?: string) {
+export interface RefundSearchResponse {
+  ok: boolean;
+  message?: string;
+  results?: any[];
+  count?: number;
+  fallbackMessage?: string;
+  diagnostics?: any;
+}
+
+async function executeRefundSearchOnSheet(
+  targetSheetId: string,
+  orderNumber: string,
+  name: string,
+  token: string,
+  targetSheetName?: string
+): Promise<RefundSearchResponse> {
   let sheetName = "Sent Refund";
   let titles: string[] = [];
   
   try {
     // Dynamically retrieve spreadsheet info to find matching sheets
     const spreadsheetInfo = await callGoogleAPI(
-      `https://sheets.googleapis.com/v4/spreadsheets/${NEW_REFUND_SHEET_ID}`,
+      `https://sheets.googleapis.com/v4/spreadsheets/${targetSheetId}`,
       { method: "GET" },
       token
     );
@@ -890,7 +924,7 @@ export async function searchRefundStatus(orderNumber: string, name: string, toke
 
   // Helper function to query a specific tab and return matches
   async function queryTab(tab: string) {
-    console.log(`Querying Sheet Tab '${tab}' in spreadsheet: ${NEW_REFUND_SHEET_ID}`);
+    console.log(`Querying Sheet Tab '${tab}' in spreadsheet: ${targetSheetId}`);
     let values: any[] = [];
     let isSampled = false;
     let headerRowIndex = 0;
@@ -899,7 +933,7 @@ export async function searchRefundStatus(orderNumber: string, name: string, toke
 
     try {
       // 1. Fetch only the first 15 rows of columns A to AZ to detect schemas and map columns rapidly
-      const sample = await getSheetValues(NEW_REFUND_SHEET_ID, `${tab}!A1:AZ15`, token);
+      const sample = await getSheetValues(targetSheetId, `${tab}!A1:AZ15`, token);
       if (sample && sample.length > 0) {
         // Detect header row index from the sample
         let maxHeaderScore = -1;
@@ -1075,7 +1109,7 @@ export async function searchRefundStatus(orderNumber: string, name: string, toke
         console.log(`Dynamic Column Mapping complete! Maximum column needed: ${targetLetter} (Index ${maxMappedColIndex}). Requesting range: A:${targetLetter}`);
 
         // Fetch just columns A to targetLetter! This saves massive memory & bandwidth on large sheets, perfectly scale support 100,500+ rows
-        const responseData = await getSheetValues(NEW_REFUND_SHEET_ID, `${tab}!A:${targetLetter}`, token);
+        const responseData = await getSheetValues(targetSheetId, `${tab}!A:${targetLetter}`, token);
         if (responseData) {
           values = responseData;
           isSampled = true;
@@ -1088,7 +1122,7 @@ export async function searchRefundStatus(orderNumber: string, name: string, toke
     if (!isSampled) {
       try {
         // Fallback to traditional full block fetch if dynamic sample fails (e.g. Empty sheet tabs)
-        values = await getSheetValues(NEW_REFUND_SHEET_ID, `${tab}!A:AZ`, token) || [];
+        values = await getSheetValues(targetSheetId, `${tab}!A:AZ`, token) || [];
       } catch (e) {
         console.warn(`Failed to retrieve values for fallback tab '${tab}'`, e);
         return { matches: [], headerRowIndex: 0, header: [], valuesCount: 0, valuesRaw: [], col: defaultCol };
@@ -1254,8 +1288,6 @@ export async function searchRefundStatus(orderNumber: string, name: string, toke
       if (!row || row.length === 0) continue;
 
       // Extract values from BOTH dynamically mapped indices AND original hardcoded default indices
-      // This forms a robust dual-probing strategy that completely bypasses mapping corruption while
-      // preserving flexibility if columns are physically moved!
       const rowW_mapped = String(row[col.name] || "").trim();
       const rowW_default = String(row[defaultCol.name] || "").trim();
 
@@ -1291,15 +1323,12 @@ export async function searchRefundStatus(orderNumber: string, name: string, toke
         
         const checkOrderMatch = (cleanRow: string, rawRow: string) => {
           if (!cleanRow) return false;
-          // Exact match
           if (rawRow.toLowerCase() === searchOrderVal || cleanRow === cleanSearchOrder) {
             return true;
           }
-          // Subsequence contains (e.g. Row is "AGM-98765" and search query is "98765")
           if (cleanRow.includes(cleanSearchOrder) && cleanSearchOrder.length >= 3) {
             return true;
           }
-          // Query contains Row (e.g. search query is "AGM-98765" and Row is "98765")
           if (cleanSearchOrder.includes(cleanRow) && cleanRow.length >= 4) {
             return true;
           }
@@ -1371,19 +1400,15 @@ export async function searchRefundStatus(orderNumber: string, name: string, toke
           const searchWords = searchNameVal.split(/\s+/).filter(w => w.length > 1);
 
           if (cleanRowW && cleanSearchName) {
-            // Exact substring check
             if (rowWClean.includes(searchNameVal) || cleanRowW.includes(cleanSearchName)) {
               return true;
             }
-            // Reverse substring
             if (cleanSearchName.includes(cleanRowW) && cleanRowW.length >= 4) {
               return true;
             }
-            // Multi-keyword check (e.g. John Doe matches Doe, John)
             if (searchWords.length > 0 && searchWords.every(word => rowWClean.includes(word))) {
               return true;
             }
-            // Symmetrical subset matching for first or last name
             const rowWords = rowWClean.split(/\s+/).filter(w => w.length > 1);
             if (rowWords.length > 0 && rowWords.some(rWord => searchNameVal.includes(rWord)) && cleanRowW.length >= 4) {
               return true;
@@ -1423,7 +1448,6 @@ export async function searchRefundStatus(orderNumber: string, name: string, toke
       }
 
       if (matchType !== "none") {
-        // Robust value extraction supporting mixed dynamic/hardcoded configurations
         const getRowVal = (colId: number, defaultColId: number, fallbackStr: string = "") => {
           if (row[colId] !== undefined && String(row[colId]).trim() !== "") {
             return String(row[colId]).trim();
@@ -1478,11 +1502,8 @@ export async function searchRefundStatus(orderNumber: string, name: string, toke
     };
   }
 
-  // Helper to resolve preferred matches in list via sorting rather than absolute exclusion
   function filterBestMatches(matchesList: any[]) {
     if (searchOrderVal && searchNameVal && matchesList.length > 0) {
-      // Sort matches so perfect matches are placed first, followed by order_only, and then name_only
-      // DO NOT erase / filter out other matches, allowing multi-fee/line-item transactions of the same order/customer to be read together!
       const sorted = [...matchesList].sort((a, b) => {
         const tierVal = { perfect: 3, order_only: 2, name_only: 1, none: 0 };
         return tierVal[b.matchType as keyof typeof tierVal] - tierVal[a.matchType as keyof typeof tierVal];
@@ -1506,7 +1527,6 @@ export async function searchRefundStatus(orderNumber: string, name: string, toke
   const headerRowIndex = primaryResult.headerRowIndex;
   const col = primaryResult.col || defaultCol;
 
-  // Set up diagnostics object based on the primary tab
   const rawDiagnostics = {
     sheetName,
     discoveredTabs: titles,
@@ -1563,6 +1583,73 @@ export async function searchRefundStatus(orderNumber: string, name: string, toke
     fallbackMessage,
     diagnostics: rawDiagnostics
   };
+}
+
+export async function searchRefundStatus(
+  orderNumber: string,
+  name: string,
+  token: string,
+  targetSheetName?: string
+): Promise<RefundSearchResponse> {
+  // 1. First search on primary sheet (NEW_REFUND_SHEET_ID)
+  try {
+    const primaryRes = await executeRefundSearchOnSheet(
+      NEW_REFUND_SHEET_ID,
+      orderNumber,
+      name,
+      token,
+      targetSheetName
+    );
+    if (primaryRes.ok && primaryRes.results && primaryRes.results.length > 0) {
+      return primaryRes;
+    }
+
+    // 2. If primary sheet yielded no matches or failed to load, search backup sheet (BACKUP_REFUND_SHEET_ID)
+    console.warn(
+      "Primary refund sheet yielded no results or data issues. Trying backup refund sheet:",
+      BACKUP_REFUND_SHEET_ID
+    );
+    const backupRes = await executeRefundSearchOnSheet(
+      BACKUP_REFUND_SHEET_ID,
+      orderNumber,
+      name,
+      token,
+      targetSheetName
+    );
+    if (backupRes.ok && backupRes.results && backupRes.results.length > 0) {
+      return {
+        ...backupRes,
+        fallbackMessage: primaryRes.ok 
+          ? "No records found on main refund sheet; successfully located matching record(s) on backup sheet."
+          : (backupRes.fallbackMessage || "Loaded results from backup refund sheet.")
+      };
+    }
+
+    return primaryRes.ok ? primaryRes : backupRes;
+  } catch (primaryErr) {
+    console.warn("Primary refund sheet connection error. Trying backup refund sheet...", primaryErr);
+    try {
+      const backupRes = await executeRefundSearchOnSheet(
+        BACKUP_REFUND_SHEET_ID,
+        orderNumber,
+        name,
+        token,
+        targetSheetName
+      );
+      if (backupRes.ok && backupRes.results && backupRes.results.length > 0) {
+        return {
+          ...backupRes,
+          fallbackMessage: "Primary refund sheet was unavailable; retrieved results from backup refund sheet."
+        };
+      }
+      return backupRes;
+    } catch (backupErr: any) {
+      return {
+        ok: false,
+        message: "Failed to load refund status from both primary and backup sheets."
+      };
+    }
+  }
 }
 
 // === UNIFIED LOGS AND HIGH REFUNDS REVIEW ===
@@ -3338,7 +3425,7 @@ export async function getFeedbackDataForRep(
           if (isCancelOther) {
             repIdx = findColIdx(["representative"]);
             if (repIdx === -1) {
-              repIdx = findColIdx(["rep name", "agent", "agent name", "name"]);
+              repIdx = findColIdx(["rep", "rep name", "agent", "agent name", "name"]);
             }
           } else {
             repIdx = findColIdx(["rep", "rep name", "agent", "agent name", "name", "representative"]);
@@ -3346,22 +3433,78 @@ export async function getFeedbackDataForRep(
 
           if (repIdx === -1) continue;
 
-          const dateIdx = findColIdx(["date", "evaluation date", "call date", "timestamp", "reach out date", "created"]);
-          const scoreIdx = findColIdx(["score", "grade", "points", "qa score"]);
-          const leadIdIdx = findColIdx(["lead id", "leadid", "call id", "id"]);
-          const autofailIdx = findColIdx(["autofail", "auto fail", "critical error"]);
-          const aooIdx = findColIdx(["aoo", "agent order outcome", "order outcome", "outcome"]);
-          const phoneIdx = findColIdx(["phone", "phone number", "phonenumber"]);
-          const orderIdx = findColIdx(["order", "order number", "ordernumber", "order id"]);
-          const dispositionIdx = findColIdx(["disposition", "call disposition", "result"]);
-          const callTypeIdx = findColIdx(["call type", "calltype", "type"]);
-          const recordingIdx = findColIdx(["recording", "call recording", "mp3", "call link", "link"]);
-          const feedbackIdx = findColIdx(["feedback", "evaluation", "comments", "notes", "qc feedback", "qa feedback", "qa notes", "detailed feedback"]);
+          // Header Index mappings tailored for Saves and Cancel & Other Calls
+          let dateIdx = -1;
+          let phoneIdx = -1;
+          let leadIdIdx = -1;
+          let orderIdx = -1;
+          let evaluatorIdx = -1;
+          let feedbackIdx = -1;
+          let commentsIdx = -1;
+          let scoreIdx = -1;
+          let aooIdx = -1;
+          let autofailIdx = -1;
+          let riskIdx = -1;
+          let dispositionIdx = -1;
+          let callTypeIdx = -1;
+          let callLengthIdx = -1;
+          let recordingIdx = -1;
+          let disputeIdx = -1;
+          let reasonIdx = -1;
+
+          if (isSaves) {
+            dateIdx = findColIdx(["date", "eval date"]);
+            phoneIdx = findColIdx(["phone"]);
+            callTypeIdx = findColIdx(["call type"]);
+            orderIdx = findColIdx(["orders"]);
+            evaluatorIdx = findColIdx(["evaluator"]);
+            callLengthIdx = findColIdx(["call length"]);
+            feedbackIdx = findColIdx(["feedback"]);
+            recordingIdx = findColIdx(["call link"]);
+            leadIdIdx = findColIdx(["id", "leadid"]);
+            riskIdx = findColIdx(["risk"]);
+            aooIdx = findColIdx(["aoo"]);
+            autofailIdx = findColIdx(["autofail"]);
+            scoreIdx = findColIdx(["score"]);
+            disputeIdx = findColIdx(["disputes", "dispute"]);
+            commentsIdx = findColIdx(["comments"]);
+          } else if (isCancelOther) {
+            dateIdx = findColIdx(["date", "date and time"]);
+            phoneIdx = findColIdx(["phone number", "phone"]);
+            leadIdIdx = findColIdx(["leadid", "lead id"]);
+            dispositionIdx = findColIdx(["disposition"]);
+            callTypeIdx = findColIdx(["call type"]);
+            evaluatorIdx = findColIdx(["evaluator"]);
+            callLengthIdx = findColIdx(["call length"]);
+            orderIdx = findColIdx(["order number", "order id"]);
+            reasonIdx = findColIdx(["cancellation reason", "reason"]);
+            feedbackIdx = findColIdx(["feedback"]);
+            riskIdx = findColIdx(["risk"]);
+            aooIdx = findColIdx(["aoo"]);
+            autofailIdx = findColIdx(["autofail"]);
+            scoreIdx = findColIdx(["score"]);
+            disputeIdx = findColIdx(["dispute", "disputes"]);
+            commentsIdx = findColIdx(["comments"]);
+          } else {
+            dateIdx = findColIdx(["date", "evaluation date", "call date", "timestamp", "reach out date", "created"]);
+            scoreIdx = findColIdx(["score", "grade", "points", "qa score"]);
+            leadIdIdx = findColIdx(["lead id", "leadid", "call id", "id"]);
+            autofailIdx = findColIdx(["autofail", "auto fail", "critical error"]);
+            aooIdx = findColIdx(["aoo", "agent order outcome", "order outcome", "outcome"]);
+            phoneIdx = findColIdx(["phone", "phone number", "phonenumber"]);
+            orderIdx = findColIdx(["order", "order number", "ordernumber", "order id"]);
+            dispositionIdx = findColIdx(["disposition", "call disposition", "result"]);
+            callTypeIdx = findColIdx(["call type", "calltype", "type"]);
+            recordingIdx = findColIdx(["recording", "call recording", "mp3", "call link", "link"]);
+            feedbackIdx = findColIdx(["feedback", "evaluation", "notes", "qc feedback", "qa feedback", "qa notes", "detailed feedback"]);
+            commentsIdx = findColIdx(["comments"]);
+            disputeIdx = findColIdx(["dispute", "disputes"]);
+          }
 
           // SAVES Column Indices
           const savingsDiscountIdx = findColIdx(["savings discount", "savings", "discount"]);
           const idTheftIdx = findColIdx(["id theft", "identity theft", "id theft protection"]);
-          const teleMedicineIdx = findColIdx(["telemedicine", "tele medicine"]);
+          const teleMedicineIdx = findColIdx(["telemedicine", "tele medicine", "telemed"]);
           const magazineIdx = findColIdx(["magazine", "magazines"]);
           const trueHomeIdx = findColIdx(["true home", "truehome"]);
           const homeProIdx = findColIdx(["home pro", "homepro"]);
@@ -3371,12 +3514,10 @@ export async function getFeedbackDataForRep(
           const reachOutIdx = findColIdx(["reach out date", "reachout date"]);
           const nextFollowUpIdx = findColIdx(["next follow up date", "next followup date", "next follow up"]);
           const custNameIdx = findColIdx(["customer name", "customername", "customer", "client name"]);
-          const reasonIdx = findColIdx(["reason", "call reason", "contact reason"]);
           const resolutionIdx = findColIdx(["resolution", "resolved"]);
           const attemptIdx = findColIdx(["follow up attempt", "followup attempt", "attempts"]);
           const followUpDateIdx = findColIdx(["follow up date", "followup date"]);
           const qaPassedIdx = findColIdx(["qa passed", "qapassed", "passed", "qa status", "qa result"]);
-          const evaluatorIdx = findColIdx(["evaluator", "evaluated by", "qa evaluator"]);
 
           for (let r = 1; r < data.length; r++) {
             const row = data[r];
@@ -3410,15 +3551,23 @@ export async function getFeedbackDataForRep(
 
             const dateFormatted = rowDate ? rowDate.toLocaleDateString("en-US", { year: "numeric", month: "2-digit", day: "2-digit" }) : rawDateStr || "N/A";
 
-            // Read Comments / Feedback
+            // Read Comments & Feedback
             const feedbackText = feedbackIdx !== -1 && row[feedbackIdx] ? String(row[feedbackIdx]).trim() : "";
+            const commentsText = commentsIdx !== -1 && row[commentsIdx] ? String(row[commentsIdx]).trim() : "";
+            let combinedFeedback = feedbackText;
+            if (commentsText && commentsText !== feedbackText) {
+              combinedFeedback = combinedFeedback ? `${combinedFeedback}\nComments: ${commentsText}` : commentsText;
+            }
+
+            const disputeRaw = disputeIdx !== -1 && row[disputeIdx] ? String(row[disputeIdx]).trim() : "";
+            const isDisputed = disputeRaw.length > 0 && !["no", "n/a", "none", "false", "0"].includes(disputeRaw.toLowerCase());
 
             // Extract call recording link from any standard columns or parse from Feedback column 
             let recordingUrl = recordingIdx !== -1 && row[recordingIdx] ? String(row[recordingIdx]).trim() : "";
             if (!recordingUrl || !recordingUrl.startsWith("http")) {
               // Check feedback for voipplus link
-              const urlMatch = feedbackText.match(/(https?:\/\/[^\s]+\.voipplus\.net[^\s]*\.mp3)/i) || 
-                               feedbackText.match(/(https?:\/\/[^\s]+\.(?:mp3|wav|ogg|m4a))/i);
+              const urlMatch = combinedFeedback.match(/(https?:\/\/[^\s]+\.voipplus\.net[^\s]*\.mp3)/i) || 
+                               combinedFeedback.match(/(https?:\/\/[^\s]+\.(?:mp3|wav|ogg|m4a))/i);
               if (urlMatch) {
                 recordingUrl = urlMatch[1].replace(/[.,;:!?)\]}"]+$/, "");
               }
@@ -3438,18 +3587,21 @@ export async function getFeedbackDataForRep(
                 resolution: resolutionIdx !== -1 && row[resolutionIdx] ? String(row[resolutionIdx]).trim() : "N/A",
                 followUpAttempt: attemptIdx !== -1 && row[attemptIdx] ? String(row[attemptIdx]).trim() : "N/A",
                 followUpDate: followUpDateIdx !== -1 && row[followUpDateIdx] ? String(row[followUpDateIdx]).trim() : "N/A",
-                comments: feedbackText,
-                qaFeedback: feedbackText,
+                comments: combinedFeedback,
+                qaFeedback: combinedFeedback,
                 qaPassed: qaPassedIdx !== -1 && row[qaPassedIdx] ? String(row[qaPassedIdx]).trim() : "N/A",
                 evaluator: evaluatorIdx !== -1 && row[evaluatorIdx] ? String(row[evaluatorIdx]).trim() : "N/A",
                 recording: recordingUrl,
-                sheetName: tab
+                sheetName: tab,
+                isDisputed: isDisputed,
+                disputeStatus: disputeRaw || (isDisputed ? "Disputed" : "None")
               });
             } else {
               allFeedbacks.push({
                 tabName: tab,
                 date: dateFormatted,
-                feedbackText: feedbackText,
+                feedbackText: combinedFeedback,
+                comments: commentsText || combinedFeedback,
                 score: scoreIdx !== -1 && row[scoreIdx] ? String(row[scoreIdx]).trim() : "N/A",
                 leadId: leadIdIdx !== -1 && row[leadIdIdx] ? String(row[leadIdIdx]).trim() : "N/A",
                 autofail: autofailIdx !== -1 && row[autofailIdx] ? String(row[autofailIdx]).trim() : "No",
@@ -3458,8 +3610,12 @@ export async function getFeedbackDataForRep(
                 orderNumber: orderIdx !== -1 && row[orderIdx] ? String(row[orderIdx]).trim() : "N/A",
                 disposition: dispositionIdx !== -1 && row[dispositionIdx] ? String(row[dispositionIdx]).trim() : "N/A",
                 callType: callTypeIdx !== -1 && row[callTypeIdx] ? String(row[callTypeIdx]).trim() : "N/A",
+                evaluator: evaluatorIdx !== -1 && row[evaluatorIdx] ? String(row[evaluatorIdx]).trim() : "N/A",
+                cancellationReason: reasonIdx !== -1 && row[reasonIdx] ? String(row[reasonIdx]).trim() : "N/A",
                 recording: recordingUrl,
                 sheetName: tab,
+                isDisputed: isDisputed,
+                disputeStatus: disputeRaw || (isDisputed ? "Disputed" : "None"),
                 savingsDiscount: savingsDiscountIdx !== -1 && row[savingsDiscountIdx] ? String(row[savingsDiscountIdx]).trim() : "",
                 idTheftProtection: idTheftIdx !== -1 && row[idTheftIdx] ? String(row[idTheftIdx]).trim() : "",
                 teleMedicine: teleMedicineIdx !== -1 && row[teleMedicineIdx] ? String(row[teleMedicineIdx]).trim() : "",
@@ -3510,7 +3666,7 @@ export async function createCoachingReportDoc(
   const docId = createRes.documentId;
   const docUrl = `https://docs.google.com/document/d/${docId}/edit`;
 
-  // 2. Build beautiful text body
+  // 2. Build beautiful text body - Customer Phone & Order Numbers stripped for rep privacy
   let text = `======================================================================\n`;
   text += `                     COACHING SESSION REPORT\n`;
   text += `======================================================================\n\n`;
@@ -3524,19 +3680,21 @@ export async function createCoachingReportDoc(
   text += `----------------------------------------------------------------------\n\n`;
 
   feedbacks.forEach((f, idx) => {
-    text += `Entry #${idx + 1}\n`;
+    text += `Entry #${idx + 1} (${f.tabName || f.sheetName || "QC Evaluation"})\n`;
     text += `Date:        ${f.date || "N/A"}\n`;
     const isCX = ["clientexperience", "dataentry"].includes(department.toLowerCase().replace(/\s+/g, ""));
     
     if (!isCX) {
       text += `Score:       ${f.score || "N/A"}\n`;
-      text += `Lead ID:     ${f.leadId || "N/A"}\n`;
-      text += `Phone:       ${f.phoneNumber || "N/A"}\n`;
       text += `Call Type:   ${f.callType || "N/A"}\n`;
-      text += `Disposition: ${f.disposition || "N/A"}\n`;
+      if (f.disposition && f.disposition !== "N/A") {
+        text += `Disposition: ${f.disposition}\n`;
+      }
       text += `Autofail:    ${f.autofail || "No"}\n`;
       text += `AOO:         ${f.aoo || "N/A"}\n`;
-      // Recording path omitted for compliance
+      if (f.cancellationReason && f.cancellationReason !== "N/A") {
+        text += `Reason:      ${f.cancellationReason}\n`;
+      }
       
       const programRatings = [
         ["savingsDiscount", "Savings Discount"],
@@ -3552,17 +3710,13 @@ export async function createCoachingReportDoc(
         text += `SAVES Ratings:\n${programRatings}\n`;
       }
     } else {
-      text += `Lead ID:           ${f.leadId || "N/A"}\n`;
-      text += `Phone:             ${f.phoneNumber || "N/A"}\n`;
-      text += `Customer Name:     ${f.customerName || "N/A"}\n`;
       text += `Reason:            ${f.reason || "N/A"}\n`;
       text += `Resolution:        ${f.resolution || "N/A"}\n`;
       text += `QA Passed:         ${f.qaPassed || "N/A"}\n`;
-      text += `Evaluator:         ${f.evaluator || "N/A"}\n`;
     }
     
     const feedbackMsg = f.feedbackText || f.qaFeedback || f.comments || "No detailed coaching notes.";
-    text += `\nComments:\n${feedbackMsg}\n`;
+    text += `\nComments / Feedback:\n${feedbackMsg}\n`;
     text += `======================================================================\n\n`;
   });
 

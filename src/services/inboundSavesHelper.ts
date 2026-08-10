@@ -369,19 +369,24 @@ export function calculateInboundSaves(
 
 function buildInboundSavesTextReport(teamData: any, global: any, floorRow: any): string {
   const sep = "━━━━━━━━━━━━━━";
-  const estTime = new Date().toLocaleString("en-US", { timeZone: "America/New_York" }) + " (EST)";
+  const now = new Date();
+  const estTime = now.toLocaleString("en-US", { timeZone: "America/New_York" }) + " (EST)";
 
-  const estDayName = new Intl.DateTimeFormat("en-US", {
+  const estFormatter = new Intl.DateTimeFormat("en-US", {
     timeZone: "America/New_York",
-    weekday: "long"
-  }).format(new Date());
-
-  const estHourStr = new Date().toLocaleString("en-US", {
-    timeZone: "America/New_York",
+    weekday: "long",
     hour: "numeric",
-    hour12: false
+    hourCycle: "h23"
   });
-  const estHour = parseInt(estHourStr, 10);
+
+  const parts = estFormatter.formatToParts(now);
+  let estDayName = "";
+  let estHour = 0;
+
+  for (const part of parts) {
+    if (part.type === "weekday") estDayName = part.value;
+    if (part.type === "hour") estHour = parseInt(part.value, 10);
+  }
 
   let isFinal = false;
   if (estDayName === "Saturday") {

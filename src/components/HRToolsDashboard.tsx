@@ -281,6 +281,30 @@ export default function HRToolsDashboard({ token, supervisorName, supervisorEmai
   const [aiAooError, setAiAooError] = useState<string | null>(null);
 
   // Coaching Email Form States
+  // Helper to detect if a feedback entry is disputed or appealed
+  const isFeedbackDisputed = (f: any) => {
+    if (!f) return false;
+    const text = (
+      (f.feedbackText || "") + " " +
+      (f.qaFeedback || "") + " " +
+      (f.comments || "") + " " +
+      (f.disposition || "") + " " +
+      (f.qaPassed || "") + " " +
+      (f.reason || "")
+    ).toLowerCase();
+
+    return (
+      f.isDisputed === true ||
+      f.disputeStatus === "Disputed" ||
+      text.includes("disput") ||
+      text.includes("appeal") ||
+      text.includes("reconsider") ||
+      text.includes("contest") ||
+      text.includes("incorrect") ||
+      text.includes("audit pending")
+    );
+  };
+
   const [coachingToEmail, setCoachingToEmail] = useState("");
   const [coachingCcEmail, setCoachingCcEmail] = useState("");
   const [newCoachingCcInput, setNewCoachingCcInput] = useState("");
@@ -1233,9 +1257,9 @@ export default function HRToolsDashboard({ token, supervisorName, supervisorEmai
     try {
       const selectedFeedbacks = coachingFeedbacks.filter((_, idx) => selectedQCItems.includes(idx));
       
-      // Auto-generate Google Doc for extracted evaluation if not already generated
-      let generatedDocUrl = coachingDocUrl;
-      if (!generatedDocUrl && selectedFeedbacks.length > 0 && coachingIncludeDoc) {
+      // Auto-generate Google Doc for selected evaluations matching current selection
+      let generatedDocUrl: string | null = null;
+      if (coachingIncludeDoc && selectedFeedbacks.length > 0) {
         try {
           generatedDocUrl = await createCoachingReportDoc(
             rep.name,
@@ -3655,11 +3679,29 @@ export default function HRToolsDashboard({ token, supervisorName, supervisorEmai
                           } else {
                             setSelectedQCItems(coachingFeedbacks.map((_, i) => i));
                           }
+                          setCoachingDocUrl(null);
                         }}
                         className="py-1 px-2.5 border text-[10px] font-bold rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800"
                       >
                         {selectedQCItems.length === coachingFeedbacks.length ? "Deselect All" : "Select All"}
                       </button>
+
+                      {coachingFeedbacks.some(isFeedbackDisputed) && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const nonDisputedIndices = coachingFeedbacks
+                              .map((f, i) => (isFeedbackDisputed(f) ? -1 : i))
+                              .filter(i => i !== -1);
+                            setSelectedQCItems(nonDisputedIndices);
+                            setCoachingDocUrl(null);
+                          }}
+                          className="py-1 px-2.5 bg-amber-500/10 border border-amber-500/30 text-amber-700 dark:text-amber-400 text-[10px] font-bold rounded-lg hover:bg-amber-500/20 transition-all flex items-center gap-1 cursor-pointer"
+                          title="Deselect all feedback flagged as disputed"
+                        >
+                          <i className="fas fa-exclamation-triangle text-amber-500" /> Deselect Disputed
+                        </button>
+                      )}
 
                       <button
                         onClick={handleGoToCoachingForm}
@@ -3841,6 +3883,7 @@ export default function HRToolsDashboard({ token, supervisorName, supervisorEmai
                       const isSelected = selectedQCItems.includes(i);
                       const hasRecording = !!f.recording;
                       const comments = f.feedbackText || f.qaFeedback || f.comments || "No comments captured.";
+                      const disputed = isFeedbackDisputed(f);
                       
                       return (
                         <div
@@ -3849,7 +3892,12 @@ export default function HRToolsDashboard({ token, supervisorName, supervisorEmai
                           className={`p-4 rounded-xl border transition-all relative cursor-pointer hover:border-indigo-450 hover:shadow-md ${isSelected ? "border-indigo-500 bg-indigo-50/20 shadow-sm" : "border-slate-200 bg-white dark:bg-slate-900"}`}
                         >
                           {/* Selection Checkbox floating */}
-                          <div className="absolute top-4 right-4 z-10" onClick={(e) => e.stopPropagation()}>
+                          <div className="absolute top-4 right-4 z-10 flex items-center gap-2" onClick={(e) => e.stopPropagation()}>
+                            {disputed && (
+                              <span className="p-0.5 px-2 bg-amber-100 dark:bg-amber-950 text-amber-800 dark:text-amber-300 border border-amber-300 dark:border-amber-800 rounded-md text-[9px] font-black uppercase flex items-center gap-1">
+                                <i className="fas fa-exclamation-triangle" /> Disputed
+                              </span>
+                            )}
                             <input
                               type="checkbox"
                               checked={isSelected}
@@ -3859,6 +3907,7 @@ export default function HRToolsDashboard({ token, supervisorName, supervisorEmai
                                 } else {
                                   setSelectedQCItems([...selectedQCItems, i]);
                                 }
+                                setCoachingDocUrl(null);
                               }}
                               className="rounded cursor-pointer h-4 w-4 text-indigo-600 focus:ring-indigo-500"
                             />
@@ -3951,6 +4000,154 @@ export default function HRToolsDashboard({ token, supervisorName, supervisorEmai
                   <span className="text-[9px] uppercase font-bold text-slate-400 block">Selected QC Evaluations:</span>
                   <span className="font-bold text-indigo-600">{selectedQCItems.length} Log entries matched</span>
                 </div>
+              </div>
+
+              {/* Interactive QC Feedback Selection Panel for Step 2 */}
+              <div className="bg-slate-50 dark:bg-slate-900/80 p-5 rounded-2xl border border-slate-200 dark:border-slate-800 space-y-4">
+                <div className="flex flex-col md:flex-row md:items-center justify-between gap-3 border-b border-slate-200 dark:border-slate-800 pb-3">
+                  <div>
+                    <div className="flex items-center gap-2">
+                      <span className="p-1 px-2.5 bg-indigo-600 text-white rounded-lg text-[9px] font-black uppercase tracking-wider">
+                        <i className="fas fa-tasks mr-1" /> Attached Feedback List
+                      </span>
+                      <span className="text-xs font-bold text-slate-800 dark:text-slate-200">
+                        Selected for Email & Google Doc Attachment: <strong className="text-indigo-600 dark:text-indigo-400">{selectedQCItems.length}</strong> / {coachingFeedbacks.length} items
+                      </span>
+                    </div>
+                    <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-1">
+                      Select or deselect which QC evaluations will be attached in the Google Doc and included in the Pre-Coaching and Coaching emails. Deselect disputed or inaccurate feedback to prevent sending incorrect QC assessments.
+                    </p>
+                  </div>
+
+                  <div className="flex items-center gap-2 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (selectedQCItems.length === coachingFeedbacks.length) {
+                          setSelectedQCItems([]);
+                        } else {
+                          setSelectedQCItems(coachingFeedbacks.map((_, i) => i));
+                        }
+                        setCoachingDocUrl(null);
+                      }}
+                      className="py-1.5 px-3 border border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-300 text-[11px] font-bold rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 transition-all cursor-pointer"
+                    >
+                      {selectedQCItems.length === coachingFeedbacks.length ? "Deselect All" : "Select All"}
+                    </button>
+
+                    {coachingFeedbacks.some(isFeedbackDisputed) && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const nonDisputedIndices = coachingFeedbacks
+                            .map((f, i) => (isFeedbackDisputed(f) ? -1 : i))
+                            .filter(i => i !== -1);
+                          setSelectedQCItems(nonDisputedIndices);
+                          setCoachingDocUrl(null);
+                        }}
+                        className="py-1.5 px-3 bg-amber-500/10 border border-amber-500/30 text-amber-700 dark:text-amber-400 text-[11px] font-bold rounded-lg hover:bg-amber-500/20 transition-all cursor-pointer flex items-center gap-1.5"
+                        title="Deselect all feedback flagged as disputed or appealed"
+                      >
+                        <i className="fas fa-exclamation-triangle text-amber-500" /> Deselect Disputed
+                      </button>
+                    )}
+                  </div>
+                </div>
+
+                {/* Evaluations Checklist Grid */}
+                {coachingFeedbacks.length === 0 ? (
+                  <div className="p-4 bg-white dark:bg-slate-950 rounded-xl border text-center text-xs text-slate-500">
+                    No QC evaluations loaded. Go back to Step 1 to search and fetch evaluations for this representative.
+                  </div>
+                ) : (
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-3 max-h-80 overflow-y-auto pr-1">
+                    {coachingFeedbacks.map((f, i) => {
+                      const isSelected = selectedQCItems.includes(i);
+                      const disputed = isFeedbackDisputed(f);
+                      const comments = f.feedbackText || f.qaFeedback || f.comments || "No comments captured.";
+
+                      return (
+                        <div
+                          key={i}
+                          onClick={() => {
+                            if (isSelected) {
+                              setSelectedQCItems(selectedQCItems.filter(x => x !== i));
+                            } else {
+                              setSelectedQCItems([...selectedQCItems, i]);
+                            }
+                            setCoachingDocUrl(null);
+                          }}
+                          className={`p-3.5 rounded-xl border transition-all cursor-pointer relative flex flex-col justify-between space-y-2 ${
+                            isSelected
+                              ? "border-indigo-500/70 bg-indigo-50/40 dark:bg-indigo-950/30 shadow-sm"
+                              : "border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 opacity-70 hover:opacity-100"
+                          }`}
+                        >
+                          <div className="flex items-start justify-between gap-2">
+                            <div className="flex items-center gap-2">
+                              <input
+                                type="checkbox"
+                                checked={isSelected}
+                                onChange={(e) => {
+                                  e.stopPropagation();
+                                  if (isSelected) {
+                                    setSelectedQCItems(selectedQCItems.filter(x => x !== i));
+                                  } else {
+                                    setSelectedQCItems([...selectedQCItems, i]);
+                                  }
+                                  setCoachingDocUrl(null);
+                                }}
+                                className="rounded cursor-pointer h-4 w-4 text-indigo-600 focus:ring-indigo-500 mt-0.5"
+                              />
+                              <span className="text-xs font-bold text-slate-800 dark:text-slate-200">
+                                {f.date ? `Date: ${f.date}` : `Evaluation #${i + 1}`}
+                              </span>
+                            </div>
+
+                            <div className="flex items-center gap-1.5 flex-wrap justify-end">
+                              {disputed && (
+                                <span className="p-0.5 px-2 bg-amber-100 dark:bg-amber-950/80 text-amber-800 dark:text-amber-300 border border-amber-300 dark:border-amber-800 rounded text-[9px] font-black uppercase flex items-center gap-1">
+                                  <i className="fas fa-exclamation-triangle" /> Disputed
+                                </span>
+                              )}
+                              <span
+                                className={`p-0.5 px-2 rounded text-[9px] font-black uppercase ${
+                                  isSelected
+                                    ? "bg-emerald-100 dark:bg-emerald-950/80 text-emerald-800 dark:text-emerald-300 border border-emerald-300 dark:border-emerald-800"
+                                    : "bg-slate-100 dark:bg-slate-800 text-slate-500 border border-slate-300 dark:border-slate-700"
+                                }`}
+                              >
+                                {isSelected ? "✓ Included" : "✕ Excluded"}
+                              </span>
+                            </div>
+                          </div>
+
+                          <div className="grid grid-cols-2 gap-1.5 text-[10px] text-slate-500 dark:text-slate-400 bg-white/70 dark:bg-slate-900/70 p-2 rounded-lg border border-slate-100 dark:border-slate-800">
+                            <div><b>Lead ID:</b> {f.leadId || "N/A"}</div>
+                            <div><b>Phone:</b> {f.phoneNumber || "N/A"}</div>
+                            <div><b>Evaluator:</b> {f.evaluator || "N/A"}</div>
+                            {f.score && <div><b>Score:</b> {f.score}</div>}
+                            {f.disposition && <div><b>Disposition:</b> {f.disposition}</div>}
+                            {f.qaPassed && <div><b>QA Status:</b> {f.qaPassed}</div>}
+                          </div>
+
+                          <div className="text-[10.5px] text-slate-600 dark:text-slate-300 italic bg-slate-100/60 dark:bg-slate-900/80 p-2 rounded-lg line-clamp-2">
+                            "{comments}"
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+
+                {selectedQCItems.length === 0 && (
+                  <div className="p-3 bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-900/50 rounded-xl text-amber-800 dark:text-amber-300 text-xs font-semibold flex items-center gap-2">
+                    <i className="fas fa-exclamation-circle text-amber-500 text-base" />
+                    <span>
+                      No feedback evaluations selected. The pre-coaching notice, coaching follow-up email, and attached Google Doc will contain 0 evaluation entries.
+                    </span>
+                  </div>
+                )}
               </div>
 
               {/* Coaching parameters form */}
