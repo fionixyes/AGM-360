@@ -2699,7 +2699,8 @@ export default function HRToolsDashboard({ token, supervisorName, supervisorEmai
                       if (v !== "") {
                         const r = finalTermReps[Number(v)];
                         setTermEmployeeName(r.name);
-                        setTermToEmail(r.personalEmail || r.email || "");
+                        const personal = r.personalEmail || (r.email && !r.email.includes("@agmarketing") ? r.email : "");
+                        setTermToEmail(personal || r.personalEmail || r.email || "");
                         setTermUsername(r.username || "");
                         setTermCorporateEmail(r.corporateEmail || "");
                       } else {
@@ -2848,7 +2849,7 @@ export default function HRToolsDashboard({ token, supervisorName, supervisorEmai
               </h4>
               <div className="flex flex-col gap-3 text-xs">
                 <div className="flex flex-col gap-1">
-                  <label className="text-[10px] font-bold text-slate-400 uppercase">Dest Personal Email:</label>
+                  <label className="text-[10px] font-bold text-slate-400 uppercase">Dest Personal Email (Rep List Column C):</label>
                   <input type="email" value={termToEmail} onChange={e => setTermToEmail(e.target.value)} className="p-2 border rounded-xl dark:bg-slate-950 font-bold" />
                 </div>
                 <div className="flex flex-col gap-1">

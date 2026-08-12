@@ -77,27 +77,12 @@ export const initAuth = (
 
       if (cachedAccessToken) {
         if (onAuthSuccess) onAuthSuccess(user, cachedAccessToken);
-      } else if (!isSigningIn) {
-        // If logged in to Firebase but missing Google access token, try silent redirect to re-acquire token
-        // CRITICAL: Avoid auto-redirecting if inside an iframe to prevent endless reloading loops!
-        const isInIframe = typeof window !== "undefined" && window.self !== window.top;
-        if (isInIframe) {
-          console.warn("Iframe detected: skipping automatic signInWithRedirect to prevent endless reload loop.");
-          if (onAuthFailure) onAuthFailure();
-          return;
-        }
-
-        try {
-          isSigningIn = true;
-          sessionStorage.setItem("agm_session_active", "true");
-          await signInWithRedirect(auth, provider);
-        } catch (err) {
-          console.error("Auto redirect sign-in failed:", err);
-          cachedAccessToken = null;
-          if (onAuthFailure) onAuthFailure();
-        } finally {
-          isSigningIn = false;
-        }
+      } else {
+        // Missing Google OAuth token: report auth failure gracefully to prompt sign-in button
+        // Do NOT automatically call signInWithRedirect in an unmonitored loop to prevent endless page reloads!
+        console.warn("User is authenticated with Firebase but missing Google Workspace OAuth token. Prompting sign-in.");
+        cachedAccessToken = null;
+        if (onAuthFailure) onAuthFailure();
       }
     } else {
       cachedAccessToken = null;

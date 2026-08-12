@@ -213,6 +213,7 @@ export default function AdminDashboard({ token, supervisorName, supervisorEmail,
   useEffect(() => {
     if (!token) return;
     const poll = setInterval(() => {
+      if (typeof document !== "undefined" && document.hidden) return;
       fetchAlertsFromSheet(false);
     }, 60000); // 60s interval
 

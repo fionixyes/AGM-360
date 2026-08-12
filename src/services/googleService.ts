@@ -4,7 +4,7 @@
  */
 
 // Spreadsheet IDs from original Apps Script config
-export const REPS_LIST_SHEET_ID = "1odCSRWr56zJKOPMjJSDzimOKXpmjbsV7_-fhb3Xw0yw";
+export const REPS_LIST_SHEET_ID = "1BMrFqjehyon1-mDZe5hFZHSXdK6qnlRzkGu8Ecvr3pI";
 export const REFUND_ESCALATION_SHEET_ID = "1BMrFqjehyon1-mDZe5hFZHSXdK6qnlRzkGu8Ecvr3pI";
 export const INBOUND_SAVES_SHEET_ID = "1FnKTs3YzOaehdfqh-aCGat3ri_Ti8QYQZPEfawvpGMs";
 export const ROSTER_SHEET_ID = "1Z7hXglpOcxld0M8ibcBNTupLFJbnzNNaoc-ALsKebaU";
@@ -137,10 +137,13 @@ async function callGoogleAPI(endpoint: string, options: RequestInit, token: stri
         const errorBody = await response.text();
         if (response.status === 401) {
           if (typeof window !== "undefined") {
+            const hadToken = Boolean(localStorage.getItem("google_oauth_token"));
             try {
               localStorage.removeItem("google_oauth_token");
             } catch (_) {}
-            window.dispatchEvent(new CustomEvent("google_session_expired", { detail: errorBody }));
+            if (hadToken) {
+              window.dispatchEvent(new CustomEvent("google_session_expired", { detail: errorBody }));
+            }
           }
         }
         throw new Error(`Google API Error (${response.status}): ${errorBody}`);
@@ -340,24 +343,37 @@ export async function checkUserActiveState(email: string, token: string): Promis
   return true;
 }
 
-export async function getRepsList(token: string): Promise<{ name: string; email: string }[]> {
-  const reps: { name: string; email: string }[] = [];
+export async function getRepsList(token: string): Promise<{ name: string; email: string; personalEmail?: string; corporateEmail?: string }[]> {
+  const reps: { name: string; email: string; personalEmail?: string; corporateEmail?: string }[] = [];
   const nameSet = new Set<string>();
 
-  // 1. Fetch from "Rep List" tab in REFUND_ESCALATION_SHEET_ID
+  // 1. Fetch from "Rep List" tab in REFUND_ESCALATION_SHEET_ID (1BMrFqjehyon1-mDZe5hFZHSXdK6qnlRzkGu8Ecvr3pI)
+  // Column A (0): Rep Name | Column B (1): Supervisor | Column C (2): Personal Email | Column D (3): Corporate Email
   try {
     const data = await getSheetValues(REFUND_ESCALATION_SHEET_ID, "Rep List!A1:L500", token);
     if (data && data.length > 1) {
       const headers = data[0].map((h: any) => String(h || "").trim().toLowerCase());
       const nameIdx = headers.indexOf("rep name") !== -1 ? headers.indexOf("rep name") : 0;
-      const emailIdx = headers.indexOf("email") !== -1 ? headers.indexOf("email") : headers.indexOf("corporate email");
+      
+      // Column C (index 2) is Personal Email
+      let emailIdx = headers.findIndex((h: string, idx: number) => idx === 2 || h.includes("personal") || (h.includes("email") && !h.includes("corporate")));
+      if (emailIdx === -1) emailIdx = 2;
+
+      let corpEmailIdx = headers.findIndex((h: string, idx: number) => idx === 3 || h.includes("corporate"));
+      if (corpEmailIdx === -1) corpEmailIdx = 3;
 
       for (let i = 1; i < data.length; i++) {
         const name = String(data[i][nameIdx] || "").trim();
-        const email = emailIdx !== -1 ? String(data[i][emailIdx] || "").trim() : "";
+        const personalEmail = String(data[i][emailIdx] || "").trim();
+        const corporateEmail = String(data[i][corpEmailIdx] || "").trim();
         if (name && !nameSet.has(name.toLowerCase())) {
           nameSet.add(name.toLowerCase());
-          reps.push({ name, email });
+          reps.push({ 
+            name, 
+            email: personalEmail || corporateEmail,
+            personalEmail,
+            corporateEmail
+          });
         }
       }
     }
@@ -748,8 +764,14 @@ export async function getSupervisorsDetailed(token: string): Promise<SupervisorD
     localStorage.setItem("agm_payslip_access_list", JSON.stringify(Array.from(new Set([PRIMARY_ADMIN_EMAIL.toLowerCase(), ...allowedList]))));
 
     return supervisors;
-  } catch (err) {
+  } catch (err: any) {
     console.error("Failed to load supervisors detailed: ", err);
+    try {
+      const cached = localStorage.getItem("agm_supervisors_detailed");
+      if (cached) {
+        return JSON.parse(cached);
+      }
+    } catch (_) {}
     throw err;
   }
 }
@@ -758,6 +780,15 @@ export async function saveSupervisorsList(
   list: SupervisorDetailed[],
   token: string
 ): Promise<void> {
+  // Always update local storage first so immediate UI updates & permissions apply instantly
+  localStorage.setItem("agm_supervisors_detailed", JSON.stringify(list));
+  const allowedList = list.filter(s => s.canAccessPayslip).map(s => s.email.toLowerCase());
+  localStorage.setItem("agm_payslip_access_list", JSON.stringify(Array.from(new Set([PRIMARY_ADMIN_EMAIL.toLowerCase(), ...allowedList]))));
+
+  if (typeof window !== "undefined") {
+    window.dispatchEvent(new Event("agm_permissions_updated"));
+  }
+
   try {
     await ensureSheetAndHeaders(
       REFUND_ESCALATION_SHEET_ID,
@@ -789,17 +820,15 @@ export async function saveSupervisorsList(
     if (rows.length > 0) {
       await updateSheetRange(REFUND_ESCALATION_SHEET_ID, `SUPERVISORS!A2:G${rows.length + 1}`, rows, token);
     }
-
-    localStorage.setItem("agm_supervisors_detailed", JSON.stringify(list));
-    const allowedList = list.filter(s => s.canAccessPayslip).map(s => s.email.toLowerCase());
-    localStorage.setItem("agm_payslip_access_list", JSON.stringify(Array.from(new Set([PRIMARY_ADMIN_EMAIL.toLowerCase(), ...allowedList]))));
-
-    if (typeof window !== "undefined") {
-      window.dispatchEvent(new Event("agm_permissions_updated"));
-    }
   } catch (err: any) {
-    console.error("Failed to save supervisors list: ", err);
-    throw err;
+    console.error("Failed to sync supervisors list to Google Sheets: ", err);
+    // If saving to Google Sheets failed, local state is still saved.
+    // Rethrow only if not a missing sheet/permission issue so UI flow continues smoothly
+    if (err?.message?.includes("Missing sheet ID") || err?.message?.includes("400") || err?.message?.includes("404")) {
+      console.warn("Google Sheet sync issue, local permissions updated:", err.message);
+    } else {
+      throw err;
+    }
   }
 }
 
@@ -3776,42 +3805,60 @@ export async function getRepsFromRepList(supervisorName: string, token: string):
     }
 
     const headers = data[0].map(h => String(h || "").trim().toLowerCase());
-    const nameIdx = headers.indexOf("rep name");
-    const supIdx = headers.indexOf("supervisor");
-    const emailIdx = headers.indexOf("email");
-    const corpEmailIdx = headers.indexOf("corporate email");
-    const usernameIdx = headers.indexOf("username");
+    let nameIdx = headers.indexOf("rep name");
+    if (nameIdx === -1) nameIdx = 0;
 
-    const reps: Rep[] = [];
+    let supIdx = headers.indexOf("supervisor");
+    if (supIdx === -1) supIdx = 1;
+
+    // Column C (index 2) is Personal Email in 1BMrFqjehyon1-mDZe5hFZHSXdK6qnlRzkGu8Ecvr3pI Rep List tab
+    let emailIdx = headers.findIndex((h, idx) => idx === 2 || h.includes("personal") || (h.includes("email") && !h.includes("corporate")));
+    if (emailIdx === -1) emailIdx = 2;
+
+    // Column D (index 3) is Corporate Email
+    let corpEmailIdx = headers.findIndex((h, idx) => idx === 3 || h.includes("corporate"));
+    if (corpEmailIdx === -1) corpEmailIdx = 3;
+
+    // Column E (index 4) is Username
+    let usernameIdx = headers.indexOf("username");
+    if (usernameIdx === -1) usernameIdx = 4;
+
+    const allReps: Rep[] = [];
+    const filteredReps: Rep[] = [];
+
     for (let i = 1; i < data.length; i++) {
       const row = data[i];
       if (!row || row.length === 0 || !row[nameIdx]) continue;
 
       const repName = String(row[nameIdx]).trim();
-      const sup = (supIdx !== -1) ? String(row[supIdx] || "").trim() : "";
+      const sup = (supIdx !== -1 && row[supIdx]) ? String(row[supIdx]).trim() : "";
 
-      if (supervisorName && sup.toLowerCase() !== supervisorName.toLowerCase()) {
-        continue;
-      }
-
-      const corpEmail = (corpEmailIdx !== -1) ? String(row[corpEmailIdx] || "").trim() : "";
-      const personalEmail = (emailIdx !== -1) ? String(row[emailIdx] || "").trim() : "";
-      const username = (usernameIdx !== -1 && row[usernameIdx])
+      const corpEmail = (corpEmailIdx !== -1 && row[corpEmailIdx] !== undefined) ? String(row[corpEmailIdx] || "").trim() : "";
+      const personalEmail = (emailIdx !== -1 && row[emailIdx] !== undefined) ? String(row[emailIdx] || "").trim() : "";
+      const username = (usernameIdx !== -1 && row[usernameIdx] !== undefined && row[usernameIdx])
         ? String(row[usernameIdx]).trim()
         : (corpEmail ? corpEmail.split("@")[0] : repName.toLowerCase().replace(/\s+/g, ""));
 
       const rep: Rep = {
         name: repName,
         email: personalEmail || corpEmail,
-        personalEmail: personalEmail || corpEmail,
+        personalEmail: personalEmail, // Column C Personal Email
         corporateEmail: corpEmail,
         username,
         firstName: repName.split(" ")[0],
         fullName: repName,
         rowIndex: i + 1
       };
-      reps.push(rep);
+
+      allReps.push(rep);
+
+      if (!supervisorName || sup.toLowerCase() === supervisorName.toLowerCase()) {
+        filteredReps.push(rep);
+      }
     }
+
+    // Return supervisor filtered reps if found, otherwise fall back to all reps to ensure complete availability
+    const reps = filteredReps.length > 0 ? filteredReps : allReps;
     return { success: true, reps };
   } catch (err: any) {
     return { success: false, error: err.message || String(err) };
@@ -4714,6 +4761,7 @@ export async function saveCallDisputeCCList(
     throw err;
   }
 }
+
 
 
 

@@ -81,49 +81,34 @@ export default function App() {
 
   // Handle Google Workspace Session Expiration Events (401 errors)
   useEffect(() => {
+    let isHandling = false;
     const handleExpired = async () => {
-      localStorage.removeItem("google_oauth_token");
-      localStorage.removeItem("agm_logged_email");
+      if (isHandling) return;
+      isHandling = true;
+
+      try {
+        localStorage.removeItem("google_oauth_token");
+        localStorage.removeItem("agm_logged_email");
+      } catch (_) {}
+
       setToken(null);
-      
+      setUser(null);
+      setIsSupervisorUser(false);
+      setCurrentUserRepName("");
+      setLoadingApp(false);
+
       const isInIframe = typeof window !== "undefined" && window.self !== window.top;
       if (isInIframe) {
-        console.warn("Iframe detected on session expiration: signing out instead of redirecting.");
-        try {
-          await logout();
-        } catch (e) {
-          console.error("Logout failed during session expiration handling:", e);
-        }
-        setUser(null);
         triggerAlert("Workspace credentials expired. Please click 'Open in New Tab' in the top right to log in safely.", "error");
-        return;
+      } else {
+        triggerAlert("Workspace session expired due to inactivity. Please click 'Sign in with Google' to re-authorize.", "error");
       }
 
-      triggerAlert("Workspace session expired. Automatically renewing credentials...", "info");
-      
-      try {
-        const { getAuth, GoogleAuthProvider, signInWithRedirect } = await import("firebase/auth");
-        const auth = getAuth();
-        const provider = new GoogleAuthProvider();
-        provider.addScope("https://www.googleapis.com/auth/spreadsheets");
-        provider.addScope("https://www.googleapis.com/auth/gmail.send");
-        provider.addScope("https://www.googleapis.com/auth/gmail.modify");
-        provider.addScope("https://www.googleapis.com/auth/gmail.compose");
-        provider.addScope("https://www.googleapis.com/auth/userinfo.email");
-        provider.addScope("https://www.googleapis.com/auth/userinfo.profile");
-        provider.addScope("https://www.googleapis.com/auth/script.external_request");
-        provider.addScope("https://www.googleapis.com/auth/script.scriptapp");
-        provider.addScope("https://www.googleapis.com/auth/drive");
-        provider.addScope("https://www.googleapis.com/auth/documents");
-        
-        sessionStorage.setItem("agm_session_active", "true");
-        await signInWithRedirect(auth, provider);
-      } catch (err) {
-        console.error("Auto token renewal failed:", err);
-        setUser(null);
-        triggerAlert("Workspace credentials expired. Please reconnect your Google Account.", "error");
-      }
+      setTimeout(() => {
+        isHandling = false;
+      }, 5000);
     };
+
     window.addEventListener("google_session_expired", handleExpired);
     return () => {
       window.removeEventListener("google_session_expired", handleExpired);
