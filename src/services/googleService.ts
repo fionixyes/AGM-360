@@ -38,7 +38,6 @@ let sheetIdsLoadPromise: Promise<void> | null = null;
 
 const SHEET_API_URL =
   (typeof import.meta !== "undefined" && (import.meta as any).env?.VITE_SHEET_API_URL) ||
-  (typeof import.meta !== "undefined" && (import.meta as any).env?.VITE_SHEET_API_URL) ||
   "";
 
 async function loadSheetIds(token: string): Promise<void> {
