@@ -2225,6 +2225,8 @@ export interface Rep {
 
 export async function getRepsForSupervisor(supervisorName: string, token: string): Promise<{ success: boolean; reps?: Rep[]; error?: string }> {
   try {
+    await loadSheetIds(token); // Ensure sheet IDs are loaded before proceeding
+
     await ensureSheetAndHeaders(
       REFUND_ESCALATION_SHEET_ID,
       "REPS_USERS",
