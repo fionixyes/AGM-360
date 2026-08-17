@@ -179,7 +179,7 @@ export default function QCDisputeCenter({ token, supervisorName, supervisorEmail
       refreshDisputes(false);
     }, 20000);
     return () => window.clearInterval(interval);
-  }, [token, view, isQCResolver]);
+  }, [token, view]);
 
   const metrics = useMemo(() => ({
     total: disputes.length,
