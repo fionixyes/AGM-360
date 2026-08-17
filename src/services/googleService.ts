@@ -164,7 +164,7 @@ async function callGoogleAPI(endpoint: string, options: RequestInit, token: stri
   let fetchOptions = { ...options };
 
   // Resolve logical spreadsheet keys into concrete IDs at request-time.
-  targetUrl = await resolveSheetsEndpoint(targetUrl, token);
+  if (targetUrl.includes("sheets.googleapis.com")) targetUrl = await resolveSheetsEndpoint(targetUrl, token);
 
   // Since Gmail API blocks CORS requests from standard browsers, we proxy all Google Gmail API requests through our NodeJS server backend.
   if (endpoint.includes("gmail.googleapis.com")) {
