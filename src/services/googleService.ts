@@ -3,15 +3,101 @@
  * Interacts with spreadsheet databases and handles email generation and drafts.
  */
 
-// Spreadsheet IDs from original Apps Script config
-export const REPS_LIST_SHEET_ID = "1BMrFqjehyon1-mDZe5hFZHSXdK6qnlRzkGu8Ecvr3pI";
-export const REFUND_ESCALATION_SHEET_ID = "1BMrFqjehyon1-mDZe5hFZHSXdK6qnlRzkGu8Ecvr3pI";
-export const INBOUND_SAVES_SHEET_ID = "1FnKTs3YzOaehdfqh-aCGat3ri_Ti8QYQZPEfawvpGMs";
-export const ROSTER_SHEET_ID = "1Z7hXglpOcxld0M8ibcBNTupLFJbnzNNaoc-ALsKebaU";
-export const NEW_REFUND_SHEET_ID = "1T1Mg_EJLh2wbW12YiQcis_Ff0oVpf9YtboonqsuHQw4";
-export const BACKUP_REFUND_SHEET_ID = "1SZBKU-QsROHrqCuUNtvWrslt2XX6JqaAZDJyX3c7sVI";
-export const PAYSLIP_DETAILS_SHEET_ID = "17Sh2wRIF0ZUdmaKsaCaQUL0AtwFwWhi-MaSCPaKqU80";
-export const PRIMARY_ADMIN_EMAIL = "yenesome.samuel@agmarketingflorida.com";
+// Spreadsheet ID keys resolved at runtime from SHEET_API_URL
+export const REPS_LIST_SHEET_ID = "REPS_LIST_SHEET_ID";
+export const REFUND_ESCALATION_SHEET_ID = "REFUND_ESCALATION_SHEET_ID";
+export const INBOUND_SAVES_SHEET_ID = "INBOUND_SAVES_SHEET_ID";
+export const ROSTER_SHEET_ID = "ROSTER_SHEET_ID";
+export const NEW_REFUND_SHEET_ID = "NEW_REFUND_SHEET_ID";
+export const BACKUP_REFUND_SHEET_ID = "BACKUP_REFUND_SHEET_ID";
+export const PAYSLIP_DETAILS_SHEET_ID = "PAYSLIP_DETAILS_SHEET_ID";
+export const QC_DISPUTE_SHEET_ID = "QC_DISPUTE_SHEET_ID";
+export const REFUND_ESCALATION_EMAILS = "REFUND_ESCALATION_EMAILS";
+
+const SHEET_ID_KEYS = [
+  REPS_LIST_SHEET_ID,
+  REFUND_ESCALATION_SHEET_ID,
+  INBOUND_SAVES_SHEET_ID,
+  ROSTER_SHEET_ID,
+  NEW_REFUND_SHEET_ID,
+  BACKUP_REFUND_SHEET_ID,
+  PAYSLIP_DETAILS_SHEET_ID,
+  QC_DISPUTE_SHEET_ID,
+  REFUND_ESCALATION_EMAILS,
+] as const;
+
+type SheetIdKey = (typeof SHEET_ID_KEYS)[number];
+
+type SheetConfigResponse = {
+  success: boolean;
+  data?: Array<{ name?: string; value?: string }>;
+};
+
+const sheetIdsByKey: Partial<Record<SheetIdKey, string>> = {};
+let sheetIdsLoadPromise: Promise<void> | null = null;
+
+const SHEET_API_URL =
+  (typeof import.meta !== "undefined" && (import.meta as any).env?.VITE_SHEET_API_URL) ||
+  (typeof import.meta !== "undefined" && (import.meta as any).env?.VITE_SHEET_API_URL) ||
+  "";
+
+async function loadSheetIds(): Promise<void> {
+  if (sheetIdsLoadPromise) return sheetIdsLoadPromise;
+
+  sheetIdsLoadPromise = (async () => {
+    if (!SHEET_API_URL) {
+      throw new Error("SHEET_API_URL is not configured. Set VITE_SHEET_API_URL in your .env file.");
+    }
+
+    const response = await fetch(SHEET_API_URL, { 
+      headers: { "Content-Type": "application/json" },
+      method: "GET" });
+    if (!response.ok) {
+      const errorBody = await response.text();
+      throw new Error(`Failed to load sheet IDs (${response.status}): ${errorBody}`);
+    }
+
+    const payload = (await response.json()) as SheetConfigResponse;
+    if (!payload?.success || !Array.isArray(payload.data)) {
+      throw new Error("Invalid sheet config response format.");
+    }
+
+    const normalized = new Map<string, string>();
+    payload.data.forEach((item) => {
+      const key = String(item?.name || "").trim();
+      const value = String(item?.value || "").trim();
+      if (key && value) normalized.set(key, value);
+    });
+
+    SHEET_ID_KEYS.forEach((key) => {
+      const value = normalized.get(key);
+      if (value) {
+        sheetIdsByKey[key] = value;
+      }
+    });
+  })();
+
+  return sheetIdsLoadPromise;
+}
+
+async function resolveSheetsEndpoint(endpoint: string): Promise<string> {
+  if (!endpoint.includes("sheets.googleapis.com")) return endpoint;
+
+  await loadSheetIds();
+  let resolvedEndpoint = endpoint;
+
+  SHEET_ID_KEYS.forEach((key) => {
+    if (!resolvedEndpoint.includes(key)) return;
+
+    const value = sheetIdsByKey[key];
+    if (!value) {
+      throw new Error(`Missing sheet ID value for key: ${key}`);
+    }
+    resolvedEndpoint = resolvedEndpoint.replaceAll(key, value);
+  });
+
+  return resolvedEndpoint;
+}
 
 export interface RepUser {
   name: string;
@@ -75,6 +161,9 @@ async function callGoogleAPI(endpoint: string, options: RequestInit, token: stri
   let targetUrl = endpoint;
   let fetchOptions = { ...options };
 
+  // Resolve logical spreadsheet keys into concrete IDs at request-time.
+  targetUrl = await resolveSheetsEndpoint(targetUrl);
+
   // Since Gmail API blocks CORS requests from standard browsers, we proxy all Google Gmail API requests through our NodeJS server backend.
   if (endpoint.includes("gmail.googleapis.com")) {
     targetUrl = "/api/gmail-proxy";
@@ -137,13 +226,7 @@ async function callGoogleAPI(endpoint: string, options: RequestInit, token: stri
         const errorBody = await response.text();
         if (response.status === 401) {
           if (typeof window !== "undefined") {
-            const hadToken = Boolean(localStorage.getItem("google_oauth_token"));
-            try {
-              localStorage.removeItem("google_oauth_token");
-            } catch (_) {}
-            if (hadToken) {
-              window.dispatchEvent(new CustomEvent("google_session_expired", { detail: errorBody }));
-            }
+            window.dispatchEvent(new CustomEvent("google_session_expired", { detail: errorBody }));
           }
         }
         throw new Error(`Google API Error (${response.status}): ${errorBody}`);
@@ -191,12 +274,8 @@ export async function ensureSheetAndHeaders(
       token
     );
   } catch (err: any) {
-    const errMsg = String(err?.message || err);
-    if (errMsg.includes("401") || errMsg.includes("UNAUTHENTICATED") || errMsg.includes("token")) {
-      return;
-    }
     // If Range Not Found or parse error, try inserting the sheet and writing headers
-    if (errMsg.includes("400") || errMsg.includes("404") || errMsg.includes("NOT_FOUND")) {
+    if (err.message.includes("400") || err.message.includes("404") || err.message.includes("NOT_FOUND")) {
       try {
         // Create the sheet range batch update
         await callGoogleAPI(
@@ -285,19 +364,9 @@ export async function getSheetValues(
       { method: "GET" },
       token
     );
-    return data?.values || [];
-  } catch (error: any) {
-    const errMsg = String(error?.message || error);
-    const isAuthErr =
-      errMsg.includes("401") ||
-      errMsg.includes("UNAUTHENTICATED") ||
-      errMsg.includes("invalid authentication credentials") ||
-      errMsg.includes("token");
-    if (isAuthErr) {
-      console.warn(`[Google Sheets API] Token expired or unauthenticated while fetching range ${range}.`);
-    } else {
-      console.warn(`[Google Sheets API] Failed to fetch sheet values for ${range}:`, error?.message || error);
-    }
+    return data.values || [];
+  } catch (error) {
+    console.error(`Failed to fetch sheet values for ${range}:`, error);
     return null;
   }
 }
@@ -343,61 +412,16 @@ export async function checkUserActiveState(email: string, token: string): Promis
   return true;
 }
 
-export async function getRepsList(token: string): Promise<{ name: string; email: string; personalEmail?: string; corporateEmail?: string }[]> {
-  const reps: { name: string; email: string; personalEmail?: string; corporateEmail?: string }[] = [];
-  const nameSet = new Set<string>();
+export async function getRepsList(token: string): Promise<{ name: string; email: string }[]> {
+  const values = await getSheetValues(REPS_LIST_SHEET_ID, "REPS!A1:B100", token);
+  if (!values || values.length < 2) return [];
 
-  // 1. Fetch from "Rep List" tab in REFUND_ESCALATION_SHEET_ID (1BMrFqjehyon1-mDZe5hFZHSXdK6qnlRzkGu8Ecvr3pI)
-  // Column A (0): Rep Name | Column B (1): Supervisor | Column C (2): Personal Email | Column D (3): Corporate Email
-  try {
-    const data = await getSheetValues(REFUND_ESCALATION_SHEET_ID, "Rep List!A1:L500", token);
-    if (data && data.length > 1) {
-      const headers = data[0].map((h: any) => String(h || "").trim().toLowerCase());
-      const nameIdx = headers.indexOf("rep name") !== -1 ? headers.indexOf("rep name") : 0;
-      
-      // Column C (index 2) is Personal Email
-      let emailIdx = headers.findIndex((h: string, idx: number) => idx === 2 || h.includes("personal") || (h.includes("email") && !h.includes("corporate")));
-      if (emailIdx === -1) emailIdx = 2;
-
-      let corpEmailIdx = headers.findIndex((h: string, idx: number) => idx === 3 || h.includes("corporate"));
-      if (corpEmailIdx === -1) corpEmailIdx = 3;
-
-      for (let i = 1; i < data.length; i++) {
-        const name = String(data[i][nameIdx] || "").trim();
-        const personalEmail = String(data[i][emailIdx] || "").trim();
-        const corporateEmail = String(data[i][corpEmailIdx] || "").trim();
-        if (name && !nameSet.has(name.toLowerCase())) {
-          nameSet.add(name.toLowerCase());
-          reps.push({ 
-            name, 
-            email: personalEmail || corporateEmail,
-            personalEmail,
-            corporateEmail
-          });
-        }
-      }
-    }
-  } catch (err) {
-    console.warn("Could not fetch Rep List tab from escalation sheet:", err);
+  const reps: { name: string; email: string }[] = [];
+  for (let i = 1; i < values.length; i++) {
+    const name = String(values[i][0] || "").trim();
+    const email = String(values[i][1] || "").trim();
+    if (name && email) reps.push({ name, email });
   }
-
-  // 2. Also fetch from REPS_LIST_SHEET_ID ("REPS!A1:B100") if present
-  try {
-    const values = await getSheetValues(REPS_LIST_SHEET_ID, "REPS!A1:B100", token);
-    if (values && values.length > 1) {
-      for (let i = 1; i < values.length; i++) {
-        const name = String(values[i][0] || "").trim();
-        const email = String(values[i][1] || "").trim();
-        if (name && !nameSet.has(name.toLowerCase())) {
-          nameSet.add(name.toLowerCase());
-          reps.push({ name, email });
-        }
-      }
-    }
-  } catch (err) {
-    console.warn("Could not fetch REPS list:", err);
-  }
-
   return reps;
 }
 
@@ -674,6 +698,63 @@ export async function getSupervisors(token: string): Promise<{ name: string; ema
   }
 }
 
+const LARGE_VALUE_SHEET_NAME = "SYS_LARGE_VALUES";
+const MAX_CELL_CHARS = 49500;
+
+async function saveLargeCellValue(key: string, value: string, token: string): Promise<string> {
+  if (value.length < MAX_CELL_CHARS) {
+    return value;
+  }
+
+  await ensureSheetAndHeaders(
+    REFUND_ESCALATION_SHEET_ID,
+    LARGE_VALUE_SHEET_NAME,
+    ["Key", "ChunkIndex", "ValueChunk", "Timestamp"],
+    token
+  );
+
+  const chunks: string[] = [];
+  for (let i = 0; i < value.length; i += MAX_CELL_CHARS) {
+    chunks.push(value.substring(i, i + MAX_CELL_CHARS));
+  }
+
+  const timestamp = new Date().toISOString();
+  const rows = chunks.map((chunk, index) => [key, index, chunk, timestamp]);
+
+  // This is not perfectly transactional. A better implementation would clear old values first.
+  // For now, we just append and rely on getLargeCellValue to get the latest.
+  await callGoogleAPI(
+    `https://sheets.googleapis.com/v4/spreadsheets/${REFUND_ESCALATION_SHEET_ID}/values/${LARGE_VALUE_SHEET_NAME}!A1:append?valueInputOption=USER_ENTERED`,
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ values: rows })
+    },
+    token
+  );
+
+  return `LARGE_VALUE_REF:${key}`;
+}
+
+async function getLargeCellValue(ref: string, token: string): Promise<string> {
+  if (!ref.startsWith("LARGE_VALUE_REF:")) {
+    return ref;
+  }
+  const key = ref.split(":")[1];
+  const data = await getSheetValues(REFUND_ESCALATION_SHEET_ID, `${LARGE_VALUE_SHEET_NAME}!A:C`, token);
+  if (!data) return "";
+
+  const chunks = data
+    .filter(row => row[0] === key)
+    .map(row => ({ index: parseInt(row[1], 10), value: row[2] }))
+    .sort((a, b) => a.index - b.index);
+
+  if (chunks.length === 0) return "";
+
+  return chunks.map(c => c.value).join("");
+}
+
+
 export interface SupervisorDetailed {
   name: string;
   email: string;
@@ -681,7 +762,7 @@ export interface SupervisorDetailed {
   signature?: string;
   signatureImage?: string;
   canAccessPayslip?: boolean;
-  isQCSupervisor?: boolean;
+  canResolveQCDisputes?: boolean;
 }
 
 export async function getSupervisorsDetailed(token: string): Promise<SupervisorDetailed[]> {
@@ -689,7 +770,7 @@ export async function getSupervisorsDetailed(token: string): Promise<SupervisorD
     await ensureSheetAndHeaders(
       REFUND_ESCALATION_SHEET_ID,
       "SUPERVISORS",
-      ["Name", "Email", "Password", "Signature", "SignatureImage", "CanAccessPayslip", "IsQCSupervisor"],
+      ["Name", "Email", "Password", "Signature", "SignatureImage", "CanAccessPayslip", "CanResolveQCDisputes"],
       token
     );
 
@@ -703,19 +784,23 @@ export async function getSupervisorsDetailed(token: string): Promise<SupervisorD
     if (!data || data.length < 2) {
       // Return hardcoded standard list with initial password state and default payslip access
       const defaultList: SupervisorDetailed[] = [
-        { name: "Carlos Garcia", email: "carlos@agmarketingflorida.com", password: "agm360", signature: "", canAccessPayslip: false, isQCSupervisor: false },
-        { name: "Diego Abud", email: "diego@agmarketingflorida.com", password: "agm360", signature: "", canAccessPayslip: true, isQCSupervisor: true },
-        { name: "Gabriela Sequeira", email: "gabriela.sequeira@agmarketingflorida.com", password: "agm360", signature: "", canAccessPayslip: false, isQCSupervisor: false },
-        { name: "Jennifer Norris", email: "jen@agmarketingflorida.com", password: "agm360", signature: "", canAccessPayslip: false, isQCSupervisor: false },
-        { name: "Luis Centeno", email: "lcenteno@agmarketingflorida.com", password: "agm360", signature: "", canAccessPayslip: false, isQCSupervisor: false },
-        { name: "Maria Cano", email: "mcano@agmarketingflorida.com", password: "agm360", signature: "", canAccessPayslip: true, isQCSupervisor: true },
-        { name: "Mari Lacayo", email: "mari.lacayo@agmarketingflorida.com", password: "agm360", signature: "", canAccessPayslip: false, isQCSupervisor: false },
-        { name: "Sergio Larios", email: "slarios@agmarketingflorida.com", password: "agm360", signature: "", canAccessPayslip: false, isQCSupervisor: false },
-        { name: "Yenesome Samuel", email: "yenesome.samuel@agmarketingflorida.com", password: "agm360", signature: "", canAccessPayslip: true, isQCSupervisor: true }
+        { name: "Carlos Garcia", email: "carlos@agmarketingflorida.com", password: "agm360", signature: "", canAccessPayslip: false },
+        { name: "Diego Abud", email: "diego@agmarketingflorida.com", password: "agm360", signature: "", canAccessPayslip: true },
+        { name: "Gabriela Sequeira", email: "gabriela.sequeira@agmarketingflorida.com", password: "agm360", signature: "", canAccessPayslip: false },
+        { name: "Jennifer Norris", email: "jen@agmarketingflorida.com", password: "agm360", signature: "", canAccessPayslip: false },
+        { name: "Luis Centeno", email: "lcenteno@agmarketingflorida.com", password: "agm360", signature: "", canAccessPayslip: false },
+        { name: "Maria Cano", email: "mcano@agmarketingflorida.com", password: "agm360", signature: "", canAccessPayslip: true },
+        { name: "Mari Lacayo", email: "mari.lacayo@agmarketingflorida.com", password: "agm360", signature: "", canAccessPayslip: false },
+        { name: "Sergio Larios", email: "slarios@agmarketingflorida.com", password: "agm360", signature: "", canAccessPayslip: false },
+        { name: "Yenesome Samuel", email: "yenesome.samuel@agmarketingflorida.com", password: "agm360", signature: "", canAccessPayslip: true, canResolveQCDisputes: false }
       ];
       localStorage.setItem("agm_supervisors_detailed", JSON.stringify(defaultList));
       localStorage.setItem("agm_payslip_access_list", JSON.stringify(defaultAllowed));
       return defaultList;
+    }
+
+    if (String(data[0]?.[6] || "").trim() !== "CanResolveQCDisputes") {
+      await updateSheetRange(REFUND_ESCALATION_SHEET_ID, "SUPERVISORS!G1", [["CanResolveQCDisputes"]], token);
     }
 
     const supervisors: SupervisorDetailed[] = [];
@@ -725,8 +810,8 @@ export async function getSupervisorsDetailed(token: string): Promise<SupervisorD
       const rowPassword = data[i][2] ? String(data[i][2]).trim() : "agm360";
       const rowSignature = data[i][3] ? String(data[i][3]).trim() : "";
       const rowSignatureImage = data[i][4] ? String(data[i][4]).trim() : "";
-      const rawPayslipFlag = data[i][5] !== undefined && data[i][5] !== null ? String(data[i][5]).trim().toLowerCase() : "";
-      const rawQcFlag = data[i][6] !== undefined && data[i][6] !== null ? String(data[i][6]).trim().toLowerCase() : "";
+      const rawPayslipFlag = data[i][5] !== undefined && data[i][5] !== null ? String(data[i][5]).trim().toLowerCase() : ""; // NOSONAR
+      const rawQCDisputeFlag = data[i][6] !== undefined && data[i][6] !== null ? String(data[i][6]).trim().toLowerCase() : "";
 
       let canAccessPayslip = false;
       if (rawPayslipFlag === "true" || rawPayslipFlag === "1" || rawPayslipFlag === "yes") {
@@ -734,16 +819,13 @@ export async function getSupervisorsDetailed(token: string): Promise<SupervisorD
       } else if (rawPayslipFlag === "false" || rawPayslipFlag === "0" || rawPayslipFlag === "no") {
         canAccessPayslip = false;
       } else {
+        // Default check if not explicitly set
         canAccessPayslip = defaultAllowed.includes(rowEmail);
       }
 
-      let isQCSupervisor = false;
-      if (rawQcFlag === "true" || rawQcFlag === "1" || rawQcFlag === "yes") {
-        isQCSupervisor = true;
-      } else if (rawQcFlag === "false" || rawQcFlag === "0" || rawQcFlag === "no") {
-        isQCSupervisor = false;
-      } else {
-        isQCSupervisor = (rowEmail === "yenesome.samuel@agmarketingflorida.com" || rowEmail === "mcano@agmarketingflorida.com" || rowEmail === "diego@agmarketingflorida.com");
+      let finalSignatureImage = rowSignatureImage;
+      if (rowSignatureImage.startsWith("LARGE_VALUE_REF:")) {
+        finalSignatureImage = await getLargeCellValue(rowSignatureImage, token);
       }
 
       if (rowName && rowEmail) {
@@ -752,26 +834,21 @@ export async function getSupervisorsDetailed(token: string): Promise<SupervisorD
           email: rowEmail,
           password: rowPassword,
           signature: rowSignature,
-          signatureImage: rowSignatureImage,
+          signatureImage: finalSignatureImage,
           canAccessPayslip,
-          isQCSupervisor
+          canResolveQCDisputes: rawQCDisputeFlag === "true" || rawQCDisputeFlag === "1" || rawQCDisputeFlag === "yes"
         });
       }
     }
 
+    // Cache locally for instant UI responsiveness across sessions
     localStorage.setItem("agm_supervisors_detailed", JSON.stringify(supervisors));
     const allowedList = supervisors.filter(s => s.canAccessPayslip).map(s => s.email.toLowerCase());
-    localStorage.setItem("agm_payslip_access_list", JSON.stringify(Array.from(new Set([PRIMARY_ADMIN_EMAIL.toLowerCase(), ...allowedList]))));
+    localStorage.setItem("agm_payslip_access_list", JSON.stringify(Array.from(new Set([...defaultAllowed, ...allowedList]))));
 
     return supervisors;
-  } catch (err: any) {
+  } catch (err) {
     console.error("Failed to load supervisors detailed: ", err);
-    try {
-      const cached = localStorage.getItem("agm_supervisors_detailed");
-      if (cached) {
-        return JSON.parse(cached);
-      }
-    } catch (_) {}
     throw err;
   }
 }
@@ -780,55 +857,51 @@ export async function saveSupervisorsList(
   list: SupervisorDetailed[],
   token: string
 ): Promise<void> {
-  // Always update local storage first so immediate UI updates & permissions apply instantly
-  localStorage.setItem("agm_supervisors_detailed", JSON.stringify(list));
-  const allowedList = list.filter(s => s.canAccessPayslip).map(s => s.email.toLowerCase());
-  localStorage.setItem("agm_payslip_access_list", JSON.stringify(Array.from(new Set([PRIMARY_ADMIN_EMAIL.toLowerCase(), ...allowedList]))));
-
-  if (typeof window !== "undefined") {
-    window.dispatchEvent(new Event("agm_permissions_updated"));
-  }
-
   try {
     await ensureSheetAndHeaders(
       REFUND_ESCALATION_SHEET_ID,
       "SUPERVISORS",
-      ["Name", "Email", "Password", "Signature", "SignatureImage", "CanAccessPayslip", "IsQCSupervisor"],
+      ["Name", "Email", "Password", "Signature", "SignatureImage", "CanAccessPayslip", "CanResolveQCDisputes"],
       token
     );
+    await updateSheetRange(REFUND_ESCALATION_SHEET_ID, "SUPERVISORS!G1", [["CanResolveQCDisputes"]], token);
 
+    // Clear range first, up to row 110
     const blankRows = Array.from({ length: 110 }, () => ["", "", "", "", "", "", ""]);
     await updateSheetRange(REFUND_ESCALATION_SHEET_ID, "SUPERVISORS!A2:G111", blankRows, token);
 
-    const rows = list.map(item => {
-      let sigImg = item.signatureImage || "";
-      if (sigImg.length > 45000) {
-        console.warn(`Signature image for ${item.email} exceeds cell limit (${sigImg.length} chars). Truncating to 45k chars.`);
-        sigImg = sigImg.slice(0, 45000);
-      }
+    // Write new values
+    const rows = await Promise.all(list.map(async (item) => {
+      const signatureImageValue = item.signatureImage
+        ? await saveLargeCellValue(`supervisor_sig_${item.email.toLowerCase().trim()}`, item.signatureImage, token)
+        : "";
       return [
         item.name.trim(),
         item.email.toLowerCase().trim(),
         item.password ? item.password.trim() : "agm360",
         item.signature ? item.signature.trim() : "",
-        sigImg,
-        item.canAccessPayslip ? "true" : "false",
-        item.isQCSupervisor ? "true" : "false"
+        signatureImageValue,
+        item.canAccessPayslip,
+        item.canResolveQCDisputes
       ];
-    });
+    }));
 
     if (rows.length > 0) {
       await updateSheetRange(REFUND_ESCALATION_SHEET_ID, `SUPERVISORS!A2:G${rows.length + 1}`, rows, token);
     }
+
+    // Update local storage caches
+    localStorage.setItem("agm_supervisors_detailed", JSON.stringify(list));
+    const defaultAllowed = [
+      "mcano@agmarketingflorida.com",
+      "diego@agmarketingflorida.com",
+      "yenesome.samuel@agmarketingflorida.com"
+    ];
+    const allowedList = list.filter(s => s.canAccessPayslip).map(s => s.email.toLowerCase());
+    localStorage.setItem("agm_payslip_access_list", JSON.stringify(Array.from(new Set([...defaultAllowed, ...allowedList]))));
   } catch (err: any) {
-    console.error("Failed to sync supervisors list to Google Sheets: ", err);
-    // If saving to Google Sheets failed, local state is still saved.
-    // Rethrow only if not a missing sheet/permission issue so UI flow continues smoothly
-    if (err?.message?.includes("Missing sheet ID") || err?.message?.includes("400") || err?.message?.includes("404")) {
-      console.warn("Google Sheet sync issue, local permissions updated:", err.message);
-    } else {
-      throw err;
-    }
+    console.error("Failed to save supervisors list: ", err);
+    throw err;
   }
 }
 
@@ -856,58 +929,25 @@ export async function getSpreadsheetTabs(spreadsheetId: string, token: string): 
       { method: "GET" },
       token
     );
-    if (spreadsheetInfo && spreadsheetInfo.sheets && spreadsheetInfo.sheets.length > 0) {
+    if (spreadsheetInfo && spreadsheetInfo.sheets) {
       return spreadsheetInfo.sheets.map((s: any) => s.properties.title);
     }
   } catch (err) {
-    console.error(`Failed to get spreadsheet tabs for ${spreadsheetId}:`, err);
+    console.error("Failed to get spreadsheet tabs:", err);
   }
-
-  // If primary refund sheet tab fetching fails, automatically fall back to backup refund sheet
-  if (spreadsheetId === NEW_REFUND_SHEET_ID) {
-    console.warn("Primary refund sheet failed to return tabs, trying backup refund sheet...");
-    try {
-      const backupInfo = await callGoogleAPI(
-        `https://sheets.googleapis.com/v4/spreadsheets/${BACKUP_REFUND_SHEET_ID}`,
-        { method: "GET" },
-        token
-      );
-      if (backupInfo && backupInfo.sheets && backupInfo.sheets.length > 0) {
-        return backupInfo.sheets.map((s: any) => s.properties.title);
-      }
-    } catch (backupErr) {
-      console.error("Failed to get spreadsheet tabs for backup refund sheet as well:", backupErr);
-    }
-  }
-
   return [];
 }
 
 // === UNIFIED REFUND STATUS FINDER ===
 
-export interface RefundSearchResponse {
-  ok: boolean;
-  message?: string;
-  results?: any[];
-  count?: number;
-  fallbackMessage?: string;
-  diagnostics?: any;
-}
-
-async function executeRefundSearchOnSheet(
-  targetSheetId: string,
-  orderNumber: string,
-  name: string,
-  token: string,
-  targetSheetName?: string
-): Promise<RefundSearchResponse> {
+export async function searchRefundStatus(orderNumber: string, name: string, token: string, targetSheetName?: string) {
   let sheetName = "Sent Refund";
   let titles: string[] = [];
   
   try {
     // Dynamically retrieve spreadsheet info to find matching sheets
     const spreadsheetInfo = await callGoogleAPI(
-      `https://sheets.googleapis.com/v4/spreadsheets/${targetSheetId}`,
+      `https://sheets.googleapis.com/v4/spreadsheets/${NEW_REFUND_SHEET_ID}`,
       { method: "GET" },
       token
     );
@@ -953,7 +993,7 @@ async function executeRefundSearchOnSheet(
 
   // Helper function to query a specific tab and return matches
   async function queryTab(tab: string) {
-    console.log(`Querying Sheet Tab '${tab}' in spreadsheet: ${targetSheetId}`);
+    console.log(`Querying Sheet Tab '${tab}' in spreadsheet: ${NEW_REFUND_SHEET_ID}`);
     let values: any[] = [];
     let isSampled = false;
     let headerRowIndex = 0;
@@ -962,7 +1002,7 @@ async function executeRefundSearchOnSheet(
 
     try {
       // 1. Fetch only the first 15 rows of columns A to AZ to detect schemas and map columns rapidly
-      const sample = await getSheetValues(targetSheetId, `${tab}!A1:AZ15`, token);
+      const sample = await getSheetValues(NEW_REFUND_SHEET_ID, `${tab}!A1:AZ15`, token);
       if (sample && sample.length > 0) {
         // Detect header row index from the sample
         let maxHeaderScore = -1;
@@ -1138,7 +1178,7 @@ async function executeRefundSearchOnSheet(
         console.log(`Dynamic Column Mapping complete! Maximum column needed: ${targetLetter} (Index ${maxMappedColIndex}). Requesting range: A:${targetLetter}`);
 
         // Fetch just columns A to targetLetter! This saves massive memory & bandwidth on large sheets, perfectly scale support 100,500+ rows
-        const responseData = await getSheetValues(targetSheetId, `${tab}!A:${targetLetter}`, token);
+        const responseData = await getSheetValues(NEW_REFUND_SHEET_ID, `${tab}!A:${targetLetter}`, token);
         if (responseData) {
           values = responseData;
           isSampled = true;
@@ -1151,7 +1191,7 @@ async function executeRefundSearchOnSheet(
     if (!isSampled) {
       try {
         // Fallback to traditional full block fetch if dynamic sample fails (e.g. Empty sheet tabs)
-        values = await getSheetValues(targetSheetId, `${tab}!A:AZ`, token) || [];
+        values = await getSheetValues(NEW_REFUND_SHEET_ID, `${tab}!A:AZ`, token) || [];
       } catch (e) {
         console.warn(`Failed to retrieve values for fallback tab '${tab}'`, e);
         return { matches: [], headerRowIndex: 0, header: [], valuesCount: 0, valuesRaw: [], col: defaultCol };
@@ -1238,14 +1278,14 @@ async function executeRefundSearchOnSheet(
 
       if (maxHeaderScore === -1) {
         for (let i = 0; i < Math.min(values.length, 5); i++) {
-          if (values[i] && values[i].some(v => String(v).trim().length > 0)) {
+          if (values[i] && values[i].some((v: any) => String(v).trim().length > 0)) {
             headerRowIndex = i;
             break;
           }
         }
       }
 
-      header = (values[headerRowIndex] || []).map(h => String(h).trim().toLowerCase());
+      header = (values[headerRowIndex] || []).map((h: any) => String(h).trim().toLowerCase());
 
       for (let j = 0; j < header.length; j++) {
         const cellVal = header[j];
@@ -1317,6 +1357,8 @@ async function executeRefundSearchOnSheet(
       if (!row || row.length === 0) continue;
 
       // Extract values from BOTH dynamically mapped indices AND original hardcoded default indices
+      // This forms a robust dual-probing strategy that completely bypasses mapping corruption while
+      // preserving flexibility if columns are physically moved!
       const rowW_mapped = String(row[col.name] || "").trim();
       const rowW_default = String(row[defaultCol.name] || "").trim();
 
@@ -1352,12 +1394,15 @@ async function executeRefundSearchOnSheet(
         
         const checkOrderMatch = (cleanRow: string, rawRow: string) => {
           if (!cleanRow) return false;
+          // Exact match
           if (rawRow.toLowerCase() === searchOrderVal || cleanRow === cleanSearchOrder) {
             return true;
           }
+          // Subsequence contains (e.g. Row is "AGM-98765" and search query is "98765")
           if (cleanRow.includes(cleanSearchOrder) && cleanSearchOrder.length >= 3) {
             return true;
           }
+          // Query contains Row (e.g. search query is "AGM-98765" and Row is "98765")
           if (cleanSearchOrder.includes(cleanRow) && cleanRow.length >= 4) {
             return true;
           }
@@ -1429,15 +1474,19 @@ async function executeRefundSearchOnSheet(
           const searchWords = searchNameVal.split(/\s+/).filter(w => w.length > 1);
 
           if (cleanRowW && cleanSearchName) {
+            // Exact substring check
             if (rowWClean.includes(searchNameVal) || cleanRowW.includes(cleanSearchName)) {
               return true;
             }
+            // Reverse substring
             if (cleanSearchName.includes(cleanRowW) && cleanRowW.length >= 4) {
               return true;
             }
+            // Multi-keyword check (e.g. John Doe matches Doe, John)
             if (searchWords.length > 0 && searchWords.every(word => rowWClean.includes(word))) {
               return true;
             }
+            // Symmetrical subset matching for first or last name
             const rowWords = rowWClean.split(/\s+/).filter(w => w.length > 1);
             if (rowWords.length > 0 && rowWords.some(rWord => searchNameVal.includes(rWord)) && cleanRowW.length >= 4) {
               return true;
@@ -1477,6 +1526,7 @@ async function executeRefundSearchOnSheet(
       }
 
       if (matchType !== "none") {
+        // Robust value extraction supporting mixed dynamic/hardcoded configurations
         const getRowVal = (colId: number, defaultColId: number, fallbackStr: string = "") => {
           if (row[colId] !== undefined && String(row[colId]).trim() !== "") {
             return String(row[colId]).trim();
@@ -1531,8 +1581,11 @@ async function executeRefundSearchOnSheet(
     };
   }
 
+  // Helper to resolve preferred matches in list via sorting rather than absolute exclusion
   function filterBestMatches(matchesList: any[]) {
     if (searchOrderVal && searchNameVal && matchesList.length > 0) {
+      // Sort matches so perfect matches are placed first, followed by order_only, and then name_only
+      // DO NOT erase / filter out other matches, allowing multi-fee/line-item transactions of the same order/customer to be read together!
       const sorted = [...matchesList].sort((a, b) => {
         const tierVal = { perfect: 3, order_only: 2, name_only: 1, none: 0 };
         return tierVal[b.matchType as keyof typeof tierVal] - tierVal[a.matchType as keyof typeof tierVal];
@@ -1556,6 +1609,7 @@ async function executeRefundSearchOnSheet(
   const headerRowIndex = primaryResult.headerRowIndex;
   const col = primaryResult.col || defaultCol;
 
+  // Set up diagnostics object based on the primary tab
   const rawDiagnostics = {
     sheetName,
     discoveredTabs: titles,
@@ -1614,73 +1668,6 @@ async function executeRefundSearchOnSheet(
   };
 }
 
-export async function searchRefundStatus(
-  orderNumber: string,
-  name: string,
-  token: string,
-  targetSheetName?: string
-): Promise<RefundSearchResponse> {
-  // 1. First search on primary sheet (NEW_REFUND_SHEET_ID)
-  try {
-    const primaryRes = await executeRefundSearchOnSheet(
-      NEW_REFUND_SHEET_ID,
-      orderNumber,
-      name,
-      token,
-      targetSheetName
-    );
-    if (primaryRes.ok && primaryRes.results && primaryRes.results.length > 0) {
-      return primaryRes;
-    }
-
-    // 2. If primary sheet yielded no matches or failed to load, search backup sheet (BACKUP_REFUND_SHEET_ID)
-    console.warn(
-      "Primary refund sheet yielded no results or data issues. Trying backup refund sheet:",
-      BACKUP_REFUND_SHEET_ID
-    );
-    const backupRes = await executeRefundSearchOnSheet(
-      BACKUP_REFUND_SHEET_ID,
-      orderNumber,
-      name,
-      token,
-      targetSheetName
-    );
-    if (backupRes.ok && backupRes.results && backupRes.results.length > 0) {
-      return {
-        ...backupRes,
-        fallbackMessage: primaryRes.ok 
-          ? "No records found on main refund sheet; successfully located matching record(s) on backup sheet."
-          : (backupRes.fallbackMessage || "Loaded results from backup refund sheet.")
-      };
-    }
-
-    return primaryRes.ok ? primaryRes : backupRes;
-  } catch (primaryErr) {
-    console.warn("Primary refund sheet connection error. Trying backup refund sheet...", primaryErr);
-    try {
-      const backupRes = await executeRefundSearchOnSheet(
-        BACKUP_REFUND_SHEET_ID,
-        orderNumber,
-        name,
-        token,
-        targetSheetName
-      );
-      if (backupRes.ok && backupRes.results && backupRes.results.length > 0) {
-        return {
-          ...backupRes,
-          fallbackMessage: "Primary refund sheet was unavailable; retrieved results from backup refund sheet."
-        };
-      }
-      return backupRes;
-    } catch (backupErr: any) {
-      return {
-        ok: false,
-        message: "Failed to load refund status from both primary and backup sheets."
-      };
-    }
-  }
-}
-
 // === UNIFIED LOGS AND HIGH REFUNDS REVIEW ===
 
 export async function logAdminAction(
@@ -1694,49 +1681,42 @@ export async function logAdminAction(
   notes: string,
   token: string
 ) {
-  try {
-    if (!token) return { success: false, error: "Missing token" };
+  await ensureSheetAndHeaders(
+    REFUND_ESCALATION_SHEET_ID,
+    "ADMIN_LOGS",
+    ["Timestamp", "Type", "Action", "User", "Details", "Status", "Amount", "OrderCount", "Notes", "ID"],
+    token
+  );
 
+  const timestamp = new Date().toLocaleString("en-US", { timeZone: "America/New_York" });
+  const id = "ID_" + Math.random().toString(36).substr(2, 9).toUpperCase();
+
+  await appendSheetRow(
+    REFUND_ESCALATION_SHEET_ID,
+    "ADMIN_LOGS",
+    [timestamp, type, action, user, details, status, amount, String(orderCount), notes, id],
+    token
+  );
+
+  // If type is HIGH_REFUND, also append to the "High Refund Log" tab values
+  if (type === "HIGH_REFUND") {
     await ensureSheetAndHeaders(
       REFUND_ESCALATION_SHEET_ID,
-      "ADMIN_LOGS",
-      ["Timestamp", "Type", "Action", "User", "Details", "Status", "Amount", "OrderCount", "Notes", "ID"],
+      "High Refund Log",
+      ["ID", "Timestamp", "Rep Name", "Amount", "Full Message", "Status", "Reviewed By", "Review Date", "Notes"],
       token
     );
 
-    const timestamp = new Date().toLocaleString("en-US", { timeZone: "America/New_York" });
-    const id = "ID_" + Math.random().toString(36).substr(2, 9).toUpperCase();
-
+    const amountNum = parseFloat(amount.replace(/[$,]/g, "")) || 0;
     await appendSheetRow(
       REFUND_ESCALATION_SHEET_ID,
-      "ADMIN_LOGS",
-      [timestamp, type, action, user, details, status, amount, String(orderCount), notes, id],
+      "High Refund Log",
+      [id, timestamp, user, amountNum, details, "Pending Review", "", "", ""],
       token
     );
-
-    // If type is HIGH_REFUND, also append to the "High Refund Log" tab values
-    if (type === "HIGH_REFUND") {
-      await ensureSheetAndHeaders(
-        REFUND_ESCALATION_SHEET_ID,
-        "High Refund Log",
-        ["ID", "Timestamp", "Rep Name", "Amount", "Full Message", "Status", "Reviewed By", "Review Date", "Notes"],
-        token
-      );
-
-      const amountNum = parseFloat(amount.replace(/[$,]/g, "")) || 0;
-      await appendSheetRow(
-        REFUND_ESCALATION_SHEET_ID,
-        "High Refund Log",
-        [id, timestamp, user, amountNum, details, "Pending Review", "", "", ""],
-        token
-      );
-    }
-
-    return { success: true, id };
-  } catch (err: any) {
-    console.warn("Could not log admin action to ADMIN_LOGS sheet:", err?.message || err);
-    return { success: false, error: err?.message || String(err) };
   }
+
+  return { success: true, id };
 }
 
 export async function getHighRefunds(token: string): Promise<HighRefundAlert[]> {
@@ -2608,20 +2588,18 @@ export interface CcEmail {
   isDefault: boolean;
 }
 
-export async function getCcEmails(emailType: string, token: string): Promise<{ success: boolean; emails?: CcEmail[]; error?: string }> {
+type CcEmailType = "deactivation" | "disciplinary" | "termination" | "coaching";
+
+function getCcSheetName(emailType: CcEmailType): string {
+  if (emailType === "deactivation") return "Deactivation CC Emails";
+  if (emailType === "disciplinary") return "Disciplinary CC Emails";
+  if (emailType === "coaching") return "Coaching CC Emails";
+  return "Termination CC Emails";
+}
+
+export async function getCcEmails(emailType: CcEmailType, token: string): Promise<{ success: boolean; emails?: CcEmail[]; error?: string }> {
   try {
-    let sheetName = "";
-    if (emailType === "deactivation") {
-      sheetName = "Deactivation CC Emails";
-    } else if (emailType === "disciplinary") {
-      sheetName = "Disciplinary CC Emails";
-    } else if (emailType === "termination") {
-      sheetName = "Termination CC Emails";
-    } else if (emailType === "coaching") {
-      sheetName = "Pre Coaching Notice CC Emails";
-    } else {
-      sheetName = `${emailType.charAt(0).toUpperCase()}${emailType.slice(1)} CC Emails`;
-    }
+    const sheetName = getCcSheetName(emailType);
 
     await ensureSheetAndHeaders(
       REFUND_ESCALATION_SHEET_ID,
@@ -2671,12 +2649,9 @@ export async function getCcEmails(emailType: string, token: string): Promise<{ s
   }
 }
 
-export async function addCcEmail(emailType: "deactivation" | "disciplinary" | "termination" | "coaching", email: string, name: string, isDefault: boolean, token: string): Promise<{ success: boolean; message?: string; error?: string }> {
+export async function addCcEmail(emailType: CcEmailType, email: string, name: string, isDefault: boolean, token: string): Promise<{ success: boolean; message?: string; error?: string }> {
   try {
-    const sheetName = emailType === "deactivation" ? "Deactivation CC Emails" :
-                      emailType === "disciplinary" ? "Disciplinary CC Emails" :
-                      emailType === "termination" ? "Termination CC Emails" :
-                      "Pre Coaching Notice CC Emails";
+    const sheetName = getCcSheetName(emailType);
 
     await ensureSheetAndHeaders(
       REFUND_ESCALATION_SHEET_ID,
@@ -2701,12 +2676,9 @@ export async function addCcEmail(emailType: "deactivation" | "disciplinary" | "t
   }
 }
 
-export async function deleteCcEmail(emailType: "deactivation" | "disciplinary" | "termination" | "coaching", email: string, token: string): Promise<{ success: boolean; message?: string; error?: string }> {
+export async function deleteCcEmail(emailType: CcEmailType, email: string, token: string): Promise<{ success: boolean; message?: string; error?: string }> {
   try {
-    const sheetName = emailType === "deactivation" ? "Deactivation CC Emails" :
-                      emailType === "disciplinary" ? "Disciplinary CC Emails" :
-                      emailType === "termination" ? "Termination CC Emails" :
-                      "Pre Coaching Notice CC Emails";
+    const sheetName = getCcSheetName(emailType);
 
     const data = await getSheetValues(REFUND_ESCALATION_SHEET_ID, `${sheetName}!A1:C100`, token);
     if (!data || data.length < 2) {
@@ -3372,17 +3344,15 @@ export async function getFeedbackDataForRep(
     );
 
     if (!activeConfig || !activeConfig.sheetId) {
-      return { 
-        success: false, 
-        feedbacks: [], 
-        activeSheetName: "None", 
-        error: `No active QC spreadsheet configured for ${department} in Rule Configs settings tab. Please configure one first.` 
+      return {
+        success: false,
+        feedbacks: [],
+        activeSheetName: "None",
+        error: `No active QC spreadsheet configured for ${department} in Rule Configs settings tab. Please configure one first.`
       };
     }
 
     const { sheetId, sheetName } = activeConfig;
-    
-    // Support parsing multiple sheet IDs separated by commas, semicolons, pipes or spaces
     const extractSheetId = (input: string) => {
       const match = input.match(/\/spreadsheets\/d\/([a-zA-Z0-9-_]+)/);
       return match ? match[1] : input.trim();
@@ -3404,15 +3374,12 @@ export async function getFeedbackDataForRep(
 
     const allFeedbacks: any[] = [];
     const isCX = ["clientexperience", "dataentry"].includes(department.toLowerCase().replace(/\s+/g, ""));
-
     const filterStart = startDate ? new Date(startDate) : null;
     if (filterStart) filterStart.setHours(0, 0, 0, 0);
     const filterEnd = endDate ? new Date(endDate) : null;
     if (filterEnd) filterEnd.setHours(23, 59, 59, 999);
-
     const repNameLower = repName.toLowerCase().trim();
 
-    // Query across each mapped sheet
     for (const singleSheetId of sheetIds) {
       try {
         const tabs = await getQCSpreadsheetTabs(singleSheetId, token);
@@ -3424,7 +3391,6 @@ export async function getFeedbackDataForRep(
           const isCancelOther = tabNameLower === "cancel & other calls";
           if (!isSaves && !isCancelOther) continue;
 
-          // Read the entire sheet by fetching A:AZ instead of limiting to A1:Z1000
           const data = await getSheetValues(singleSheetId, `${tab}!A:AZ`, token);
           if (!data || data.length < 2) continue;
 
@@ -3436,140 +3402,55 @@ export async function getFeedbackDataForRep(
               const idx = headersLower.indexOf(alias.toLowerCase().trim());
               if (idx !== -1) return idx;
             }
-            // Fallback fuzzy match
-            for (const alias of aliases) {
-              const cleanAlias = alias.toLowerCase().trim();
-              for (let col = 0; col < headersLower.length; col++) {
-                if (headersLower[col].includes(cleanAlias) || cleanAlias.includes(headersLower[col])) {
-                  return col;
-                }
-              }
-            }
             return -1;
           };
 
-          // Cancel & Other Calls tab: Rep is column B (Rep ID), Representative is column I (actual Rep Name)
-          // Saves tab: Rep is column B (actual Rep Name)
           let repIdx = -1;
-          if (isCancelOther) {
-            repIdx = findColIdx(["representative"]);
-            if (repIdx === -1) {
-              repIdx = findColIdx(["rep", "rep name", "agent", "agent name", "name"]);
-            }
-          } else {
-            repIdx = findColIdx(["rep", "rep name", "agent", "agent name", "name", "representative"]);
-          }
-
+          repIdx = findColIdx(isCancelOther ? ["representative", "rep name", "agent", "agent name", "name"] : ["rep", "rep name", "agent", "agent name", "name", "representative"]);
           if (repIdx === -1) continue;
 
-          // Header Index mappings tailored for Saves and Cancel & Other Calls
-          let dateIdx = -1;
-          let phoneIdx = -1;
-          let leadIdIdx = -1;
-          let orderIdx = -1;
-          let evaluatorIdx = -1;
-          let feedbackIdx = -1;
-          let commentsIdx = -1;
-          let scoreIdx = -1;
-          let aooIdx = -1;
-          let autofailIdx = -1;
-          let riskIdx = -1;
-          let dispositionIdx = -1;
-          let callTypeIdx = -1;
-          let callLengthIdx = -1;
-          let recordingIdx = -1;
-          let disputeIdx = -1;
-          let reasonIdx = -1;
-
-          if (isSaves) {
-            dateIdx = findColIdx(["date", "eval date"]);
-            phoneIdx = findColIdx(["phone"]);
-            callTypeIdx = findColIdx(["call type"]);
-            orderIdx = findColIdx(["orders"]);
-            evaluatorIdx = findColIdx(["evaluator"]);
-            callLengthIdx = findColIdx(["call length"]);
-            feedbackIdx = findColIdx(["feedback"]);
-            recordingIdx = findColIdx(["call link"]);
-            leadIdIdx = findColIdx(["id", "leadid"]);
-            riskIdx = findColIdx(["risk"]);
-            aooIdx = findColIdx(["aoo"]);
-            autofailIdx = findColIdx(["autofail"]);
-            scoreIdx = findColIdx(["score"]);
-            disputeIdx = findColIdx(["disputes", "dispute"]);
-            commentsIdx = findColIdx(["comments"]);
-          } else if (isCancelOther) {
-            dateIdx = findColIdx(["date", "date and time"]);
-            phoneIdx = findColIdx(["phone number", "phone"]);
-            leadIdIdx = findColIdx(["leadid", "lead id"]);
-            dispositionIdx = findColIdx(["disposition"]);
-            callTypeIdx = findColIdx(["call type"]);
-            evaluatorIdx = findColIdx(["evaluator"]);
-            callLengthIdx = findColIdx(["call length"]);
-            orderIdx = findColIdx(["order number", "order id"]);
-            reasonIdx = findColIdx(["cancellation reason", "reason"]);
-            feedbackIdx = findColIdx(["feedback"]);
-            riskIdx = findColIdx(["risk"]);
-            aooIdx = findColIdx(["aoo"]);
-            autofailIdx = findColIdx(["autofail"]);
-            scoreIdx = findColIdx(["score"]);
-            disputeIdx = findColIdx(["dispute", "disputes"]);
-            commentsIdx = findColIdx(["comments"]);
-          } else {
-            dateIdx = findColIdx(["date", "evaluation date", "call date", "timestamp", "reach out date", "created"]);
-            scoreIdx = findColIdx(["score", "grade", "points", "qa score"]);
-            leadIdIdx = findColIdx(["lead id", "leadid", "call id", "id"]);
-            autofailIdx = findColIdx(["autofail", "auto fail", "critical error"]);
-            aooIdx = findColIdx(["aoo", "agent order outcome", "order outcome", "outcome"]);
-            phoneIdx = findColIdx(["phone", "phone number", "phonenumber"]);
-            orderIdx = findColIdx(["order", "order number", "ordernumber", "order id"]);
-            dispositionIdx = findColIdx(["disposition", "call disposition", "result"]);
-            callTypeIdx = findColIdx(["call type", "calltype", "type"]);
-            recordingIdx = findColIdx(["recording", "call recording", "mp3", "call link", "link"]);
-            feedbackIdx = findColIdx(["feedback", "evaluation", "notes", "qc feedback", "qa feedback", "qa notes", "detailed feedback"]);
-            commentsIdx = findColIdx(["comments"]);
-            disputeIdx = findColIdx(["dispute", "disputes"]);
-          }
-
-          // SAVES Column Indices
+          const dateIdx = findColIdx(isSaves ? ["eval date", "date"] : ["date"]);
+          const scoreIdx = findColIdx(["score", "grade", "points", "qa score"]);
+          const leadIdIdx = findColIdx(isSaves ? ["id"] : ["leadid", "lead id"]);
+          const autofailIdx = findColIdx(["autofail", "auto fail", "critical error"]);
+          const aooIdx = findColIdx(["aoo", "agent order outcome", "order outcome", "outcome"]);
+          const phoneIdx = findColIdx(["phone", "phone number"]);
+          const orderIdx = findColIdx(isSaves ? ["orders"] : ["order number"]);
+          const dispositionIdx = findColIdx(["disposition", "call disposition", "result"]);
+          const callTypeIdx = findColIdx(["call type", "calltype", "type"]);
+          const recordingIdx = findColIdx(["recording", "call recording", "mp3", "call link", "link"]);
+          const feedbackIdx = findColIdx(isSaves ? ["feedback", "comments"] : ["feedback", "comments"]);
           const savingsDiscountIdx = findColIdx(["savings discount", "savings", "discount"]);
           const idTheftIdx = findColIdx(["id theft", "identity theft", "id theft protection"]);
-          const teleMedicineIdx = findColIdx(["telemedicine", "tele medicine", "telemed"]);
+          const teleMedicineIdx = findColIdx(["telemedicine", "tele medicine"]);
           const magazineIdx = findColIdx(["magazine", "magazines"]);
           const trueHomeIdx = findColIdx(["true home", "truehome"]);
           const homeProIdx = findColIdx(["home pro", "homepro"]);
           const petsIdx = findColIdx(["pets", "pet"]);
-
-          // CX/DE Specific Columns
           const reachOutIdx = findColIdx(["reach out date", "reachout date"]);
           const nextFollowUpIdx = findColIdx(["next follow up date", "next followup date", "next follow up"]);
           const custNameIdx = findColIdx(["customer name", "customername", "customer", "client name"]);
+          const reasonIdx = findColIdx(["reason", "call reason", "contact reason"]);
           const resolutionIdx = findColIdx(["resolution", "resolved"]);
           const attemptIdx = findColIdx(["follow up attempt", "followup attempt", "attempts"]);
           const followUpDateIdx = findColIdx(["follow up date", "followup date"]);
           const qaPassedIdx = findColIdx(["qa passed", "qapassed", "passed", "qa status", "qa result"]);
+          const evaluatorIdx = findColIdx(["evaluator"]);
 
           for (let r = 1; r < data.length; r++) {
             const row = data[r];
             if (!row || row.length === 0 || !row[repIdx]) continue;
 
             const rowRep = String(row[repIdx]).toLowerCase().trim();
-            if (rowRep !== repNameLower && !rowRep.includes(repNameLower) && !repNameLower.includes(rowRep)) {
-              continue;
-            }
+            if (rowRep !== repNameLower && !rowRep.includes(repNameLower) && !repNameLower.includes(rowRep)) continue;
 
-            // Parse Date & validate filters
-            let rawDateStr = dateIdx !== -1 && row[dateIdx] ? String(row[dateIdx]).trim() : "";
+            const rawDateStr = dateIdx !== -1 && row[dateIdx] ? String(row[dateIdx]).trim() : "";
             let rowDate: Date | null = null;
             if (rawDateStr) {
               rowDate = new Date(rawDateStr);
               if (isNaN(rowDate.getTime())) {
-                // Excel Serial Date fallback
                 const serialValue = parseFloat(rawDateStr);
-                if (!isNaN(serialValue) && serialValue > 30000) {
-                  rowDate = new Date((serialValue - 25569) * 86400 * 1000);
-                } else {
-                  rowDate = null;
-                }
+                rowDate = !isNaN(serialValue) && serialValue > 30000 ? new Date((serialValue - 25569) * 86400 * 1000) : null;
               }
             }
 
@@ -3579,27 +3460,12 @@ export async function getFeedbackDataForRep(
             }
 
             const dateFormatted = rowDate ? rowDate.toLocaleDateString("en-US", { year: "numeric", month: "2-digit", day: "2-digit" }) : rawDateStr || "N/A";
-
-            // Read Comments & Feedback
             const feedbackText = feedbackIdx !== -1 && row[feedbackIdx] ? String(row[feedbackIdx]).trim() : "";
-            const commentsText = commentsIdx !== -1 && row[commentsIdx] ? String(row[commentsIdx]).trim() : "";
-            let combinedFeedback = feedbackText;
-            if (commentsText && commentsText !== feedbackText) {
-              combinedFeedback = combinedFeedback ? `${combinedFeedback}\nComments: ${commentsText}` : commentsText;
-            }
-
-            const disputeRaw = disputeIdx !== -1 && row[disputeIdx] ? String(row[disputeIdx]).trim() : "";
-            const isDisputed = disputeRaw.length > 0 && !["no", "n/a", "none", "false", "0"].includes(disputeRaw.toLowerCase());
-
-            // Extract call recording link from any standard columns or parse from Feedback column 
             let recordingUrl = recordingIdx !== -1 && row[recordingIdx] ? String(row[recordingIdx]).trim() : "";
             if (!recordingUrl || !recordingUrl.startsWith("http")) {
-              // Check feedback for voipplus link
-              const urlMatch = combinedFeedback.match(/(https?:\/\/[^\s]+\.voipplus\.net[^\s]*\.mp3)/i) || 
-                               combinedFeedback.match(/(https?:\/\/[^\s]+\.(?:mp3|wav|ogg|m4a))/i);
-              if (urlMatch) {
-                recordingUrl = urlMatch[1].replace(/[.,;:!?)\]}"]+$/, "");
-              }
+              const urlMatch = feedbackText.match(/(https?:\/\/[^\s]+\.voipplus\.net[^\s]*\.mp3)/i) ||
+                               feedbackText.match(/(https?:\/\/[^\s]+\.(?:mp3|wav|ogg|m4a))/i);
+              if (urlMatch) recordingUrl = urlMatch[1].replace(/[.,;:!?)\]}"]+$/, "");
             }
 
             if (isCX) {
@@ -3616,21 +3482,19 @@ export async function getFeedbackDataForRep(
                 resolution: resolutionIdx !== -1 && row[resolutionIdx] ? String(row[resolutionIdx]).trim() : "N/A",
                 followUpAttempt: attemptIdx !== -1 && row[attemptIdx] ? String(row[attemptIdx]).trim() : "N/A",
                 followUpDate: followUpDateIdx !== -1 && row[followUpDateIdx] ? String(row[followUpDateIdx]).trim() : "N/A",
-                comments: combinedFeedback,
-                qaFeedback: combinedFeedback,
+                feedbackText: feedbackText,
+                comments: feedbackIdx !== -1 && row[feedbackIdx] ? String(row[feedbackIdx]).trim() : "",
+                qaFeedback: feedbackText,
                 qaPassed: qaPassedIdx !== -1 && row[qaPassedIdx] ? String(row[qaPassedIdx]).trim() : "N/A",
                 evaluator: evaluatorIdx !== -1 && row[evaluatorIdx] ? String(row[evaluatorIdx]).trim() : "N/A",
                 recording: recordingUrl,
-                sheetName: tab,
-                isDisputed: isDisputed,
-                disputeStatus: disputeRaw || (isDisputed ? "Disputed" : "None")
+                sheetName: tab
               });
             } else {
               allFeedbacks.push({
                 tabName: tab,
                 date: dateFormatted,
-                feedbackText: combinedFeedback,
-                comments: commentsText || combinedFeedback,
+                feedbackText,
                 score: scoreIdx !== -1 && row[scoreIdx] ? String(row[scoreIdx]).trim() : "N/A",
                 leadId: leadIdIdx !== -1 && row[leadIdIdx] ? String(row[leadIdIdx]).trim() : "N/A",
                 autofail: autofailIdx !== -1 && row[autofailIdx] ? String(row[autofailIdx]).trim() : "No",
@@ -3639,12 +3503,9 @@ export async function getFeedbackDataForRep(
                 orderNumber: orderIdx !== -1 && row[orderIdx] ? String(row[orderIdx]).trim() : "N/A",
                 disposition: dispositionIdx !== -1 && row[dispositionIdx] ? String(row[dispositionIdx]).trim() : "N/A",
                 callType: callTypeIdx !== -1 && row[callTypeIdx] ? String(row[callTypeIdx]).trim() : "N/A",
-                evaluator: evaluatorIdx !== -1 && row[evaluatorIdx] ? String(row[evaluatorIdx]).trim() : "N/A",
-                cancellationReason: reasonIdx !== -1 && row[reasonIdx] ? String(row[reasonIdx]).trim() : "N/A",
                 recording: recordingUrl,
+                evaluator: evaluatorIdx !== -1 && row[evaluatorIdx] ? String(row[evaluatorIdx]).trim() : "N/A",
                 sheetName: tab,
-                isDisputed: isDisputed,
-                disputeStatus: disputeRaw || (isDisputed ? "Disputed" : "None"),
                 savingsDiscount: savingsDiscountIdx !== -1 && row[savingsDiscountIdx] ? String(row[savingsDiscountIdx]).trim() : "",
                 idTheftProtection: idTheftIdx !== -1 && row[idTheftIdx] ? String(row[idTheftIdx]).trim() : "",
                 teleMedicine: teleMedicineIdx !== -1 && row[teleMedicineIdx] ? String(row[teleMedicineIdx]).trim() : "",
@@ -3679,7 +3540,6 @@ export async function createCoachingReportDoc(
   department: string,
   token: string
 ): Promise<string> {
-  // 1. Create document
   const createRes = await callGoogleAPI(
     "https://docs.googleapis.com/v1/documents",
     {
@@ -3691,40 +3551,34 @@ export async function createCoachingReportDoc(
     },
     token
   );
-  
+
   const docId = createRes.documentId;
   const docUrl = `https://docs.google.com/document/d/${docId}/edit`;
-
-  // 2. Build beautiful text body - Customer Phone & Order Numbers stripped for rep privacy
-  let text = `======================================================================\n`;
-  text += `                     COACHING SESSION REPORT\n`;
-  text += `======================================================================\n\n`;
+  let text = "======================================================================\n";
+  text += "                     COACHING SESSION REPORT\n";
+  text += "======================================================================\n\n";
   text += `Representative: ${repName}\n`;
   text += `Supervisor:     ${supervisorName}\n`;
   text += `Department:     ${department}\n`;
   text += `Date Generated: ${new Date().toLocaleString()}\n`;
   text += `Total Feedback: ${feedbacks.length} entries\n\n`;
-  text += `----------------------------------------------------------------------\n`;
-  text += `EVALUATIONS DETAILS & COMMENTS\n`;
-  text += `----------------------------------------------------------------------\n\n`;
+  text += "----------------------------------------------------------------------\n";
+  text += "EVALUATIONS DETAILS & COMMENTS\n";
+  text += "----------------------------------------------------------------------\n\n";
 
   feedbacks.forEach((f, idx) => {
-    text += `Entry #${idx + 1} (${f.tabName || f.sheetName || "QC Evaluation"})\n`;
+    text += `Entry #${idx + 1}\n`;
     text += `Date:        ${f.date || "N/A"}\n`;
     const isCX = ["clientexperience", "dataentry"].includes(department.toLowerCase().replace(/\s+/g, ""));
-    
+
     if (!isCX) {
       text += `Score:       ${f.score || "N/A"}\n`;
+      text += `Lead ID:     ${f.leadId || "N/A"}\n`;
       text += `Call Type:   ${f.callType || "N/A"}\n`;
-      if (f.disposition && f.disposition !== "N/A") {
-        text += `Disposition: ${f.disposition}\n`;
-      }
+      text += `Disposition: ${f.disposition || "N/A"}\n`;
       text += `Autofail:    ${f.autofail || "No"}\n`;
       text += `AOO:         ${f.aoo || "N/A"}\n`;
-      if (f.cancellationReason && f.cancellationReason !== "N/A") {
-        text += `Reason:      ${f.cancellationReason}\n`;
-      }
-      
+
       const programRatings = [
         ["savingsDiscount", "Savings Discount"],
         ["idTheftProtection", "ID Theft Protection"],
@@ -3734,52 +3588,40 @@ export async function createCoachingReportDoc(
         ["homePro", "Home Pro"],
         ["pets", "Pets"]
       ].filter(p => f[p[0]] && f[p[0]].trim()).map(p => `  * ${p[1]}: ${f[p[0]]}`).join("\n");
-      
-      if (programRatings) {
-        text += `SAVES Ratings:\n${programRatings}\n`;
-      }
+
+      if (programRatings) text += `SAVES Ratings:\n${programRatings}\n`;
     } else {
+      text += `Lead ID:           ${f.leadId || "N/A"}\n`;
+      text += `Customer Name:     ${f.customerName || "N/A"}\n`;
       text += `Reason:            ${f.reason || "N/A"}\n`;
       text += `Resolution:        ${f.resolution || "N/A"}\n`;
       text += `QA Passed:         ${f.qaPassed || "N/A"}\n`;
     }
-    
+
     const feedbackMsg = f.feedbackText || f.qaFeedback || f.comments || "No detailed coaching notes.";
-    text += `\nComments / Feedback:\n${feedbackMsg}\n`;
-    text += `======================================================================\n\n`;
+    text += `\nComments:\n${feedbackMsg}\n`;
+    text += "======================================================================\n\n";
   });
 
-  // 3. Append text to Document
   await callGoogleAPI(
     `https://docs.googleapis.com/v1/documents/${docId}:batchUpdate`,
     {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
-        requests: [
-          {
-            insertText: {
-              text: text,
-              location: { index: 1 }
-            }
-          }
-        ]
+        requests: [{ insertText: { text, location: { index: 1 } } }]
       })
     },
     token
   );
 
-  // 4. Share Document to "anyone with link can view" via Drive API
   try {
     await callGoogleAPI(
       `https://www.googleapis.com/drive/v3/files/${docId}/permissions`,
       {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          role: "reader",
-          type: "anyone"
-        })
+        body: JSON.stringify({ role: "reader", type: "anyone" })
       },
       token
     );
@@ -3800,65 +3642,41 @@ export async function getRepsFromRepList(supervisorName: string, token: string):
     );
 
     const data = await getSheetValues(REFUND_ESCALATION_SHEET_ID, "Rep List!A1:L500", token);
-    if (!data || data.length < 2) {
-      return { success: true, reps: [] };
-    }
+    if (!data || data.length < 2) return { success: true, reps: [] };
 
     const headers = data[0].map(h => String(h || "").trim().toLowerCase());
-    let nameIdx = headers.indexOf("rep name");
-    if (nameIdx === -1) nameIdx = 0;
+    const nameIdx = headers.indexOf("rep name");
+    const supIdx = headers.indexOf("supervisor");
+    const emailIdx = headers.indexOf("email");
+    const corpEmailIdx = headers.indexOf("corporate email");
+    const usernameIdx = headers.indexOf("username");
 
-    let supIdx = headers.indexOf("supervisor");
-    if (supIdx === -1) supIdx = 1;
-
-    // Column C (index 2) is Personal Email in 1BMrFqjehyon1-mDZe5hFZHSXdK6qnlRzkGu8Ecvr3pI Rep List tab
-    let emailIdx = headers.findIndex((h, idx) => idx === 2 || h.includes("personal") || (h.includes("email") && !h.includes("corporate")));
-    if (emailIdx === -1) emailIdx = 2;
-
-    // Column D (index 3) is Corporate Email
-    let corpEmailIdx = headers.findIndex((h, idx) => idx === 3 || h.includes("corporate"));
-    if (corpEmailIdx === -1) corpEmailIdx = 3;
-
-    // Column E (index 4) is Username
-    let usernameIdx = headers.indexOf("username");
-    if (usernameIdx === -1) usernameIdx = 4;
-
-    const allReps: Rep[] = [];
-    const filteredReps: Rep[] = [];
-
+    const reps: Rep[] = [];
     for (let i = 1; i < data.length; i++) {
       const row = data[i];
       if (!row || row.length === 0 || !row[nameIdx]) continue;
 
       const repName = String(row[nameIdx]).trim();
-      const sup = (supIdx !== -1 && row[supIdx]) ? String(row[supIdx]).trim() : "";
+      const sup = supIdx !== -1 ? String(row[supIdx] || "").trim() : "";
+      if (supervisorName && sup.toLowerCase() !== supervisorName.toLowerCase()) continue;
 
-      const corpEmail = (corpEmailIdx !== -1 && row[corpEmailIdx] !== undefined) ? String(row[corpEmailIdx] || "").trim() : "";
-      const personalEmail = (emailIdx !== -1 && row[emailIdx] !== undefined) ? String(row[emailIdx] || "").trim() : "";
-      const username = (usernameIdx !== -1 && row[usernameIdx] !== undefined && row[usernameIdx])
+      const corpEmail = corpEmailIdx !== -1 ? String(row[corpEmailIdx] || "").trim() : "";
+      const personalEmail = emailIdx !== -1 ? String(row[emailIdx] || "").trim() : "";
+      const username = usernameIdx !== -1 && row[usernameIdx]
         ? String(row[usernameIdx]).trim()
         : (corpEmail ? corpEmail.split("@")[0] : repName.toLowerCase().replace(/\s+/g, ""));
 
-      const rep: Rep = {
+      reps.push({
         name: repName,
         email: personalEmail || corpEmail,
-        personalEmail: personalEmail, // Column C Personal Email
+        personalEmail: personalEmail || corpEmail,
         corporateEmail: corpEmail,
         username,
         firstName: repName.split(" ")[0],
         fullName: repName,
         rowIndex: i + 1
-      };
-
-      allReps.push(rep);
-
-      if (!supervisorName || sup.toLowerCase() === supervisorName.toLowerCase()) {
-        filteredReps.push(rep);
-      }
+      });
     }
-
-    // Return supervisor filtered reps if found, otherwise fall back to all reps to ensure complete availability
-    const reps = filteredReps.length > 0 ? filteredReps : allReps;
     return { success: true, reps };
   } catch (err: any) {
     return { success: false, error: err.message || String(err) };
@@ -3882,15 +3700,14 @@ export async function getItTicketsQueueAddresses(token: string): Promise<{ succe
     const emails: string[] = [];
     for (let i = 1; i < data.length; i++) {
       const row = data[i];
-      if (row && row[0]) {
-        emails.push(String(row[0]).trim());
-      }
+      if (row && row[0]) emails.push(String(row[0]).trim());
     }
     return { success: true, emails };
   } catch (err: any) {
     return { success: false, error: err.message || String(err) };
   }
 }
+
 
 export interface PayslipRepData {
   id: string;
@@ -3913,7 +3730,7 @@ export interface PayslipRepData {
   includeBBBReview?: boolean;
   bbbCount?: number;
   rawData?: { [key: string]: any };
-  emailMatchSource?: "Rep List (Exact)" | "Rep List (Fuzzy)" | "Rep Alias" | "Sheet Column" | "Generated Fallback" | "Custom Confirmed";
+  emailMatchSource?: "Rep List (Exact)" | "Rep List (Fuzzy)" | "Sheet Column" | "Generated Fallback" | "Custom Confirmed";
   emailMatchConfidence?: "exact" | "high" | "medium" | "low" | "none";
   matchedRepListName?: string;
 }
@@ -4088,177 +3905,26 @@ export async function getPayslipSheetReps(token: string, selectedTab?: string, c
       console.warn("Could not fetch Rep List for corporate emails:", e);
     }
 
-    // Fetch Rep Alias tab from sheet 1BMrFqjehyon1-mDZe5hFZHSXdK6qnlRzkGu8Ecvr3pI
-    // Column A is Rep Name (official name in Rep List or email), Column B is Alias Name (variation in Payslip sheet)
-    const repAliasEntries: { repName: string; cleanRepName: string; aliasName: string; cleanAliasName: string }[] = [];
-    try {
-      const aliasData = await getSheetValues(REFUND_ESCALATION_SHEET_ID, "Rep Alias!A1:Z500", token);
-      if (aliasData && aliasData.length > 0) {
-        const firstRowA = String(aliasData[0][0] || "").trim().toLowerCase();
-        const firstRowB = String(aliasData[0][1] || "").trim().toLowerCase();
-        const isHeaderRow = (aliasData.length > 1) && (firstRowA.includes("rep") || firstRowA.includes("name") || firstRowB.includes("alias") || firstRowB.includes("name"));
-        const startRow = isHeaderRow ? 1 : 0;
-
-        for (let a = startRow; a < aliasData.length; a++) {
-          const aRow = aliasData[a];
-          if (!aRow) continue;
-          const repName = String(aRow[0] || "").trim();   // Column A: Rep Name
-          const aliasName = String(aRow[1] || "").trim(); // Column B: Alias Name
-          if (repName || aliasName) {
-            repAliasEntries.push({
-              repName: repName,
-              cleanRepName: repName.toLowerCase(),
-              aliasName: aliasName,
-              cleanAliasName: aliasName.toLowerCase()
-            });
-          }
-        }
-      }
-    } catch (e) {
-      console.warn("Could not fetch Rep Alias tab for name matching:", e);
-    }
-
-    // Smart matching function for Rep List / Rep Alias corporate email resolution
+    // Token-based matching function for Rep List corporate email resolution
     const findBestRepListMatch = (targetName: string) => {
       const cleanTarget = targetName.trim().toLowerCase();
-      if (!cleanTarget) {
+      if (!cleanTarget || repListEntries.length === 0) {
         return { email: "", matchedName: "", matchSource: "none" as const, confidence: "none" as const };
       }
 
-      // 1. Direct Exact match in Rep List
-      const exactInRepList = repListEntries.find(e => e.cleanName === cleanTarget);
-      if (exactInRepList) {
+      // 1. Exact match
+      const exact = repListEntries.find(e => e.cleanName === cleanTarget);
+      if (exact) {
         return {
-          email: exactInRepList.email,
-          matchedName: exactInRepList.rawName,
+          email: exact.email,
+          matchedName: exact.rawName,
           matchSource: "Rep List (Exact)" as const,
           confidence: "exact" as const
         };
       }
 
-      // 2. Exact match in Rep Alias tab (check Column B Alias Name or Column A Rep Name)
-      // First check Column B (Alias Name) since targetName comes from Payslip (where aliases appear)
-      let aliasMatch = repAliasEntries.find(a => a.cleanAliasName && a.cleanAliasName === cleanTarget);
-      if (!aliasMatch) {
-        // Fallback check Column A (Rep Name)
-        aliasMatch = repAliasEntries.find(a => a.cleanRepName && a.cleanRepName === cleanTarget);
-      }
-
-      if (aliasMatch) {
-        const officialRepName = aliasMatch.repName || aliasMatch.aliasName;
-        const aliasRepName = aliasMatch.aliasName || aliasMatch.repName;
-
-        // Check if officialRepName or aliasRepName is directly a corporate email
-        if (officialRepName.includes("@")) {
-          return {
-            email: officialRepName,
-            matchedName: officialRepName,
-            matchSource: "Rep Alias" as const,
-            confidence: "exact" as const
-          };
-        }
-        if (aliasRepName.includes("@")) {
-          return {
-            email: aliasRepName,
-            matchedName: aliasRepName,
-            matchSource: "Rep Alias" as const,
-            confidence: "exact" as const
-          };
-        }
-
-        // Search Rep List for officialRepName (Column A from Rep Alias)
-        const cleanOfficial = officialRepName.toLowerCase();
-        const repListMatch = repListEntries.find(e => e.cleanName === cleanOfficial);
-        if (repListMatch) {
-          return {
-            email: repListMatch.email,
-            matchedName: repListMatch.rawName,
-            matchSource: "Rep Alias" as const,
-            confidence: "exact" as const
-          };
-        }
-
-        // Also search Rep List for aliasRepName
-        const cleanAlias = aliasRepName.toLowerCase();
-        const repListMatchAlias = repListEntries.find(e => e.cleanName === cleanAlias);
-        if (repListMatchAlias) {
-          return {
-            email: repListMatchAlias.email,
-            matchedName: repListMatchAlias.rawName,
-            matchSource: "Rep Alias" as const,
-            confidence: "exact" as const
-          };
-        }
-
-        // Fuzzy token match officialRepName against Rep List entries
-        const officialTokens = cleanOfficial.split(/[^a-z0-9]/).filter(Boolean);
-        if (officialTokens.length > 0) {
-          for (const entry of repListEntries) {
-            const entryTokens = entry.tokens;
-            let matchCount = 0;
-            for (const ot of officialTokens) {
-              if (entryTokens.includes(ot)) matchCount++;
-            }
-            if (matchCount > 0 && (matchCount === officialTokens.length || matchCount === entryTokens.length)) {
-              return {
-                email: entry.email,
-                matchedName: entry.rawName,
-                matchSource: "Rep Alias" as const,
-                confidence: "high" as const
-              };
-            }
-          }
-        }
-      }
-
-      // 3. Partial / Tokenized / Substring match in Rep Alias tab
+      // Tokenize target name
       const targetTokens = cleanTarget.split(/[^a-z0-9]/).filter(Boolean);
-      for (const aEntry of repAliasEntries) {
-        const aliasTokens = aEntry.cleanAliasName.split(/[^a-z0-9]/).filter(Boolean);
-        const repTokens = aEntry.cleanRepName.split(/[^a-z0-9]/).filter(Boolean);
-
-        let matchAliasCount = 0;
-        for (const tt of targetTokens) {
-          if (aliasTokens.includes(tt)) matchAliasCount++;
-        }
-        let matchRepCount = 0;
-        for (const tt of targetTokens) {
-          if (repTokens.includes(tt)) matchRepCount++;
-        }
-
-        const isAliasSubMatch = (aliasTokens.length > 0 && (matchAliasCount === aliasTokens.length || matchAliasCount === targetTokens.length)) ||
-                                (aEntry.cleanAliasName && (aEntry.cleanAliasName.includes(cleanTarget) || cleanTarget.includes(aEntry.cleanAliasName)));
-        const isRepSubMatch = (repTokens.length > 0 && (matchRepCount === repTokens.length || matchRepCount === targetTokens.length)) ||
-                              (aEntry.cleanRepName && (aEntry.cleanRepName.includes(cleanTarget) || cleanTarget.includes(aEntry.cleanRepName)));
-
-        if (isAliasSubMatch || isRepSubMatch) {
-          const officialRepName = aEntry.repName || aEntry.aliasName;
-          if (officialRepName.includes("@")) {
-            return {
-              email: officialRepName,
-              matchedName: officialRepName,
-              matchSource: "Rep Alias" as const,
-              confidence: "high" as const
-            };
-          }
-          const cleanOfficial = officialRepName.toLowerCase();
-          const repListMatch = repListEntries.find(e => e.cleanName === cleanOfficial || e.cleanName.includes(cleanOfficial) || cleanOfficial.includes(e.cleanName));
-          if (repListMatch) {
-            return {
-              email: repListMatch.email,
-              matchedName: repListMatch.rawName,
-              matchSource: "Rep Alias" as const,
-              confidence: "high" as const
-            };
-          }
-        }
-      }
-
-      // 4. Tokenized fuzzy fallback on Rep List
-      if (repListEntries.length === 0) {
-        return { email: "", matchedName: "", matchSource: "none" as const, confidence: "none" as const };
-      }
-
       if (targetTokens.length === 0) {
         return { email: "", matchedName: "", matchSource: "none" as const, confidence: "none" as const };
       }
@@ -4289,7 +3955,7 @@ export async function getPayslipSheetReps(token: string, selectedTab?: string, c
         if (targetTokens.length >= 2 && entryTokens.length >= 2 && targetFirst === entryFirst && targetLast === entryLast) {
           score = 95 + (matchingTokenCount / Math.max(targetTokens.length, entryTokens.length)) * 5;
         }
-        // Token coverage: All tokens of entry in target or vice versa
+        // Token coverage: All tokens of entry in target or vice versa (e.g. 2 names vs 3 names like Katherine Smith vs Katherine Ann Smith)
         else if (matchingTokenCount === entryTokens.length || matchingTokenCount === targetTokens.length) {
           score = 88 + (matchingTokenCount / Math.max(targetTokens.length, entryTokens.length)) * 10;
         }
@@ -4443,18 +4109,12 @@ export async function getPayslipSheetReps(token: string, selectedTab?: string, c
   }
 }
 
-/* ==========================================================================
-   CALL QC EVALUATION DISPUTE CENTER API
-   Spreadsheet ID: 1Q8fRKiYxVVDLOtGp70AwpQkchc7Uiow71dJPJWFDyf8
-   Tabs: rawFileDispite1 & Dispute Items
-   ========================================================================== */
+// === QC EVALUATION DISPUTE CENTER ===
 
-export const QC_DISPUTE_SHEET_ID = "1Q8fRKiYxVVDLOtGp70AwpQkchc7Uiow71dJPJWFDyf8";
+export type QCDisputeStatus = "Under Review" | "Approved" | "Reconsidered" | "Denied";
 
-export interface QCDisputeItem {
-  rowIndex?: number;
-  timestamp: string;
-  email: string;
+export interface QCDisputeInput {
+  emailAddress: string;
   agentName: string;
   supervisor: string;
   callDate: string;
@@ -4463,306 +4123,181 @@ export interface QCDisputeItem {
   orderId: string;
   leadId: string;
   disputeExplanation: string;
-  status: "Under review" | "Approved" | "Reconsidered" | "Resolved" | "Denied";
-  explanation?: string;
-  sentNow?: string;
+}
+
+export interface QCDispute extends QCDisputeInput {
+  timestamp: string;
+  status: QCDisputeStatus;
+  resolutionExplanation: string;
+  resolutionEmailContent: string;
+  sentNow: string;
+  resolutionEmailSentTimestamp: string;
+  rowIndex: number;
+}
+
+const QC_DISPUTE_RAW_HEADERS = [
+  "Timestamp", "Email Address", "Agent Name", "Supervisor", "Call Date",
+  "Call Type", "Phone Number", "Order ID", "Lead ID", "Dispute Explanation"
+];
+
+const QC_DISPUTE_ITEM_HEADERS = [
+  ...QC_DISPUTE_RAW_HEADERS,
+  "Status",
+  "Explanation",
+  "Resolution Email Content",
+  "Sent Now",
+  "Resolution Email Sent Timestamp"
+];
+
+async function ensureQCDisputeSheets(token: string): Promise<void> {
+  await Promise.all([
+    ensureSheetAndHeaders(QC_DISPUTE_SHEET_ID, "rawFileDispite1", QC_DISPUTE_RAW_HEADERS, token),
+    ensureSheetAndHeaders(QC_DISPUTE_SHEET_ID, "Dispute Items", QC_DISPUTE_ITEM_HEADERS, token)
+  ]);
+
+  // Keep the supplied workbook schema explicit, including Sent Now in N and
+  // the review-email timestamp in O, without rewriting headers on every poll.
+  const [rawHeader, itemHeader] = await Promise.all([
+    getSheetValues(QC_DISPUTE_SHEET_ID, "rawFileDispite1!A1:J1", token),
+    getSheetValues(QC_DISPUTE_SHEET_ID, "'Dispute Items'!A1:O1", token)
+  ]);
+  const headersMatch = (actual: any[][] | null, expected: string[]) => {
+    return actual && actual[0] && expected.every((header, index) => String(actual[0][index] || "").trim() === header);
+  };
+  const headerUpdates: Promise<any>[] = [];
+  if (!headersMatch(rawHeader, QC_DISPUTE_RAW_HEADERS)) {
+    headerUpdates.push(updateSheetRange(QC_DISPUTE_SHEET_ID, "rawFileDispite1!A1:J1", [QC_DISPUTE_RAW_HEADERS], token));
+  }
+  if (!headersMatch(itemHeader, QC_DISPUTE_ITEM_HEADERS)) {
+    headerUpdates.push(updateSheetRange(QC_DISPUTE_SHEET_ID, "'Dispute Items'!A1:O1", [QC_DISPUTE_ITEM_HEADERS], token));
+  }
+  await Promise.all(headerUpdates);
 }
 
 export async function submitQCDispute(
-  dispute: {
-    email: string;
-    agentName: string;
-    supervisor: string;
-    callDate: string;
-    callType: string;
-    phoneNumber: string;
-    orderId: string;
-    leadId: string;
-    disputeExplanation: string;
-  },
+  input: QCDisputeInput,
   token: string
-): Promise<{ success: boolean; dispute: QCDisputeItem; error?: string }> {
-  try {
-    const rawHeaders = [
-      "Timestamp", "Email Address", "Agent Name", "Supervisor", "Call Date",
-      "Call Type", "Phone Number", "Order ID", "Lead ID", "Dispute Explanation"
-    ];
-    const itemsHeaders = [
-      "Timestamp", "Email Address", "Agent Name", "Supervisor", "Call Date",
-      "Call Type", "Phone Number", "Order ID", "Lead ID", "Dispute Explanation",
-      "Status", "Explanation", "Sent Email Flag", "Resolution Sent Timestamp"
-    ];
+): Promise<QCDispute> {
+  await ensureQCDisputeSheets(token);
+  const timestamp = new Date().toISOString();
+  const rawValues = [
+    timestamp,
+    input.emailAddress.trim(),
+    input.agentName.trim(),
+    input.supervisor.trim(),
+    input.callDate,
+    input.callType,
+    input.phoneNumber.trim(),
+    input.orderId.trim(),
+    input.leadId.trim(),
+    input.disputeExplanation.trim()
+  ];
+  await appendSheetRow(QC_DISPUTE_SHEET_ID, "rawFileDispite1", rawValues, token);
+  await appendSheetRow(
+    QC_DISPUTE_SHEET_ID,
+    "Dispute Items",
+    [...rawValues, "Under Review", "", "", "No", ""],
+    token
+  );
 
-    await ensureSheetAndHeaders(QC_DISPUTE_SHEET_ID, "rawFileDispute1", rawHeaders, token);
-    await ensureSheetAndHeaders(QC_DISPUTE_SHEET_ID, "Dispute Items", itemsHeaders, token);
-
-    const timestamp = new Date().toLocaleString("en-US", { timeZone: "America/New_York" }) + " EST";
-
-    const rawRow = [
-      timestamp,
-      dispute.email,
-      dispute.agentName,
-      dispute.supervisor,
-      dispute.callDate,
-      dispute.callType,
-      dispute.phoneNumber,
-      dispute.orderId,
-      dispute.leadId,
-      dispute.disputeExplanation
-    ];
-
-    const itemsRow = [
-      timestamp,
-      dispute.email,
-      dispute.agentName,
-      dispute.supervisor,
-      dispute.callDate,
-      dispute.callType,
-      dispute.phoneNumber,
-      dispute.orderId,
-      dispute.leadId,
-      dispute.disputeExplanation,
-      "Under review", // K: Status
-      "",             // L: Explanation
-      "No",           // M: Sent Email Flag (Yes/No)
-      ""              // N: Resolution Sent Timestamp
-    ];
-
-    await appendSheetRow(QC_DISPUTE_SHEET_ID, "rawFileDispute1", rawRow, token);
-    await appendSheetRow(QC_DISPUTE_SHEET_ID, "Dispute Items", itemsRow, token);
-
-    const disputeObj: QCDisputeItem = {
-      timestamp,
-      email: dispute.email,
-      agentName: dispute.agentName,
-      supervisor: dispute.supervisor,
-      callDate: dispute.callDate,
-      callType: dispute.callType,
-      phoneNumber: dispute.phoneNumber,
-      orderId: dispute.orderId,
-      leadId: dispute.leadId,
-      disputeExplanation: dispute.disputeExplanation,
-      status: "Under review",
-      explanation: "",
-      sentNow: ""
-    };
-
-    return { success: true, dispute: disputeObj };
-  } catch (err: any) {
-    console.error("Failed to submit QC Dispute:", err);
-    return { success: false, dispute: null as any, error: err.message || String(err) };
-  }
+  return {
+    ...input,
+    timestamp,
+    status: "Under Review",
+    resolutionExplanation: "",
+    resolutionEmailContent: "",
+    sentNow: "No",
+    resolutionEmailSentTimestamp: "",
+    rowIndex: -1
+  };
 }
 
-export async function getQCDisputes(token: string): Promise<QCDisputeItem[]> {
-  try {
-    const itemsHeaders = [
-      "Timestamp", "Email Address", "Agent Name", "Supervisor", "Call Date",
-      "Call Type", "Phone Number", "Order ID", "Lead ID", "Dispute Explanation",
-      "Status", "Explanation", "Sent Email Flag", "Resolution Sent Timestamp"
-    ];
-    await ensureSheetAndHeaders(QC_DISPUTE_SHEET_ID, "Dispute Items", itemsHeaders, token);
+export async function getQCDisputes(token: string): Promise<QCDispute[]> {
+  await ensureQCDisputeSheets(token);
+  const data = await getSheetValues(QC_DISPUTE_SHEET_ID, "'Dispute Items'!A1:O2000", token);
+  if (!data || data.length < 2) return [];
 
-    const data = await getSheetValues(QC_DISPUTE_SHEET_ID, "Dispute Items!A1:N1000", token);
-    if (!data || data.length < 2) {
-      let rawData = await getSheetValues(QC_DISPUTE_SHEET_ID, "rawFileDispute1!A1:J1000", token);
-      if (!rawData || rawData.length < 2) {
-        rawData = await getSheetValues(QC_DISPUTE_SHEET_ID, "rawFileDispite1!A1:J1000", token);
-      }
-      if (!rawData || rawData.length < 2) return [];
+  const disputes: QCDispute[] = [];
+  for (let i = 1; i < data.length; i++) {
+    const row = data[i] || [];
+    if (!row[0] || !row[2]) continue;
 
-      const fallbackList: QCDisputeItem[] = [];
-      for (let i = 1; i < rawData.length; i++) {
-        const row = rawData[i];
-        if (!row || row.length === 0) continue;
-        fallbackList.push({
-          rowIndex: i + 1,
-          timestamp: String(row[0] || ""),
-          email: String(row[1] || ""),
-          agentName: String(row[2] || ""),
-          supervisor: String(row[3] || ""),
-          callDate: String(row[4] || ""),
-          callType: String(row[5] || ""),
-          phoneNumber: String(row[6] || ""),
-          orderId: String(row[7] || ""),
-          leadId: String(row[8] || ""),
-          disputeExplanation: String(row[9] || ""),
-          status: "Under review",
-          explanation: "",
-          sentNow: ""
-        });
-      }
-      return fallbackList.reverse();
-    }
+    const rawStatus = String(row[10] || "Under Review").trim();
+    const status: QCDisputeStatus = ["Approved", "Reconsidered", "Denied"].includes(rawStatus)
+      ? rawStatus as QCDisputeStatus
+      : "Under Review";
+    const legacySentNow = /^(yes|no)$/i.test(String(row[12] || "").trim()) && !String(row[13] || "").trim();
 
-    const disputes: QCDisputeItem[] = [];
-    for (let i = 1; i < data.length; i++) {
-      const row = data[i];
-      if (!row || row.length === 0) continue;
-      const ts = String(row[0] || "");
-      if (!ts && !row[2]) continue;
-
-      const rawStatus = String(row[10] || "Under review").trim();
-      let status: "Under review" | "Approved" | "Reconsidered" | "Resolved" | "Denied" = "Under review";
-      const lowerS = rawStatus.toLowerCase();
-      if (lowerS.includes("approve")) status = "Approved";
-      else if (lowerS.includes("reconsider")) status = "Reconsidered";
-      else if (lowerS.includes("resolv")) status = "Resolved";
-      else if (lowerS.includes("deni") || lowerS.includes("deny") || lowerS.includes("denied")) status = "Denied";
-      else status = "Under review";
-
-      disputes.push({
-        rowIndex: i + 1,
-        timestamp: ts,
-        email: String(row[1] || ""),
-        agentName: String(row[2] || ""),
-        supervisor: String(row[3] || ""),
-        callDate: String(row[4] || ""),
-        callType: String(row[5] || ""),
-        phoneNumber: String(row[6] || ""),
-        orderId: String(row[7] || ""),
-        leadId: String(row[8] || ""),
-        disputeExplanation: String(row[9] || ""),
-        status,
-        explanation: String(row[11] || ""),
-        sentNow: String(row[13] || row[14] || row[12] || "")
-      });
-    }
-
-    return disputes.reverse();
-  } catch (err) {
-    console.error("Failed to fetch QC Disputes:", err);
-    return [];
+    disputes.push({
+      timestamp: String(row[0] || ""),
+      emailAddress: String(row[1] || ""),
+      agentName: String(row[2] || ""),
+      supervisor: String(row[3] || ""),
+      callDate: String(row[4] || ""),
+      callType: String(row[5] || ""),
+      phoneNumber: String(row[6] || ""),
+      orderId: String(row[7] || ""),
+      leadId: String(row[8] || ""),
+      disputeExplanation: String(row[9] || ""),
+      status,
+      resolutionExplanation: String(row[11] || ""),
+      resolutionEmailContent: legacySentNow ? "" : String(row[12] || ""),
+      sentNow: legacySentNow ? String(row[12] || "No") : String(row[13] || "No"),
+      resolutionEmailSentTimestamp: legacySentNow ? String(row[13] || row[14] || "") : String(row[14] || ""),
+      rowIndex: i + 1
+    });
   }
+
+  return disputes.reverse();
 }
 
-export function getReviewEmailSentTimestamp(date: Date = new Date()): string {
-  const formatter = new Intl.DateTimeFormat("en-US", {
-    timeZone: "America/New_York",
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-    hour: "2-digit",
-    minute: "2-digit",
-    second: "2-digit",
-    hour12: false,
+function formatQCReviewSentTimestamp(date: Date): string {
+  const pad = (value: number) => String(value).padStart(2, "0");
+  return `Review Email Sent - ${pad(date.getMonth() + 1)}/${pad(date.getDate())}/${date.getFullYear()} ${pad(date.getHours())}:${pad(date.getMinutes())}:${pad(date.getSeconds())}`;
+}
+
+export async function resolveQCDispute(
+  rowIndex: number,
+  status: Exclude<QCDisputeStatus, "Under Review">,
+  explanation: string,
+  resolutionEmailContent: string,
+  emailWasSent: boolean,
+  resolverEmail: string,
+  token: string
+): Promise<string> {
+  if (!Number.isInteger(rowIndex) || rowIndex < 2) {
+    throw new Error("Invalid dispute row selected.");
+  }
+
+  const normalizedResolverEmail = resolverEmail.trim().toLowerCase();
+  const supervisors = await getSupervisorsDetailed(token);
+  const resolver = supervisors.find(item => item.email.trim().toLowerCase() === normalizedResolverEmail);
+  if (!resolver?.canResolveQCDisputes) {
+    throw new Error("QC Dispute resolution access is required for this action.");
+  }
+
+  const sentTimestamp = emailWasSent ? formatQCReviewSentTimestamp(new Date()) : "";
+  await updateSheetRange(
+    QC_DISPUTE_SHEET_ID,
+    `'Dispute Items'!K${rowIndex}:O${rowIndex}`,
+    [[status, explanation.trim(), resolutionEmailContent.trim(), emailWasSent ? "Yes" : "No", sentTimestamp]],
+    token
+  );
+  return sentTimestamp;
+}
+
+export async function getRefundEscalationEmails(token: string): Promise<string[]> {
+  const data = await getSheetValues(REFUND_ESCALATION_EMAILS, "B2:B", token);
+  if (data === null) {
+    throw new Error("Unable to load REFUND_ESCALATION_EMAILS for dispute CC delivery.");
+  }
+
+  const uniqueEmails = new Set<string>();
+  data.forEach(row => {
+    const email = String(row?.[0] || "").trim().toLowerCase();
+    if (/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+      uniqueEmails.add(email);
+    }
   });
-  const parts = formatter.formatToParts(date);
-  const getPart = (type: string) => parts.find(p => p.type === type)?.value || "00";
-  let hour = getPart("hour");
-  if (hour === "24") hour = "00";
-  const month = getPart("month");
-  const day = getPart("day");
-  const year = getPart("year");
-  const minute = getPart("minute");
-  const second = getPart("second");
-
-  return `Review Email Sent - ${month}/${day}/${year} ${hour}:${minute}:${second}`;
+  return Array.from(uniqueEmails);
 }
-
-export async function updateQCDisputeResolution(
-  params: {
-    rowIndex: number;
-    status: "Approved" | "Reconsidered" | "Resolved" | "Denied" | "Under review";
-    explanation: string;
-    sentNow?: string;
-  },
-  token: string
-): Promise<{ success: boolean; error?: string }> {
-  try {
-    const sentTs = params.sentNow || getReviewEmailSentTimestamp();
-    // Column K (Status), L (Explanation), M (Sent Email Flag - Yes), N (Resolution Email Sent Timestamp)
-    await updateSheetRange(
-      QC_DISPUTE_SHEET_ID,
-      `Dispute Items!K${params.rowIndex}:N${params.rowIndex}`,
-      [[params.status, params.explanation, "Yes", sentTs]],
-      token
-    );
-    return { success: true };
-  } catch (err: any) {
-    console.error("Failed to update dispute resolution:", err);
-    return { success: false, error: err.message || String(err) };
-  }
-}
-
-/* ==========================================================================
-   CALL DISPUTE CC LIST API
-   Spreadsheet ID: 1BMrFqjehyon1-mDZe5hFZHSXdK6qnlRzkGu8Ecvr3pI
-   Tab: Call Dispute CC
-   Column A: Name | Column B: Email Address
-   ========================================================================== */
-
-export interface CallDisputeCCItem {
-  name: string;
-  email: string;
-}
-
-export async function getCallDisputeCCList(token: string): Promise<CallDisputeCCItem[]> {
-  try {
-    await ensureSheetAndHeaders(
-      REFUND_ESCALATION_SHEET_ID,
-      "Call Dispute CC",
-      ["Name", "Email Address"],
-      token
-    );
-
-    const data = await getSheetValues(REFUND_ESCALATION_SHEET_ID, "Call Dispute CC!A1:B100", token);
-    const defaultList: CallDisputeCCItem[] = [
-      { name: "Yenesome Samuel", email: "yenesome.samuel@agmarketingflorida.com" },
-      { name: "Luis Centeno", email: "lcenteno@agmarketingflorida.com" },
-      { name: "Fritz", email: "fritz@agmarketingflorida.com" },
-      { name: "Gabriela Sequeira", email: "gabriela.sequeira@agmarketingflorida.com" },
-      { name: "Lucia Kavana", email: "lucia.kavana@agmarketingflorida.com" },
-      { name: "Maria Cano", email: "mcano@agmarketingflorida.com" },
-      { name: "Sergio Larios", email: "slarios@agmarketingflorida.com" },
-      { name: "Carlos Garcia", email: "carlos.garcia@agmarketingflorida.com" }
-    ];
-
-    if (!data || data.length < 2) {
-      return defaultList;
-    }
-
-    const ccList: CallDisputeCCItem[] = [];
-    for (let i = 1; i < data.length; i++) {
-      const name = String(data[i][0] || "").trim();
-      const email = String(data[i][1] || "").trim();
-      if (name || email) {
-        ccList.push({ name: name || email, email: email || name });
-      }
-    }
-    return ccList.length > 0 ? ccList : defaultList;
-  } catch (err) {
-    console.warn("Could not fetch Call Dispute CC list:", err);
-    return [];
-  }
-}
-
-export async function saveCallDisputeCCList(
-  list: CallDisputeCCItem[],
-  token: string
-): Promise<void> {
-  try {
-    await ensureSheetAndHeaders(
-      REFUND_ESCALATION_SHEET_ID,
-      "Call Dispute CC",
-      ["Name", "Email Address"],
-      token
-    );
-
-    const blankRows = Array.from({ length: 100 }, () => ["", ""]);
-    await updateSheetRange(REFUND_ESCALATION_SHEET_ID, "Call Dispute CC!A2:B101", blankRows, token);
-
-    const rows = list.map(item => [item.name.trim(), item.email.trim().toLowerCase()]);
-    if (rows.length > 0) {
-      await updateSheetRange(REFUND_ESCALATION_SHEET_ID, `Call Dispute CC!A2:B${rows.length + 1}`, rows, token);
-    }
-  } catch (err) {
-    console.error("Failed to save Call Dispute CC list:", err);
-    throw err;
-  }
-}
-
-
-
-
-

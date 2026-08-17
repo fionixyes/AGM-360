@@ -21,8 +21,7 @@ import {
   AlertCircle,
   Coffee,
   Utensils,
-  Play,
-  ExternalLink
+  Play
 } from "lucide-react";
 
 interface CSSchedule2026Props {
@@ -47,9 +46,6 @@ function parseCountry(countryStr: string) {
   }
   if (cleanCode === "PH" || norm.includes("PH") || norm.includes("PHILIPPINES") || norm.includes("PHIL")) {
     return { name: "Philippines", flag: "🇵🇭" };
-  }
-  if (cleanCode === "NI" || cleanCode === "NIC" || norm.includes("NICARAGUA") || norm.includes("NICARAGUAN")) {
-    return { name: "Nicaragua", flag: "🇳🇮" };
   }
   
   // Extra mapping resilience for common countries
@@ -1394,8 +1390,6 @@ export default function CSSchedule2026({ token, onAlert }: CSSchedule2026Props) 
 
         </div>
       )}
-
-
 
     </div>
   );

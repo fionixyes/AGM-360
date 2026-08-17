@@ -18,6 +18,7 @@ export default function SupervisorsManagement({ token, onAlert }: SupervisorsMan
   const [newSignature, setNewSignature] = useState("");
   const [newSignatureImage, setNewSignatureImage] = useState<string>("");
   const [newCanAccessPayslip, setNewCanAccessPayslip] = useState<boolean>(false);
+  const [newCanResolveQCDisputes, setNewCanResolveQCDisputes] = useState<boolean>(false);
   const [regLoading, setRegLoading] = useState(false);
 
   // Edit state
@@ -27,10 +28,20 @@ export default function SupervisorsManagement({ token, onAlert }: SupervisorsMan
   const [editSignature, setEditSignature] = useState("");
   const [editSignatureImage, setEditSignatureImage] = useState<string>("");
   const [editCanAccessPayslip, setEditCanAccessPayslip] = useState<boolean>(false);
+  const [editCanResolveQCDisputes, setEditCanResolveQCDisputes] = useState<boolean>(false);
   const [editLoading, setEditLoading] = useState(false);
 
   // The Primary Administrator who cannot be deleted or have their email edited
   const PRIMARY_ADMIN_EMAIL = "yenesome.samuel@agmarketingflorida.com";
+
+  const fileToBase64 = (file: File): Promise<string> => {
+    return new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.readAsDataURL(file);
+      reader.onload = () => resolve(reader.result as string);
+      reader.onerror = error => reject(error);
+    });
+  };
 
   const fetchAdmins = async () => {
     setLoading(true);
@@ -48,48 +59,6 @@ export default function SupervisorsManagement({ token, onAlert }: SupervisorsMan
   useEffect(() => {
     fetchAdmins();
   }, [token]);
-
-  // Helper to compress uploaded image signatures so base64 strings stay under 45k chars for Google Sheets
-  const compressSignatureImage = (file: File): Promise<string> => {
-    return new Promise((resolve) => {
-      const reader = new FileReader();
-      reader.onload = (evt) => {
-        const img = new Image();
-        img.onload = () => {
-          const maxWidth = 350;
-          const maxHeight = 120;
-          let width = img.width;
-          let height = img.height;
-
-          if (width > maxWidth) {
-            height = Math.round((height * maxWidth) / width);
-            width = maxWidth;
-          }
-          if (height > maxHeight) {
-            width = Math.round((width * maxHeight) / height);
-            height = maxHeight;
-          }
-
-          const canvas = document.createElement("canvas");
-          canvas.width = width;
-          canvas.height = height;
-          const ctx = canvas.getContext("2d");
-          if (!ctx) {
-            resolve((evt.target?.result as string) || "");
-            return;
-          }
-          ctx.fillStyle = "#ffffff";
-          ctx.fillRect(0, 0, width, height);
-          ctx.drawImage(img, 0, 0, width, height);
-          resolve(canvas.toDataURL("image/jpeg", 0.75));
-        };
-        img.onerror = () => resolve((evt.target?.result as string) || "");
-        img.src = evt.target?.result as string;
-      };
-      reader.onerror = () => resolve("");
-      reader.readAsDataURL(file);
-    });
-  };
 
   const handleAddAdmin = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -114,12 +83,17 @@ export default function SupervisorsManagement({ token, onAlert }: SupervisorsMan
         throw new Error(`An administrator with the email "${email}" is already registered.`);
       }
 
-      const isOwner = email === PRIMARY_ADMIN_EMAIL.toLowerCase();
-      const canAccessPayslip = isOwner ? true : newCanAccessPayslip;
+      // Default access for Maria Cano, Diego Abud, and System Owner
+      const isDefaultPayslip = 
+        email === "mcano@agmarketingflorida.com" || 
+        email === "diego@agmarketingflorida.com" || 
+        email === PRIMARY_ADMIN_EMAIL.toLowerCase();
+
+      const canAccessPayslip = newCanAccessPayslip || isDefaultPayslip;
 
       const updatedList: SupervisorDetailed[] = [
         ...admins, 
-        { name, email, password, signature, signatureImage: newSignatureImage, canAccessPayslip }
+        { name, email, password, signature, signatureImage: newSignatureImage, canAccessPayslip, canResolveQCDisputes: newCanResolveQCDisputes }
       ];
       await saveSupervisorsList(updatedList, token);
 
@@ -129,6 +103,7 @@ export default function SupervisorsManagement({ token, onAlert }: SupervisorsMan
       setNewSignature("");
       setNewSignatureImage("");
       setNewCanAccessPayslip(false);
+      setNewCanResolveQCDisputes(false);
       onAlert(`Administrator "${name}" registered successfully!`, "success");
       await fetchAdmins();
     } catch (err: any) {
@@ -145,6 +120,7 @@ export default function SupervisorsManagement({ token, onAlert }: SupervisorsMan
     setEditSignature(admin.signature || "");
     setEditSignatureImage(admin.signatureImage || "");
     setEditCanAccessPayslip(admin.canAccessPayslip || false);
+    setEditCanResolveQCDisputes(admin.canResolveQCDisputes || false);
   };
 
   const handleUpdateAdmin = async (e: React.FormEvent) => {
@@ -170,7 +146,8 @@ export default function SupervisorsManagement({ token, onAlert }: SupervisorsMan
             password: password || "agm360",
             signature,
             signatureImage: editSignatureImage,
-            canAccessPayslip: editCanAccessPayslip
+            canAccessPayslip: editCanAccessPayslip,
+            canResolveQCDisputes: editCanResolveQCDisputes
           };
         }
         return admin;
@@ -210,24 +187,22 @@ export default function SupervisorsManagement({ token, onAlert }: SupervisorsMan
     }
   };
 
-  const handleToggleQCSupervisor = async (targetAdmin: SupervisorDetailed) => {
-    const nextQC = !targetAdmin.isQCSupervisor;
+  const handleToggleQCDisputeAccess = async (targetAdmin: SupervisorDetailed) => {
+    const nextAccess = !targetAdmin.canResolveQCDisputes;
     setLoading(true);
     try {
-      const updatedList = admins.map(admin => {
-        if (admin.email.toLowerCase() === targetAdmin.email.toLowerCase()) {
-          return { ...admin, isQCSupervisor: nextQC };
-        }
-        return admin;
-      });
+      const updatedList = admins.map(admin => admin.email.toLowerCase() === targetAdmin.email.toLowerCase()
+        ? { ...admin, canResolveQCDisputes: nextAccess }
+        : admin
+      );
       await saveSupervisorsList(updatedList, token);
       onAlert(
-        `QC Supervisor privilege for "${targetAdmin.name}" has been ${nextQC ? "GRANTED" : "REVOKED"}.`,
-        nextQC ? "success" : "info"
+        `QC Dispute resolution access for "${targetAdmin.name}" has been ${nextAccess ? "GRANTED" : "REVOKED"}.`,
+        nextAccess ? "success" : "info"
       );
       await fetchAdmins();
     } catch (err: any) {
-      onAlert("Failed to update QC Supervisor privilege: " + err.message, "error");
+      onAlert("Failed to update QC Dispute access: " + err.message, "error");
     } finally {
       setLoading(false);
     }
@@ -273,7 +248,7 @@ export default function SupervisorsManagement({ token, onAlert }: SupervisorsMan
             <i className="fas fa-user-shield text-rose-600" /> Admin & Supervisor Registry
           </h2>
           <p className="text-xs text-slate-400 mt-1">
-            Exclusive System Authority: Manage credentials, upload image signatures, and control Payslip Generator access privileges.
+            Exclusive System Authority: Manage credentials, signatures, Payslip access, and QC Dispute resolution privileges.
           </p>
         </div>
         <button
@@ -345,10 +320,7 @@ export default function SupervisorsManagement({ token, onAlert }: SupervisorsMan
                   accept="image/*"
                   onChange={async (e) => {
                     const file = e.target.files?.[0];
-                    if (file) {
-                      const compressed = await compressSignatureImage(file);
-                      setNewSignatureImage(compressed);
-                    }
+                    if (file) setNewSignatureImage(await fileToBase64(file));
                   }}
                   className="text-xs text-slate-500 file:mr-2 file:py-1 file:px-2.5 file:rounded-lg file:border-0 file:text-[11px] file:font-extrabold file:bg-rose-50 file:text-rose-700 dark:file:bg-rose-950 dark:file:text-rose-300 hover:file:bg-rose-100 cursor-pointer w-full"
                 />
@@ -372,6 +344,21 @@ export default function SupervisorsManagement({ token, onAlert }: SupervisorsMan
                 </span>
               </label>
               <span className="text-[10px] text-slate-400">Allows generating & sending employee payslips</span>
+            </div>
+
+            <div className="flex flex-col justify-center gap-1 bg-white dark:bg-slate-900 border-2 border-slate-200 dark:border-slate-800 rounded-xl p-3">
+              <label className="flex items-center gap-2 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={newCanResolveQCDisputes}
+                  onChange={e => setNewCanResolveQCDisputes(e.target.checked)}
+                  className="w-4 h-4 text-rose-600 rounded focus:ring-rose-500"
+                />
+                <span className="text-xs font-extrabold text-slate-800 dark:text-slate-200">
+                  <i className="fas fa-gavel text-violet-600 mr-1" /> Grant QC Dispute Resolution Access
+                </span>
+              </label>
+              <span className="text-[10px] text-slate-400">Allows approving, reconsidering, or denying disputes</span>
             </div>
           </div>
 
@@ -431,10 +418,7 @@ export default function SupervisorsManagement({ token, onAlert }: SupervisorsMan
                   accept="image/*"
                   onChange={async (e) => {
                     const file = e.target.files?.[0];
-                    if (file) {
-                      const compressed = await compressSignatureImage(file);
-                      setEditSignatureImage(compressed);
-                    }
+                    if (file) setEditSignatureImage(await fileToBase64(file));
                   }}
                   className="text-xs text-slate-500 file:mr-2 file:py-1 file:px-2.5 file:rounded-lg file:border-0 file:text-[11px] file:font-extrabold file:bg-rose-100 file:text-rose-800 dark:file:bg-rose-900 dark:file:text-rose-200 hover:file:bg-rose-200 cursor-pointer w-full"
                 />
@@ -468,6 +452,21 @@ export default function SupervisorsManagement({ token, onAlert }: SupervisorsMan
                 </span>
               </label>
               <span className="text-[10px] text-slate-400">Controls access to Payslip Generator tools</span>
+            </div>
+
+            <div className="flex flex-col justify-center gap-1 bg-white dark:bg-slate-900 border-2 border-rose-200 dark:border-rose-900 rounded-xl p-3">
+              <label className="flex items-center gap-2 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={editCanResolveQCDisputes}
+                  onChange={e => setEditCanResolveQCDisputes(e.target.checked)}
+                  className="w-4 h-4 text-rose-600 rounded focus:ring-rose-500"
+                />
+                <span className="text-xs font-extrabold text-slate-800 dark:text-slate-200">
+                  <i className="fas fa-gavel text-violet-600 mr-1" /> Grant QC Dispute Resolution Access
+                </span>
+              </label>
+              <span className="text-[10px] text-slate-400">Controls approve, reconsider, and deny actions</span>
             </div>
           </div>
 
@@ -525,7 +524,7 @@ export default function SupervisorsManagement({ token, onAlert }: SupervisorsMan
                 <th className="p-3.5">Email Address</th>
                 <th className="p-3.5">Signature Tag / Image</th>
                 <th className="p-3.5">Payslip Access</th>
-                <th className="p-3.5">QC Evaluator</th>
+                <th className="p-3.5">QC Disputes</th>
                 <th className="p-3.5">Privilege Tag</th>
                 <th className="p-3.5 text-right pr-4">Commands</th>
               </tr>
@@ -586,13 +585,13 @@ export default function SupervisorsManagement({ token, onAlert }: SupervisorsMan
                       )}
                     </td>
                     <td className="p-3.5">
-                      {admin.isQCSupervisor ? (
-                        <span className="bg-purple-100 dark:bg-purple-950/80 text-purple-800 dark:text-purple-300 px-2.5 py-1 rounded-full text-[9px] tracking-wider uppercase border border-purple-200 dark:border-purple-900 font-black flex items-center gap-1 w-max shadow-2xs">
-                          <i className="fas fa-gavel text-purple-600 text-[10px]" /> QC SUPERVISOR
+                      {admin.canResolveQCDisputes ? (
+                        <span className="bg-violet-100 dark:bg-violet-950/80 text-violet-800 dark:text-violet-300 px-2.5 py-1 rounded-full text-[9px] tracking-wider uppercase border border-violet-200 dark:border-violet-900 font-black flex items-center gap-1 w-max">
+                          <i className="fas fa-gavel text-[10px]" /> QC RESOLVER
                         </span>
                       ) : (
                         <span className="bg-slate-100 dark:bg-slate-900 text-slate-500 dark:text-slate-400 px-2.5 py-1 rounded-full text-[9px] tracking-wider uppercase border border-slate-200 dark:border-slate-800 font-bold flex items-center gap-1 w-max">
-                          <i className="fas fa-user text-[10px]" /> STANDARD
+                          <i className="fas fa-eye text-[10px]" /> VIEW ONLY
                         </span>
                       )}
                     </td>
@@ -623,16 +622,16 @@ export default function SupervisorsManagement({ token, onAlert }: SupervisorsMan
                         </button>
 
                         <button
-                          onClick={() => handleToggleQCSupervisor(admin)}
-                          title={admin.isQCSupervisor ? "Revoke QC Supervisor Privilege" : "Grant QC Supervisor Privilege"}
+                          onClick={() => handleToggleQCDisputeAccess(admin)}
+                          title={admin.canResolveQCDisputes ? "Revoke QC Dispute Resolution" : "Grant QC Dispute Resolution"}
                           className={`p-1 px-2.5 border rounded-lg text-xs font-bold transition-colors cursor-pointer flex items-center gap-1 ${
-                            admin.isQCSupervisor
-                              ? "bg-purple-100 dark:bg-purple-950/50 border-purple-300 text-purple-900 hover:bg-purple-200 dark:text-purple-200"
-                              : "bg-slate-100 dark:bg-slate-800 border-slate-200 text-slate-700 hover:bg-slate-200 dark:text-slate-300"
+                            admin.canResolveQCDisputes
+                              ? "bg-amber-50 dark:bg-amber-950/30 border-amber-200 text-amber-800 dark:text-amber-300"
+                              : "bg-violet-50 dark:bg-violet-950/30 border-violet-200 text-violet-700 dark:text-violet-300"
                           }`}
                         >
-                          <i className={`fas ${admin.isQCSupervisor ? "fa-gavel" : "fa-user-shield"} text-[10px]`} />
-                          {admin.isQCSupervisor ? "QC Privileged" : "Make QC Sup"}
+                          <i className={`fas ${admin.canResolveQCDisputes ? "fa-user-lock" : "fa-gavel"} text-[10px]`} />
+                          {admin.canResolveQCDisputes ? "Revoke QC" : "Grant QC"}
                         </button>
 
                         <button

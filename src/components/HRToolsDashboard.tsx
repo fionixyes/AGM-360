@@ -44,6 +44,7 @@ import {
 } from "../utils/hrTemplates";
 import { translations, Language } from "../utils/translations";
 import { PayslipGenerator } from "./PayslipGenerator";
+import QCDisputeCenter from "./QCDisputeCenter";
 
 interface HRToolsDashboardProps {
   token: string;
@@ -51,11 +52,10 @@ interface HRToolsDashboardProps {
   supervisorEmail: string;
   onAlert: (msg: string, type: "success" | "error" | "info") => void;
   lang?: Language;
-  canAccessPayslip?: boolean;
 }
 
-export default function HRToolsDashboard({ token, supervisorName, supervisorEmail, onAlert, lang = "en", canAccessPayslip }: HRToolsDashboardProps) {
-  const [activeTab, setActiveTab] = useState<"disciplinary" | "termination" | "payslipGen" | "payslip" | "itTicket" | "blank" | "coaching" | "manageReps" | "settings" | "history">("disciplinary");
+export default function HRToolsDashboard({ token, supervisorName, supervisorEmail, onAlert, lang = "en" }: HRToolsDashboardProps) {
+  const [activeTab, setActiveTab] = useState<"disciplinary" | "termination" | "payslipGen" | "payslip" | "itTicket" | "blank" | "coaching" | "qcDisputes" | "manageReps" | "settings" | "history">("disciplinary");
   const [loading, setLoading] = useState(false);
   
   const audioRef = useRef<HTMLAudioElement | null>(null);
@@ -281,30 +281,6 @@ export default function HRToolsDashboard({ token, supervisorName, supervisorEmai
   const [aiAooError, setAiAooError] = useState<string | null>(null);
 
   // Coaching Email Form States
-  // Helper to detect if a feedback entry is disputed or appealed
-  const isFeedbackDisputed = (f: any) => {
-    if (!f) return false;
-    const text = (
-      (f.feedbackText || "") + " " +
-      (f.qaFeedback || "") + " " +
-      (f.comments || "") + " " +
-      (f.disposition || "") + " " +
-      (f.qaPassed || "") + " " +
-      (f.reason || "")
-    ).toLowerCase();
-
-    return (
-      f.isDisputed === true ||
-      f.disputeStatus === "Disputed" ||
-      text.includes("disput") ||
-      text.includes("appeal") ||
-      text.includes("reconsider") ||
-      text.includes("contest") ||
-      text.includes("incorrect") ||
-      text.includes("audit pending")
-    );
-  };
-
   const [coachingToEmail, setCoachingToEmail] = useState("");
   const [coachingCcEmail, setCoachingCcEmail] = useState("");
   const [newCoachingCcInput, setNewCoachingCcInput] = useState("");
@@ -377,13 +353,27 @@ export default function HRToolsDashboard({ token, supervisorName, supervisorEmai
     if (!token) return;
     setLoading(true);
     try {
-      // 1. Load active reps
-      const repsRes = await getRepsForSupervisor(supervisorName, token);
+      // Load both representative sources immediately. QA assignments live in
+      // "Rep List", while REPS_USERS remains a fallback for active accounts.
+      const [repsRes, termRepsRes] = await Promise.all([
+        getRepsForSupervisor(supervisorName, token),
+        getRepsFromRepList(supervisorName, token)
+      ]);
       if (repsRes.success && repsRes.reps) {
         setReps(repsRes.reps);
         // Default select all in bulk menus
         setPayslipSelectedIndices(repsRes.reps.map((_, i) => i));
         setBlankSelectedIndices(repsRes.reps.map((_, i) => i));
+      }
+      if (termRepsRes.success && termRepsRes.reps) {
+        setTermReps(termRepsRes.reps);
+      }
+
+      if (!repsRes.success && !termRepsRes.success) {
+        console.warn("Failed to load representative directories", {
+          repsUsers: repsRes.error,
+          repList: termRepsRes.error
+        });
       }
 
       // 2. Load termination reasons
@@ -411,12 +401,6 @@ export default function HRToolsDashboard({ token, supervisorName, supervisorEmai
         termination: savedCCTermination.emails || [],
         coaching: savedCCCoaching.emails || []
       });
-
-      // Load Rep List for termination letter
-      const termRepsRes = await getRepsFromRepList(supervisorName, token);
-      if (termRepsRes.success && termRepsRes.reps) {
-        setTermReps(termRepsRes.reps);
-      }
 
       // Load IT Queue Address
       const queueRes = await getItTicketsQueueAddresses(token);
@@ -491,8 +475,8 @@ export default function HRToolsDashboard({ token, supervisorName, supervisorEmai
   // === COACHING TOOL HANDLERS ===
 
   const getCoachingSelectedRep = () => {
-    if (coachingRepIdx === "" || !reps[coachingRepIdx]) return null;
-    return reps[coachingRepIdx];
+    if (coachingRepIdx === "" || !finalTermReps[coachingRepIdx]) return null;
+    return finalTermReps[coachingRepIdx];
   };
 
   const handleRunAooAnalysis = (currList: any[], prevList: any[]) => {
@@ -1255,11 +1239,11 @@ export default function HRToolsDashboard({ token, supervisorName, supervisorEmai
 
     setLoading(true);
     try {
-      const selectedFeedbacks = coachingFeedbacks.filter((_, idx) => selectedQCItems.includes(idx));
+      const selectedFeedbacks = coachingFeedbacks.length > 0 ? coachingFeedbacks.filter((_, idx) => selectedQCItems.includes(idx)) : [];
       
-      // Auto-generate Google Doc for selected evaluations matching current selection
-      let generatedDocUrl: string | null = null;
-      if (coachingIncludeDoc && selectedFeedbacks.length > 0) {
+      // Auto-generate Google Doc for extracted evaluation if not already generated
+      let generatedDocUrl = coachingDocUrl;
+      if (!generatedDocUrl && selectedFeedbacks.length > 0 && coachingIncludeDoc) {
         try {
           generatedDocUrl = await createCoachingReportDoc(
             rep.name,
@@ -1378,7 +1362,7 @@ export default function HRToolsDashboard({ token, supervisorName, supervisorEmai
 
     setLoading(true);
     try {
-      const selectedFeedbacks = coachingFeedbacks.filter((_, idx) => selectedQCItems.includes(idx));
+      const selectedFeedbacks = coachingFeedbacks.length > 0 ? coachingFeedbacks.filter((_, idx) => selectedQCItems.includes(idx)) : [];
       
       let generatedDocUrl: string | null = null;
       if (coachingIncludeDoc) {
@@ -1752,6 +1736,7 @@ export default function HRToolsDashboard({ token, supervisorName, supervisorEmai
           await sendGmailHTML(
             supervisorName,
             termToEmail || rep.personalEmail,
+            rep.personalEmail || termToEmail,
             subject,
             finalHtml,
             token,
@@ -2185,12 +2170,6 @@ export default function HRToolsDashboard({ token, supervisorName, supervisorEmai
   };
 
   useEffect(() => {
-    if (canAccessPayslip === false && (activeTab === "payslipGen" || activeTab === "payslip")) {
-      setActiveTab("disciplinary");
-    }
-  }, [canAccessPayslip, activeTab]);
-
-  useEffect(() => {
     if (activeTab === "history") {
       loadHistory();
     }
@@ -2353,6 +2332,23 @@ export default function HRToolsDashboard({ token, supervisorName, supervisorEmai
     return historyItems || [];
   }
 
+  const { hasPayslipAccess, hasQCDisputeAccess } = useMemo(() => {
+    const emailClean = (supervisorEmail || "").toLowerCase().trim();
+    if (!emailClean || !supervisorsDetailed.length) {
+      return { hasPayslipAccess: false, hasQCDisputeAccess: false };
+    }
+    const sup = supervisorsDetailed.find((s: any) => (s.email || "").toLowerCase().trim() === emailClean);
+    return {
+      hasPayslipAccess: sup ? !!sup.canAccessPayslip : false,
+      hasQCDisputeAccess: sup ? !!sup.canResolveQCDisputes : false,
+    };
+  }, [supervisorEmail, supervisorsDetailed]);
+
+  // If QC only, default to that tab
+  useEffect(() => {
+    if (hasQCDisputeAccess && !hasPayslipAccess) setActiveTab("qcDisputes");
+  }, [hasQCDisputeAccess, hasPayslipAccess]);
+
   return (
     <div className="bg-amber-50/95 dark:bg-slate-900 border-2 border-indigo-650 p-6 rounded-3xl shadow-xl space-y-6 text-left text-slate-900 dark:text-slate-100">
       
@@ -2371,48 +2367,39 @@ export default function HRToolsDashboard({ token, supervisorName, supervisorEmai
       {/* Tabs */}
       <div className="flex flex-wrap gap-1.5 border-b pb-3 border-slate-200 dark:border-slate-800">
         {(() => {
-          const emailClean = (supervisorEmail || "").toLowerCase().trim();
-          const defaultPayslipAllowed = [
-            "mcano@agmarketingflorida.com",
-            "diego@agmarketingflorida.com",
-            "yenesome.samuel@agmarketingflorida.com"
-          ];
-          
-          let hasPayslipAccess = canAccessPayslip !== undefined 
-            ? canAccessPayslip 
-            : defaultPayslipAllowed.includes(emailClean);
-
-          if (canAccessPayslip === undefined) {
-            try {
-              const cachedList = localStorage.getItem("agm_supervisors_detailed");
-              if (cachedList) {
-                const parsed: any[] = JSON.parse(cachedList);
-                const match = parsed.find((s: any) => (s.email || "").toLowerCase().trim() === emailClean);
-                if (match && typeof match.canAccessPayslip === "boolean") {
-                  hasPayslipAccess = match.canAccessPayslip;
-                }
-              }
-            } catch (e) {
-              // fallback
-            }
-          }
-
           const allTabs = [
             { tab: "disciplinary", label: translations[lang].disciplinary_warn, icon: "fa-gavel" },
             { tab: "termination", label: translations[lang].termination_setup, icon: "fa-user-times" },
-            { tab: "payslipGen", label: translations[lang].payslip_generator, icon: "fa-file-invoice-dollar", restricted: true },
-            { tab: "payslip", label: translations[lang].bulk_payslips, icon: "fa-money-check-alt", restricted: true },
+            {
+              tab: "payslipGen",
+              label: translations[lang].payslip_generator,
+              icon: "fa-file-invoice-dollar",
+              isVisible: hasPayslipAccess
+            },
+            { tab: "payslip", label: translations[lang].bulk_payslips, icon: "fa-money-check-alt" },
             { tab: "blank", label: translations[lang].broadcaster_mails, icon: "fa-envelope" },
             { tab: "itTicket", label: translations[lang].it_ticketing_logs, icon: "fa-headset" },
             { tab: "coaching", label: translations[lang].coaching_qc, icon: "fa-bullseye" },
+            {
+              tab: "qcDisputes",
+              label: translations[lang].qc_dispute_center,
+              icon: "fa-balance-scale",
+              isVisible: hasQCDisputeAccess
+            },
             { tab: "manageReps", label: translations[lang].reps_register, icon: "fa-users-cog" },
             { tab: "settings", label: translations[lang].rule_configs, icon: "fa-cog" },
             { tab: "history", label: translations[lang].mail_audit_history, icon: "fa-history" }
           ];
 
-          return allTabs
-            .filter(t => !t.restricted || hasPayslipAccess)
-            .map(t => (
+          let visibleTabs = allTabs;
+          if (hasQCDisputeAccess && !hasPayslipAccess) {
+            // QC Sup only
+            visibleTabs = allTabs.filter(t => t.tab === "qcDisputes");
+          } else {
+            visibleTabs = allTabs.filter(t => t.isVisible !== false);
+          }
+
+          return visibleTabs.map(t => (
               <button
                 key={t.tab}
                 onClick={() => setActiveTab(t.tab as any)}
@@ -2699,8 +2686,7 @@ export default function HRToolsDashboard({ token, supervisorName, supervisorEmai
                       if (v !== "") {
                         const r = finalTermReps[Number(v)];
                         setTermEmployeeName(r.name);
-                        const personal = r.personalEmail || (r.email && !r.email.includes("@agmarketing") ? r.email : "");
-                        setTermToEmail(personal || r.personalEmail || r.email || "");
+                        setTermToEmail(r.personalEmail || r.email || "");
                         setTermUsername(r.username || "");
                         setTermCorporateEmail(r.corporateEmail || "");
                       } else {
@@ -2849,7 +2835,7 @@ export default function HRToolsDashboard({ token, supervisorName, supervisorEmai
               </h4>
               <div className="flex flex-col gap-3 text-xs">
                 <div className="flex flex-col gap-1">
-                  <label className="text-[10px] font-bold text-slate-400 uppercase">Dest Personal Email (Rep List Column C):</label>
+                  <label className="text-[10px] font-bold text-slate-400 uppercase">Dest Personal Email:</label>
                   <input type="email" value={termToEmail} onChange={e => setTermToEmail(e.target.value)} className="p-2 border rounded-xl dark:bg-slate-950 font-bold" />
                 </div>
                 <div className="flex flex-col gap-1">
@@ -3580,7 +3566,7 @@ export default function HRToolsDashboard({ token, supervisorName, supervisorEmai
                       className="p-2 border rounded-xl text-xs dark:bg-slate-950 font-bold"
                     >
                       <option value="">-- Choose Representative --</option>
-                      {reps.map((r, i) => (
+                      {finalTermReps.map((r, i) => (
                         <option key={i} value={i}>{r.name} ({r.username || "No Username"})</option>
                       ))}
                     </select>
@@ -3680,29 +3666,11 @@ export default function HRToolsDashboard({ token, supervisorName, supervisorEmai
                           } else {
                             setSelectedQCItems(coachingFeedbacks.map((_, i) => i));
                           }
-                          setCoachingDocUrl(null);
                         }}
                         className="py-1 px-2.5 border text-[10px] font-bold rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800"
                       >
                         {selectedQCItems.length === coachingFeedbacks.length ? "Deselect All" : "Select All"}
                       </button>
-
-                      {coachingFeedbacks.some(isFeedbackDisputed) && (
-                        <button
-                          type="button"
-                          onClick={() => {
-                            const nonDisputedIndices = coachingFeedbacks
-                              .map((f, i) => (isFeedbackDisputed(f) ? -1 : i))
-                              .filter(i => i !== -1);
-                            setSelectedQCItems(nonDisputedIndices);
-                            setCoachingDocUrl(null);
-                          }}
-                          className="py-1 px-2.5 bg-amber-500/10 border border-amber-500/30 text-amber-700 dark:text-amber-400 text-[10px] font-bold rounded-lg hover:bg-amber-500/20 transition-all flex items-center gap-1 cursor-pointer"
-                          title="Deselect all feedback flagged as disputed"
-                        >
-                          <i className="fas fa-exclamation-triangle text-amber-500" /> Deselect Disputed
-                        </button>
-                      )}
 
                       <button
                         onClick={handleGoToCoachingForm}
@@ -3884,7 +3852,6 @@ export default function HRToolsDashboard({ token, supervisorName, supervisorEmai
                       const isSelected = selectedQCItems.includes(i);
                       const hasRecording = !!f.recording;
                       const comments = f.feedbackText || f.qaFeedback || f.comments || "No comments captured.";
-                      const disputed = isFeedbackDisputed(f);
                       
                       return (
                         <div
@@ -3893,12 +3860,7 @@ export default function HRToolsDashboard({ token, supervisorName, supervisorEmai
                           className={`p-4 rounded-xl border transition-all relative cursor-pointer hover:border-indigo-450 hover:shadow-md ${isSelected ? "border-indigo-500 bg-indigo-50/20 shadow-sm" : "border-slate-200 bg-white dark:bg-slate-900"}`}
                         >
                           {/* Selection Checkbox floating */}
-                          <div className="absolute top-4 right-4 z-10 flex items-center gap-2" onClick={(e) => e.stopPropagation()}>
-                            {disputed && (
-                              <span className="p-0.5 px-2 bg-amber-100 dark:bg-amber-950 text-amber-800 dark:text-amber-300 border border-amber-300 dark:border-amber-800 rounded-md text-[9px] font-black uppercase flex items-center gap-1">
-                                <i className="fas fa-exclamation-triangle" /> Disputed
-                              </span>
-                            )}
+                          <div className="absolute top-4 right-4 z-10" onClick={(e) => e.stopPropagation()}>
                             <input
                               type="checkbox"
                               checked={isSelected}
@@ -3908,7 +3870,6 @@ export default function HRToolsDashboard({ token, supervisorName, supervisorEmai
                                 } else {
                                   setSelectedQCItems([...selectedQCItems, i]);
                                 }
-                                setCoachingDocUrl(null);
                               }}
                               className="rounded cursor-pointer h-4 w-4 text-indigo-600 focus:ring-indigo-500"
                             />
@@ -4001,154 +3962,6 @@ export default function HRToolsDashboard({ token, supervisorName, supervisorEmai
                   <span className="text-[9px] uppercase font-bold text-slate-400 block">Selected QC Evaluations:</span>
                   <span className="font-bold text-indigo-600">{selectedQCItems.length} Log entries matched</span>
                 </div>
-              </div>
-
-              {/* Interactive QC Feedback Selection Panel for Step 2 */}
-              <div className="bg-slate-50 dark:bg-slate-900/80 p-5 rounded-2xl border border-slate-200 dark:border-slate-800 space-y-4">
-                <div className="flex flex-col md:flex-row md:items-center justify-between gap-3 border-b border-slate-200 dark:border-slate-800 pb-3">
-                  <div>
-                    <div className="flex items-center gap-2">
-                      <span className="p-1 px-2.5 bg-indigo-600 text-white rounded-lg text-[9px] font-black uppercase tracking-wider">
-                        <i className="fas fa-tasks mr-1" /> Attached Feedback List
-                      </span>
-                      <span className="text-xs font-bold text-slate-800 dark:text-slate-200">
-                        Selected for Email & Google Doc Attachment: <strong className="text-indigo-600 dark:text-indigo-400">{selectedQCItems.length}</strong> / {coachingFeedbacks.length} items
-                      </span>
-                    </div>
-                    <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-1">
-                      Select or deselect which QC evaluations will be attached in the Google Doc and included in the Pre-Coaching and Coaching emails. Deselect disputed or inaccurate feedback to prevent sending incorrect QC assessments.
-                    </p>
-                  </div>
-
-                  <div className="flex items-center gap-2 shrink-0">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        if (selectedQCItems.length === coachingFeedbacks.length) {
-                          setSelectedQCItems([]);
-                        } else {
-                          setSelectedQCItems(coachingFeedbacks.map((_, i) => i));
-                        }
-                        setCoachingDocUrl(null);
-                      }}
-                      className="py-1.5 px-3 border border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-300 text-[11px] font-bold rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 transition-all cursor-pointer"
-                    >
-                      {selectedQCItems.length === coachingFeedbacks.length ? "Deselect All" : "Select All"}
-                    </button>
-
-                    {coachingFeedbacks.some(isFeedbackDisputed) && (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          const nonDisputedIndices = coachingFeedbacks
-                            .map((f, i) => (isFeedbackDisputed(f) ? -1 : i))
-                            .filter(i => i !== -1);
-                          setSelectedQCItems(nonDisputedIndices);
-                          setCoachingDocUrl(null);
-                        }}
-                        className="py-1.5 px-3 bg-amber-500/10 border border-amber-500/30 text-amber-700 dark:text-amber-400 text-[11px] font-bold rounded-lg hover:bg-amber-500/20 transition-all cursor-pointer flex items-center gap-1.5"
-                        title="Deselect all feedback flagged as disputed or appealed"
-                      >
-                        <i className="fas fa-exclamation-triangle text-amber-500" /> Deselect Disputed
-                      </button>
-                    )}
-                  </div>
-                </div>
-
-                {/* Evaluations Checklist Grid */}
-                {coachingFeedbacks.length === 0 ? (
-                  <div className="p-4 bg-white dark:bg-slate-950 rounded-xl border text-center text-xs text-slate-500">
-                    No QC evaluations loaded. Go back to Step 1 to search and fetch evaluations for this representative.
-                  </div>
-                ) : (
-                  <div className="grid grid-cols-1 md:grid-cols-2 gap-3 max-h-80 overflow-y-auto pr-1">
-                    {coachingFeedbacks.map((f, i) => {
-                      const isSelected = selectedQCItems.includes(i);
-                      const disputed = isFeedbackDisputed(f);
-                      const comments = f.feedbackText || f.qaFeedback || f.comments || "No comments captured.";
-
-                      return (
-                        <div
-                          key={i}
-                          onClick={() => {
-                            if (isSelected) {
-                              setSelectedQCItems(selectedQCItems.filter(x => x !== i));
-                            } else {
-                              setSelectedQCItems([...selectedQCItems, i]);
-                            }
-                            setCoachingDocUrl(null);
-                          }}
-                          className={`p-3.5 rounded-xl border transition-all cursor-pointer relative flex flex-col justify-between space-y-2 ${
-                            isSelected
-                              ? "border-indigo-500/70 bg-indigo-50/40 dark:bg-indigo-950/30 shadow-sm"
-                              : "border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 opacity-70 hover:opacity-100"
-                          }`}
-                        >
-                          <div className="flex items-start justify-between gap-2">
-                            <div className="flex items-center gap-2">
-                              <input
-                                type="checkbox"
-                                checked={isSelected}
-                                onChange={(e) => {
-                                  e.stopPropagation();
-                                  if (isSelected) {
-                                    setSelectedQCItems(selectedQCItems.filter(x => x !== i));
-                                  } else {
-                                    setSelectedQCItems([...selectedQCItems, i]);
-                                  }
-                                  setCoachingDocUrl(null);
-                                }}
-                                className="rounded cursor-pointer h-4 w-4 text-indigo-600 focus:ring-indigo-500 mt-0.5"
-                              />
-                              <span className="text-xs font-bold text-slate-800 dark:text-slate-200">
-                                {f.date ? `Date: ${f.date}` : `Evaluation #${i + 1}`}
-                              </span>
-                            </div>
-
-                            <div className="flex items-center gap-1.5 flex-wrap justify-end">
-                              {disputed && (
-                                <span className="p-0.5 px-2 bg-amber-100 dark:bg-amber-950/80 text-amber-800 dark:text-amber-300 border border-amber-300 dark:border-amber-800 rounded text-[9px] font-black uppercase flex items-center gap-1">
-                                  <i className="fas fa-exclamation-triangle" /> Disputed
-                                </span>
-                              )}
-                              <span
-                                className={`p-0.5 px-2 rounded text-[9px] font-black uppercase ${
-                                  isSelected
-                                    ? "bg-emerald-100 dark:bg-emerald-950/80 text-emerald-800 dark:text-emerald-300 border border-emerald-300 dark:border-emerald-800"
-                                    : "bg-slate-100 dark:bg-slate-800 text-slate-500 border border-slate-300 dark:border-slate-700"
-                                }`}
-                              >
-                                {isSelected ? "✓ Included" : "✕ Excluded"}
-                              </span>
-                            </div>
-                          </div>
-
-                          <div className="grid grid-cols-2 gap-1.5 text-[10px] text-slate-500 dark:text-slate-400 bg-white/70 dark:bg-slate-900/70 p-2 rounded-lg border border-slate-100 dark:border-slate-800">
-                            <div><b>Lead ID:</b> {f.leadId || "N/A"}</div>
-                            <div><b>Phone:</b> {f.phoneNumber || "N/A"}</div>
-                            <div><b>Evaluator:</b> {f.evaluator || "N/A"}</div>
-                            {f.score && <div><b>Score:</b> {f.score}</div>}
-                            {f.disposition && <div><b>Disposition:</b> {f.disposition}</div>}
-                            {f.qaPassed && <div><b>QA Status:</b> {f.qaPassed}</div>}
-                          </div>
-
-                          <div className="text-[10.5px] text-slate-600 dark:text-slate-300 italic bg-slate-100/60 dark:bg-slate-900/80 p-2 rounded-lg line-clamp-2">
-                            "{comments}"
-                          </div>
-                        </div>
-                      );
-                    })}
-                  </div>
-                )}
-
-                {selectedQCItems.length === 0 && (
-                  <div className="p-3 bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-900/50 rounded-xl text-amber-800 dark:text-amber-300 text-xs font-semibold flex items-center gap-2">
-                    <i className="fas fa-exclamation-circle text-amber-500 text-base" />
-                    <span>
-                      No feedback evaluations selected. The pre-coaching notice, coaching follow-up email, and attached Google Doc will contain 0 evaluation entries.
-                    </span>
-                  </div>
-                )}
               </div>
 
               {/* Coaching parameters form */}
@@ -4551,6 +4364,15 @@ export default function HRToolsDashboard({ token, supervisorName, supervisorEmai
             </div>
           )}
         </div>
+      )}
+
+      {activeTab === "qcDisputes" && (
+        <QCDisputeCenter
+          token={token}
+          supervisorName={supervisorName}
+          supervisorEmail={supervisorEmail}
+          onAlert={onAlert}
+        />
       )}
 
       {/* TAB 6: REPRESENTATIVES PROFILE DATABASE REGISTER */}

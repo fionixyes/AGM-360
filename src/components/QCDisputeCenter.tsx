@@ -1,16 +1,16 @@
-import React, { useState, useEffect } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import {
-  QCDisputeItem,
   getQCDisputes,
-  submitQCDispute,
-  updateQCDisputeResolution,
-  getReviewEmailSentTimestamp,
+  getRefundEscalationEmails,
+  getRepsFromRepList,
   getSupervisorsDetailed,
-  getRepsList,
+  QCDispute,
+  QCDisputeInput,
+  QCDisputeStatus,
+  Rep,
+  resolveQCDispute,
   sendGmailHTML,
-  getCallDisputeCCList,
-  saveCallDisputeCCList,
-  CallDisputeCCItem
+  submitQCDispute
 } from "../services/googleService";
 
 interface QCDisputeCenterProps {
@@ -18,1597 +18,381 @@ interface QCDisputeCenterProps {
   supervisorName: string;
   supervisorEmail: string;
   onAlert: (msg: string, type: "success" | "error" | "info") => void;
-  lang?: "en" | "es";
 }
 
-const PRIMARY_ADMIN = "yenesome.samuel@agmarketingflorida.com";
-const DEFAULT_DISPUTE_EMAIL = "yenesome.samuel@agmarketingflorida.com";
+type ResolutionStatus = Exclude<QCDisputeStatus, "Under Review">;
 
-export default function QCDisputeCenter({
-  token,
-  supervisorName,
-  supervisorEmail,
-  onAlert,
-  lang = "en"
-}: QCDisputeCenterProps) {
-  const [activeSubTab, setActiveSubTab] = useState<"form" | "dashboard" | "qcReview">("dashboard");
+const emptyForm = (email: string, supervisor: string): QCDisputeInput => ({
+  emailAddress: email,
+  agentName: "",
+  supervisor,
+  callDate: "",
+  callType: "Save",
+  phoneNumber: "",
+  orderId: "",
+  leadId: "",
+  disputeExplanation: ""
+});
+
+const escapeHtml = (value: string) => String(value || "")
+  .replace(/&/g, "&amp;")
+  .replace(/</g, "&lt;")
+  .replace(/>/g, "&gt;")
+  .replace(/"/g, "&quot;")
+  .replace(/'/g, "&#039;");
+
+const displayDate = (value: string) => {
+  if (!value) return "N/A";
+  const dateOnlyMatch = value.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  const date = dateOnlyMatch
+    ? new Date(Number(dateOnlyMatch[1]), Number(dateOnlyMatch[2]) - 1, Number(dateOnlyMatch[3]))
+    : new Date(value);
+  return Number.isNaN(date.getTime()) ? value : date.toLocaleDateString("en-US", {
+    year: "numeric", month: "short", day: "2-digit"
+  });
+};
+
+const statusClasses = (status: QCDisputeStatus) => {
+  if (status === "Approved") return "bg-emerald-100 text-emerald-800 border-emerald-300";
+  if (status === "Reconsidered") return "bg-sky-100 text-sky-800 border-sky-300";
+  if (status === "Denied") return "bg-rose-100 text-rose-800 border-rose-300";
+  return "bg-amber-100 text-amber-900 border-amber-300";
+};
+
+function emailShell(title: string, eyebrow: string, body: string, accent = "#4f46e5") {
+  return `
+    <div style="margin:0;padding:28px;background:#e2e8f0;font-family:Arial,sans-serif;color:#0f172a">
+      <div style="max-width:680px;margin:0 auto;background:#ffffff;border-radius:18px;overflow:hidden;border:1px solid #cbd5e1;box-shadow:0 12px 30px rgba(15,23,42,.14)">
+        <div style="background:#0f172a;padding:26px 30px;border-top:5px solid ${accent}">
+          <div style="font-size:11px;letter-spacing:1.8px;text-transform:uppercase;color:#94a3b8;font-weight:700">${escapeHtml(eyebrow)}</div>
+          <h1 style="margin:8px 0 0;color:#ffffff;font-size:23px;line-height:1.25">${escapeHtml(title)}</h1>
+        </div>
+        <div style="padding:28px 30px">${body}</div>
+        <div style="padding:16px 30px;background:#f8fafc;border-top:1px solid #e2e8f0;color:#64748b;font-size:12px">
+          AGM 360 - Quality Control Dispute Center
+        </div>
+      </div>
+    </div>`;
+}
+
+function detailsTable(dispute: QCDisputeInput) {
+  const rows = [
+    ["Agent", dispute.agentName],
+    ["Call Date", displayDate(dispute.callDate)],
+    ["Call Type", dispute.callType],
+    ["Phone Number", dispute.phoneNumber],
+    ["Order ID", dispute.orderId],
+    ["Lead ID", dispute.leadId]
+  ];
+  return `<table role="presentation" style="width:100%;border-collapse:collapse;margin:18px 0">${rows.map(([label, value]) => `
+    <tr><td style="padding:10px 12px;background:#f8fafc;border:1px solid #e2e8f0;width:34%;font-size:12px;color:#64748b;font-weight:700;text-transform:uppercase">${escapeHtml(label)}</td>
+    <td style="padding:10px 12px;border:1px solid #e2e8f0;font-size:14px;font-weight:700">${escapeHtml(value)}</td></tr>`).join("")}</table>`;
+}
+
+function buildSubmissionEmail(dispute: QCDisputeInput) {
+  return emailShell(
+    `New dispute submitted for ${dispute.agentName}`,
+    "New QC evaluation dispute",
+    `<p style="margin:0 0 14px;font-size:15px;line-height:1.65">A new QC evaluation dispute was submitted with the following information:</p>
+     ${detailsTable(dispute)}
+     <div style="padding:16px;border-radius:12px;background:#eef2ff;border-left:4px solid #4f46e5">
+       <div style="font-size:11px;text-transform:uppercase;letter-spacing:1px;color:#4338ca;font-weight:800;margin-bottom:7px">Dispute Explanation</div>
+       <div style="font-size:14px;line-height:1.65;white-space:pre-wrap">${escapeHtml(dispute.disputeExplanation)}</div>
+     </div>
+     <p style="margin:20px 0 0;color:#475569;font-size:13px;line-height:1.6">This dispute will be reviewed within 24 to 48 business hours.</p>`,
+    "#4f46e5"
+  );
+}
+
+function buildResolutionEmail(dispute: QCDispute, status: ResolutionStatus, remark: string, editableSummary: string) {
+  const accent = status === "Approved" ? "#059669" : status === "Denied" ? "#e11d48" : "#0284c7";
+  return emailShell(
+    `QC dispute resolution: ${status}`,
+    "Final review decision",
+    `<div style="padding:16px;border-radius:12px;background:#f8fafc;border:1px solid #e2e8f0;margin-bottom:18px">
+       <div style="font-size:11px;text-transform:uppercase;letter-spacing:1px;color:#64748b;font-weight:800;margin-bottom:7px">Original Dispute Explanation</div>
+       <div style="font-size:14px;line-height:1.65;white-space:pre-wrap">${escapeHtml(dispute.disputeExplanation)}</div>
+     </div>
+     <div style="padding:16px;border-radius:12px;background:#f1f5f9;border-left:4px solid ${accent};margin-bottom:18px">
+       <div style="font-size:11px;text-transform:uppercase;letter-spacing:1px;color:#475569;font-weight:800;margin-bottom:7px">Summary of Resolution</div>
+       <div style="font-size:14px;line-height:1.65;white-space:pre-wrap">${escapeHtml(editableSummary)}</div>
+     </div>
+     ${detailsTable(dispute)}
+     <div style="display:inline-block;padding:8px 14px;border-radius:999px;background:${accent};color:#fff;font-size:12px;font-weight:800;text-transform:uppercase">Status: ${escapeHtml(status)}</div>
+     <div style="margin-top:18px;padding:16px;border-radius:12px;background:#fff;border:1px solid #cbd5e1">
+       <div style="font-size:11px;text-transform:uppercase;letter-spacing:1px;color:#64748b;font-weight:800;margin-bottom:7px">QC Remark</div>
+       <div style="font-size:14px;line-height:1.65;white-space:pre-wrap">${escapeHtml(remark)}</div>
+     </div>`,
+    accent
+  );
+}
+
+export default function QCDisputeCenter({ token, supervisorName, supervisorEmail, onAlert }: QCDisputeCenterProps) {
+  const [view, setView] = useState<"submit" | "dashboard">("dashboard");
+  const [form, setForm] = useState<QCDisputeInput>(() => emptyForm(supervisorEmail, supervisorName));
+  const [reps, setReps] = useState<Rep[]>([]);
+  const [disputes, setDisputes] = useState<QCDispute[]>([]);
+  const [isQCResolver, setIsQCResolver] = useState(false);
   const [loading, setLoading] = useState(false);
   const [submitting, setSubmitting] = useState(false);
-  const [disputes, setDisputes] = useState<QCDisputeItem[]>([]);
-  const [isQCSupervisor, setIsQCSupervisor] = useState(false);
-
-  // Lists for dropdowns
-  const [supervisorsList, setSupervisorsList] = useState<string[]>([]);
-  const [repsList, setRepsList] = useState<string[]>([]);
-
-  // Form State
-  const [formEmail, setFormEmail] = useState(supervisorEmail);
-  const [formAgentName, setFormAgentName] = useState("");
-  const [formSupervisor, setFormSupervisor] = useState(supervisorName);
-  const [formCallDate, setFormCallDate] = useState(new Date().toISOString().split("T")[0]);
-  const [formCallType, setFormCallType] = useState<string>("Save");
-  const [formPhoneNumber, setFormPhoneNumber] = useState("");
-  const [formOrderId, setFormOrderId] = useState("");
-  const [formLeadId, setFormLeadId] = useState("");
-  const [formDisputeExplanation, setFormDisputeExplanation] = useState("");
-  const [formCcEmail, setFormCcEmail] = useState("");
-
-  // Search & Filter State
-  const [searchTerm, setSearchTerm] = useState("");
-  const [statusFilter, setStatusFilter] = useState<string>("All");
-  const [callTypeFilter, setCallTypeFilter] = useState<string>("All");
-
-  // Resolution Modal State
-  const [selectedDispute, setSelectedDispute] = useState<QCDisputeItem | null>(null);
-  const [resStatus, setResStatus] = useState<"Approved" | "Reconsidered" | "Denied">("Approved");
-  const [resExplanation, setResExplanation] = useState("");
-
-  // Email Preview Modal State
-  const [showEmailModal, setShowEmailModal] = useState(false);
-  const [emailTo, setEmailTo] = useState("");
-  const [emailCc, setEmailCc] = useState("");
-  const [emailSubject, setEmailSubject] = useState("");
-  const [emailBody, setEmailBody] = useState("");
-  const [sendingEmail, setSendingEmail] = useState(false);
-
-  // Call Dispute CC List Manager State
-  const [ccRecipients, setCcRecipients] = useState<CallDisputeCCItem[]>([]);
-  const [showCcManagerModal, setShowCcManagerModal] = useState(false);
-  const [newCcName, setNewCcName] = useState("");
-  const [newCcEmail, setNewCcEmail] = useState("");
-  const [savingCcList, setSavingCcList] = useState(false);
-
-  // Dispute Detail View Modal State
-  const [viewingDetailDispute, setViewingDetailDispute] = useState<QCDisputeItem | null>(null);
-
-  // Load Data
-  const fetchDisputes = async () => {
-    setLoading(true);
+  const [selected, setSelected] = useState<QCDispute | null>(null);
+  const [search, setSearch] = useState("");
+  const [resolutionStatus, setResolutionStatus] = useState<ResolutionStatus>("Approved");
+  const [resolutionRemark, setResolutionRemark] = useState("");
+  const [resolutionSummary, setResolutionSummary] = useState("");
+  const [resolving, setResolving] = useState(false);
+  const loadData = async (showLoader = true) => {
+    if (!token) return;
+    if (showLoader) setLoading(true);
     try {
-      const data = await getQCDisputes(token);
-      setDisputes(data);
-    } catch (err: any) {
-      console.error(err);
-      onAlert("Failed to load QC disputes: " + err.message, "error");
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  const loadMetadata = async () => {
-    try {
-      // Check QC privilege
-      const detailedSups = await getSupervisorsDetailed(token);
-      const matched = detailedSups.find(s => s.email.toLowerCase() === supervisorEmail.toLowerCase());
-      const isQC = matched ? !!matched.isQCSupervisor : (supervisorEmail.toLowerCase().trim() === "yenesome.samuel@agmarketingflorida.com");
-      setIsQCSupervisor(isQC);
-
-      if (detailedSups && detailedSups.length > 0) {
-        setSupervisorsList(detailedSups.map(s => s.name));
+      const [repResult, supervisors] = await Promise.all([
+        getRepsFromRepList(supervisorName, token),
+        getSupervisorsDetailed(token)
+      ]);
+      setReps(repResult.reps || []);
+      const current = supervisors.find(item => item.email.toLowerCase().trim() === supervisorEmail.toLowerCase().trim());
+      const hasQCPrivilege = !!current?.canResolveQCDisputes;
+      setIsQCResolver(hasQCPrivilege);
+      if (hasQCPrivilege) {
+        setView("dashboard");
+      } else {
+        setDisputes([]);
+        setView("submit");
       }
-
-      const repsRes = await getRepsList(token);
-      if (repsRes && Array.isArray(repsRes) && repsRes.length > 0) {
-        setRepsList(repsRes.map(r => r.name));
-      }
-
-      // Fetch Call Dispute CC List from "Call Dispute CC" tab
-      const ccList = await getCallDisputeCCList(token);
-      setCcRecipients(ccList);
-    } catch (err) {
-      console.warn("Error loading dispute metadata", err);
-    }
-  };
-
-  const handleSaveCcList = async (updatedList: CallDisputeCCItem[]) => {
-    setSavingCcList(true);
-    try {
-      await saveCallDisputeCCList(updatedList, token);
-      setCcRecipients(updatedList);
-      onAlert("Call Dispute CC List updated successfully!", "success");
-    } catch (err: any) {
-      console.error("Failed to save Call Dispute CC list:", err);
-      onAlert("Failed to update CC List: " + (err.message || String(err)), "error");
+    } catch (error: any) {
+      console.error("QC Dispute Center load failed", error);
+      if (showLoader) onAlert(`Unable to load QC disputes: ${error.message || String(error)}`, "error");
     } finally {
-      setSavingCcList(false);
+      if (showLoader) setLoading(false);
     }
   };
 
-  const handleAddCcRecipient = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!newCcEmail.trim()) {
-      onAlert("Please enter an email address for the CC list.", "error");
-      return;
-    }
-    const name = newCcName.trim() || newCcEmail.trim();
-    const email = newCcEmail.trim().toLowerCase();
-    if (ccRecipients.some(c => c.email.toLowerCase() === email)) {
-      onAlert("This email is already in the CC list.", "info");
-      return;
-    }
-    const updated = [...ccRecipients, { name, email }];
-    await handleSaveCcList(updated);
-    setNewCcName("");
-    setNewCcEmail("");
-  };
-
-  const handleRemoveCcRecipient = async (emailToRemove: string) => {
-    const updated = ccRecipients.filter(c => c.email.toLowerCase() !== emailToRemove.toLowerCase());
-    await handleSaveCcList(updated);
+  const refreshDisputes = async (showLoader = true) => {
+    if (isQCResolver) setDisputes(await getQCDisputes(token));
   };
 
   useEffect(() => {
-    fetchDisputes();
-    loadMetadata();
-
-    const handlePermsUpdated = () => {
-      loadMetadata();
-    };
-
-    window.addEventListener("agm_permissions_updated", handlePermsUpdated);
-    return () => {
-      window.removeEventListener("agm_permissions_updated", handlePermsUpdated);
-    };
-  }, [token, supervisorEmail]);
+    setForm(previous => ({ ...previous, emailAddress: supervisorEmail, supervisor: supervisorName }));
+    loadData();
+  }, [token, supervisorEmail, supervisorName]);
 
   useEffect(() => {
-    setFormEmail(supervisorEmail);
-    if (supervisorName) setFormSupervisor(supervisorName);
-  }, [supervisorEmail, supervisorName]);
+    if (!token || view !== "dashboard" || !isQCResolver) return;
+    const interval = window.setInterval(() => {
+      refreshDisputes(false);
+    }, 20000);
+    return () => window.clearInterval(interval);
+  }, [token, view, isQCResolver]);
 
-  // Handle Form Clear
-  const handleClearForm = () => {
-    setFormEmail(supervisorEmail);
-    setFormAgentName("");
-    setFormSupervisor(supervisorName);
-    setFormCallDate(new Date().toISOString().split("T")[0]);
-    setFormCallType("Save");
-    setFormPhoneNumber("");
-    setFormOrderId("");
-    setFormLeadId("");
-    setFormDisputeExplanation("");
-    setFormCcEmail("");
-  };
+  const metrics = useMemo(() => ({
+    total: disputes.length,
+    approved: disputes.filter(item => item.status === "Approved").length,
+    reconsidered: disputes.filter(item => item.status === "Reconsidered").length,
+    denied: disputes.filter(item => item.status === "Denied").length,
+    pending: disputes.filter(item => item.status === "Under Review").length
+  }), [disputes]);
 
-  // Handle Form Submit
-  const handleSubmitForm = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!formAgentName.trim()) {
-      onAlert("Please enter or select an Agent Name.", "error");
-      return;
-    }
-    if (!formCallDate) {
-      onAlert("Please select a Call Date.", "error");
-      return;
-    }
-    if (!formPhoneNumber.trim()) {
-      onAlert("Please enter a Phone Number.", "error");
-      return;
-    }
-    if (!formOrderId.trim()) {
-      onAlert("Please enter an Order ID.", "error");
-      return;
-    }
-    if (!formLeadId.trim()) {
-      onAlert("Please enter a Lead ID.", "error");
-      return;
-    }
-    if (!formDisputeExplanation.trim()) {
-      onAlert("Please provide a Dispute Explanation.", "error");
+  const filtered = useMemo(() => {
+    const term = search.trim().toLowerCase();
+    if (!term) return disputes;
+    return disputes.filter(item => [item.agentName, item.supervisor, item.orderId, item.leadId, item.phoneNumber, item.status]
+      .some(value => String(value).toLowerCase().includes(term)));
+  }, [disputes, search]);
+
+  const clearForm = () => setForm(emptyForm(supervisorEmail, supervisorName));
+
+  const handleSubmit = async (event: React.FormEvent) => {
+    event.preventDefault();
+    const required = [form.emailAddress, form.agentName, form.callDate, form.callType, form.phoneNumber, form.orderId, form.leadId, form.disputeExplanation];
+    if (required.some(value => !String(value).trim())) {
+      onAlert("Complete every required dispute field before submitting.", "info");
       return;
     }
 
     setSubmitting(true);
+    let saved = false;
     try {
-      const res = await submitQCDispute(
-        {
-          email: formEmail.trim(),
-          agentName: formAgentName.trim(),
-          supervisor: formSupervisor.trim(),
-          callDate: formCallDate,
-          callType: formCallType,
-          phoneNumber: formPhoneNumber.trim(),
-          orderId: formOrderId.trim(),
-          leadId: formLeadId.trim(),
-          disputeExplanation: formDisputeExplanation.trim()
-        },
-        token
+      await submitQCDispute(form, token);
+      saved = true;
+      const refundEscalationEmails = await getRefundEscalationEmails(token);
+      await sendGmailHTML(
+        supervisorName,
+        form.emailAddress,
+        `New QC Evaluation Dispute - ${form.agentName}`,
+        buildSubmissionEmail(form),
+        token,
+        refundEscalationEmails.join(", ") || undefined
       );
-
-      if (!res.success) {
-        throw new Error(res.error || "Failed to submit dispute");
-      }
-
-      // Automated Confirmation Email to Submitter & Dispute Email List
-      const mailTo = formEmail.trim();
-      const sheetCcEmails = ccRecipients.map(c => c.email.trim()).filter(Boolean);
-      const userCcEmails = formCcEmail.split(",").map(e => e.trim()).filter(Boolean);
-      const mailCc = Array.from(new Set([...sheetCcEmails, ...userCcEmails, DEFAULT_DISPUTE_EMAIL])).join(", ");
-      const mailSubject = `New Call Dispute Submitted - ${formAgentName.trim()} - Lead ID: ${formLeadId.trim()}`;
-      const submissionTs = new Date().toLocaleString("en-US", { timeZone: "America/New_York" }) + " EST";
-
-      const htmlContent = `
-        <div style="font-family: Arial, Helvetica, sans-serif; max-width: 650px; margin: 0 auto; border: 1px solid #cbd5e1; border-radius: 14px; padding: 28px; background-color: #ffffff; box-shadow: 0 4px 12px rgba(0,0,0,0.06);">
-          <!-- Header & Title -->
-          <div style="display: flex; align-items: center; justify-content: space-between; border-bottom: 2px solid #f1f5f9; padding-bottom: 16px; margin-bottom: 20px;">
-            <div>
-              <div style="font-size: 11px; font-weight: 800; letter-spacing: 1.2px; color: #7c3aed; text-transform: uppercase;">
-                AGM QC CALL EVALUATION
-              </div>
-              <div style="font-size: 18px; font-weight: 900; color: #0f172a; margin-top: 2px;">
-                Dispute Submission
-              </div>
-            </div>
-            <div style="background-color: #0284c7; color: #ffffff; padding: 6px 14px; border-radius: 9999px; font-weight: 800; font-size: 12px; text-transform: uppercase; letter-spacing: 0.5px;">
-              SUBMITTED
-            </div>
-          </div>
-
-          <!-- Greeting & Summary -->
-          <p style="margin: 0 0 16px 0; font-size: 15px; color: #1e293b; line-height: 1.5;">
-            Hello <strong>${formSupervisor.trim() || "Supervisor"}</strong>,
-          </p>
-          <div style="background-color: #e0f2fe; border: 1px solid #7dd3fc; padding: 14px 18px; border-radius: 10px; margin-bottom: 20px; color: #0369a1; font-size: 14.5px; font-weight: 700; line-height: 1.5;">
-            You submitted a new QC Call Evaluation Dispute for agent <strong>${formAgentName.trim()}</strong>.
-          </div>
-
-          <!-- Call & Agent Details Table -->
-          <div style="background-color: #f8fafc; border: 1px solid #e2e8f0; border-radius: 12px; padding: 20px; margin-bottom: 20px;">
-            <div style="font-size: 11px; font-weight: 800; color: #64748b; border-bottom: 1px solid #e2e8f0; padding-bottom: 8px; margin-bottom: 14px; text-transform: uppercase; letter-spacing: 1px;">
-              Call & Agent Details
-            </div>
-            <table style="width: 100%; border-collapse: collapse; font-size: 13px; color: #1e293b; line-height: 1.6;">
-              <tr>
-                <td style="padding: 6px 0; font-weight: 700; color: #64748b; width: 38%;">Agent:</td>
-                <td style="padding: 6px 0; font-weight: 800; color: #0f172a; font-size: 14px;">${formAgentName.trim()}</td>
-              </tr>
-              <tr>
-                <td style="padding: 6px 0; font-weight: 700; color: #64748b;">Call Date:</td>
-                <td style="padding: 6px 0; font-weight: 700; color: #0f172a;">${formCallDate}</td>
-              </tr>
-              <tr>
-                <td style="padding: 6px 0; font-weight: 700; color: #64748b;">Call Type:</td>
-                <td style="padding: 6px 0;"><span style="background-color: #f3e8ff; color: #6b21a8; padding: 3px 8px; border-radius: 6px; font-weight: 800; font-size: 12px; border: 1px solid #e9d5ff;">${formCallType}</span></td>
-              </tr>
-              <tr>
-                <td style="padding: 6px 0; font-weight: 700; color: #64748b;">Phone Number:</td>
-                <td style="padding: 6px 0; font-family: monospace; font-weight: 700; color: #0f172a;">${formPhoneNumber.trim()}</td>
-              </tr>
-              <tr>
-                <td style="padding: 6px 0; font-weight: 700; color: #64748b;">Order ID:</td>
-                <td style="padding: 6px 0; font-family: monospace; font-weight: 800; color: #7c3aed;">${formOrderId.trim()}</td>
-              </tr>
-              <tr>
-                <td style="padding: 6px 0; font-weight: 700; color: #64748b;">Lead ID:</td>
-                <td style="padding: 6px 0; font-family: monospace; font-weight: 800; color: #7c3aed;">${formLeadId.trim()}</td>
-              </tr>
-            </table>
-          </div>
-
-          <!-- Submitted Dispute Explanation -->
-          <div style="background-color: #f1f5f9; border: 1px solid #cbd5e1; border-left: 5px solid #3b82f6; padding: 18px; border-radius: 0 10px 10px 0; margin-bottom: 20px;">
-            <div style="font-size: 11px; font-weight: 800; color: #1e40af; text-transform: uppercase; letter-spacing: 0.8px; margin-bottom: 8px;">
-              Submitted Dispute Explanation
-            </div>
-            <div style="font-size: 13.5px; color: #1e293b; line-height: 1.6; white-space: pre-wrap; font-weight: 500;">${formDisputeExplanation.trim()}</div>
-          </div>
-
-          <!-- QC Remark Note -->
-          <div style="background-color: #faf5ff; border: 1px solid #e9d5ff; border-radius: 8px; padding: 14px 18px; margin-bottom: 20px; color: #6b21a8; font-size: 13px; line-height: 1.5; font-weight: 600;">
-            ℹ️ <strong>QC Remark:</strong> This dispute will be reviewed within 24 to 48 business hours. You will be notified automatically upon resolution. Thank you.
-          </div>
-
-          <!-- Footer -->
-          <div style="border-top: 1px solid #e2e8f0; padding-top: 16px; font-size: 11px; color: #94a3b8; text-align: center;">
-            Submitted timestamp: ${submissionTs} &bull; AGM QC Call Evaluation Center
-          </div>
-        </div>
-      `;
-
-      try {
-        await sendGmailHTML("AGM QC Dispute Center", mailTo, mailSubject, htmlContent, token, mailCc);
-      } catch (mailErr) {
-        console.warn("Auto submission email warning:", mailErr);
-      }
-
-      onAlert("QC Evaluation Dispute submitted successfully and confirmation email sent!", "success");
-      handleClearForm();
-      await fetchDisputes();
-      setActiveSubTab("dashboard");
-    } catch (err: any) {
-      onAlert("Failed to submit dispute: " + err.message, "error");
+      onAlert("Dispute submitted and notification email sent successfully.", "success");
+      clearForm();
+      if (isQCResolver) setView("dashboard");
+      await loadData(false);
+    } catch (error: any) {
+      onAlert(saved
+        ? `The dispute was saved, but its notification email failed: ${error.message || String(error)}`
+        : `Dispute submission failed: ${error.message || String(error)}`, "error");
+      if (saved) await loadData(false);
     } finally {
       setSubmitting(false);
     }
   };
 
-  // Open Resolution Modal (For QC Supervisor)
-  const handleOpenResolutionModal = (dispute: QCDisputeItem) => {
-    setSelectedDispute(dispute);
-    setResStatus(dispute.status === "Under review" ? "Approved" : dispute.status as any);
-    setResExplanation(dispute.explanation || "");
+  const openDispute = (dispute: QCDispute, status?: ResolutionStatus) => {
+    const nextStatus = status || (dispute.status === "Under Review" ? "Approved" : dispute.status);
+    setSelected(dispute);
+    setResolutionStatus(nextStatus as ResolutionStatus);
+    setResolutionRemark(dispute.resolutionExplanation || "");
+    setResolutionSummary(dispute.resolutionEmailContent || `Your QC evaluation dispute has been ${String(nextStatus).toLowerCase()} after review by the Quality Control team.`);
   };
 
-  // Prepare Resolution Email Modal
-  const handlePrepareEmailModal = () => {
-    if (!selectedDispute) return;
-    if (!resExplanation.trim()) {
-      onAlert("Please enter a resolution explanation.", "error");
+  const handleResolve = async () => {
+    if (!selected || !isQCResolver) {
+      onAlert("Only supervisors with QC privileges can resolve disputes.", "error");
       return;
     }
-
-    setEmailTo(selectedDispute.email || supervisorEmail);
-    const sheetCcEmails = ccRecipients.map(c => c.email.trim()).filter(Boolean);
-    const defaultCc = Array.from(new Set([...sheetCcEmails, DEFAULT_DISPUTE_EMAIL])).join(", ");
-    setEmailCc(defaultCc);
-    
-    // Exact subject line format from user reference image: Dispute Reviewed - Agent Name - Lead ID: Lead ID - Status
-    setEmailSubject(`Dispute Reviewed - ${selectedDispute.agentName} - Lead ID: ${selectedDispute.leadId} - ${resStatus}`);
-
-    const defaultRemarkHeader = `This dispute has been ${resStatus.toLowerCase()}.`;
-    const userRemarks = resExplanation.trim();
-    const finalQaRemarks = userRemarks.toLowerCase().startsWith("this dispute has been")
-      ? userRemarks
-      : `${defaultRemarkHeader}\n\n${userRemarks}`;
-
-    // Structure matching user's exact specification & reference image:
-    // 1. DISPUTE REVIEW header
-    // 2. Original Dispute Explanation (Hi ...)
-    // 3. Summary of Resolution (Your dispute has been ...)
-    // 4. Agent name & Basic Call Info
-    // 5. Status
-    // 6. QA Remarks
-    const bodyText = `DISPUTE REVIEW
-
-Hi ${selectedDispute.disputeExplanation}
-
-Your dispute has been ${resStatus} after review.
-
-Agent: ${selectedDispute.agentName}
-Call Date: ${selectedDispute.callDate}
-Call Type: ${selectedDispute.callType}
-Phone Number: ${selectedDispute.phoneNumber}
-Order ID: ${selectedDispute.orderId}
-Lead ID: ${selectedDispute.leadId}
-
-Status: ${resStatus}
-
-QA Remarks: ${finalQaRemarks}`;
-
-    setEmailBody(bodyText);
-    setShowEmailModal(true);
-  };
-
-  // Send Resolution Email & Save Resolution to Sheet
-  const handleSendResolutionEmailAndSave = async () => {
-    if (!selectedDispute || !selectedDispute.rowIndex) {
-      onAlert("Invalid dispute record selected.", "error");
+    if (!resolutionRemark.trim() || !resolutionSummary.trim()) {
+      onAlert("A QC remark and resolution summary are required.", "info");
       return;
     }
-
-    setSendingEmail(true);
+    setResolving(true);
+    let resolutionSaved = false;
     try {
-      const sentNowTs = getReviewEmailSentTimestamp();
-
-      // 1. Update Sheet ID 1Q8fRKiYxVVDLOtGp70AwpQkchc7Uiow71dJPJWFDyf8 (Dispute Items tab)
-      const updateRes = await updateQCDisputeResolution(
-        {
-          rowIndex: selectedDispute.rowIndex,
-          status: resStatus,
-          explanation: resExplanation.trim(),
-          sentNow: sentNowTs
-        },
-        token
+      const supervisors = await getSupervisorsDetailed(token);
+      const stillAuthorized = supervisors.some(item =>
+        item.email.toLowerCase().trim() === supervisorEmail.toLowerCase().trim() && item.canResolveQCDisputes
       );
-
-      if (!updateRes.success) {
-        throw new Error(updateRes.error || "Failed to update Google Sheet resolution.");
+      if (!stillAuthorized) {
+        setIsQCResolver(false);
+        setView("submit");
+        setSelected(null);
+        throw new Error("Your QC Dispute resolution privilege is no longer active.");
       }
 
-      // 2. Format HTML Body using rich UI design maintaining structured content
-      const badgeBg = resStatus === "Approved" ? "#059669" : resStatus === "Reconsidered" ? "#4f46e5" : "#dc2626";
-      const badgeColor = "#ffffff";
-      const lightBadgeBg = resStatus === "Approved" ? "#d1fae5" : resStatus === "Reconsidered" ? "#e0e7ff" : "#fee2e2";
-      const lightBadgeText = resStatus === "Approved" ? "#065f46" : resStatus === "Reconsidered" ? "#3730a3" : "#991b1b";
-
-      const userRemarks = resExplanation.trim();
-      const finalQaRemarks = userRemarks.toLowerCase().startsWith("this dispute has been")
-        ? userRemarks
-        : `This dispute has been ${resStatus.toLowerCase()}.\n\n${userRemarks}`;
-
-      const htmlContent = `
-        <div style="font-family: Arial, Helvetica, sans-serif; max-width: 650px; margin: 0 auto; border: 1px solid #cbd5e1; border-radius: 14px; padding: 28px; background-color: #ffffff; box-shadow: 0 4px 12px rgba(0,0,0,0.06);">
-          <!-- 1. Header & Title -->
-          <div style="display: flex; align-items: center; justify-content: space-between; border-bottom: 2px solid #f1f5f9; padding-bottom: 16px; margin-bottom: 20px;">
-            <div>
-              <div style="font-size: 11px; font-weight: 800; letter-spacing: 1.2px; color: #64748b; text-transform: uppercase;">
-                AGM QC CALL REVIEW
-              </div>
-              <div style="font-size: 18px; font-weight: 900; color: #0f172a; margin-top: 2px;">
-                Dispute Review Resolution
-              </div>
-            </div>
-            <div style="background-color: ${badgeBg}; color: ${badgeColor}; padding: 6px 14px; border-radius: 9999px; font-weight: 800; font-size: 12px; text-transform: uppercase; letter-spacing: 0.5px;">
-              ${resStatus.toUpperCase()}
-            </div>
-          </div>
-
-          <!-- 2. Greeting & Status Announcement Banner -->
-          <p style="margin: 0 0 16px 0; font-size: 15px; color: #1e293b; line-height: 1.5;">
-            Hello <strong>${selectedDispute.supervisor || selectedDispute.agentName || "Supervisor"}</strong>,
-          </p>
-          <div style="background-color: ${lightBadgeBg}; border: 1px solid ${badgeBg}44; padding: 14px 18px; border-radius: 10px; margin-bottom: 20px; color: ${lightBadgeText}; font-size: 14.5px; font-weight: 700; line-height: 1.5;">
-            Your QC Call Evaluation Dispute for agent <strong>${selectedDispute.agentName}</strong> has been <strong>${resStatus.toUpperCase()}</strong> after QC review.
-          </div>
-
-          <!-- 3. Call & Agent Details Table -->
-          <div style="background-color: #f8fafc; border: 1px solid #e2e8f0; border-radius: 12px; padding: 20px; margin-bottom: 20px;">
-            <div style="font-size: 11px; font-weight: 800; color: #64748b; border-bottom: 1px solid #e2e8f0; padding-bottom: 8px; margin-bottom: 14px; text-transform: uppercase; letter-spacing: 1px;">
-              Call & Agent Details
-            </div>
-            <table style="width: 100%; border-collapse: collapse; font-size: 13px; color: #1e293b; line-height: 1.6;">
-              <tr>
-                <td style="padding: 6px 0; font-weight: 700; color: #64748b; width: 38%;">Agent:</td>
-                <td style="padding: 6px 0; font-weight: 800; color: #0f172a; font-size: 14px;">${selectedDispute.agentName}</td>
-              </tr>
-              <tr>
-                <td style="padding: 6px 0; font-weight: 700; color: #64748b;">Call Date:</td>
-                <td style="padding: 6px 0; font-weight: 700; color: #0f172a;">${selectedDispute.callDate}</td>
-              </tr>
-              <tr>
-                <td style="padding: 6px 0; font-weight: 700; color: #64748b;">Call Type:</td>
-                <td style="padding: 6px 0;"><span style="background-color: #f3e8ff; color: #6b21a8; padding: 3px 8px; border-radius: 6px; font-weight: 800; font-size: 12px; border: 1px solid #e9d5ff;">${selectedDispute.callType}</span></td>
-              </tr>
-              <tr>
-                <td style="padding: 6px 0; font-weight: 700; color: #64748b;">Phone Number:</td>
-                <td style="padding: 6px 0; font-family: monospace; font-weight: 700; color: #0f172a;">${selectedDispute.phoneNumber}</td>
-              </tr>
-              <tr>
-                <td style="padding: 6px 0; font-weight: 700; color: #64748b;">Order ID:</td>
-                <td style="padding: 6px 0; font-family: monospace; font-weight: 800; color: #7c3aed;">${selectedDispute.orderId}</td>
-              </tr>
-              <tr>
-                <td style="padding: 6px 0; font-weight: 700; color: #64748b;">Lead ID:</td>
-                <td style="padding: 6px 0; font-family: monospace; font-weight: 800; color: #7c3aed;">${selectedDispute.leadId}</td>
-              </tr>
-            </table>
-          </div>
-
-          <!-- 4. Original Dispute Explanation -->
-          <div style="background-color: #f1f5f9; border: 1px solid #cbd5e1; border-left: 5px solid #3b82f6; padding: 18px; border-radius: 0 10px 10px 0; margin-bottom: 20px;">
-            <div style="font-size: 11px; font-weight: 800; color: #1e40af; text-transform: uppercase; letter-spacing: 0.8px; margin-bottom: 8px;">
-              Original Dispute Explanation
-            </div>
-            <div style="font-size: 13.5px; color: #1e293b; line-height: 1.6; white-space: pre-wrap; font-weight: 500;">${selectedDispute.disputeExplanation}</div>
-          </div>
-
-          <!-- 5. QC Resolution Status & QA Remarks -->
-          <div style="background-color: #faf5ff; border: 1px solid #e9d5ff; border-left: 5px solid ${badgeBg}; padding: 18px; border-radius: 0 10px 10px 0; margin-bottom: 20px;">
-            <div style="font-size: 11px; font-weight: 800; color: #6b21a8; text-transform: uppercase; letter-spacing: 0.8px; margin-bottom: 8px;">
-              QA Remarks & Audit Findings
-            </div>
-            <div style="font-size: 13.5px; color: #0f172a; line-height: 1.6; white-space: pre-wrap; font-weight: 600;">${finalQaRemarks}</div>
-          </div>
-
-          <!-- Footer -->
-          <div style="border-top: 1px solid #e2e8f0; padding-top: 16px; font-size: 11px; color: #94a3b8; text-align: center;">
-            Resolution timestamp: ${sentNowTs} &bull; AGM QC Call Evaluation Center
-          </div>
-        </div>
-      `;
-
-      await sendGmailHTML("AGM QC Resolution", emailTo.trim(), emailSubject.trim(), htmlContent, token, emailCc.trim());
-
-      onAlert(`Dispute resolution set to "${resStatus}" and notification email dispatched successfully!`, "success");
-      setShowEmailModal(false);
-      setSelectedDispute(null);
-      await fetchDisputes();
-    } catch (err: any) {
-      onAlert("Failed to send resolution: " + err.message, "error");
+      await resolveQCDispute(selected.rowIndex, resolutionStatus, resolutionRemark, resolutionSummary, false, supervisorEmail, token);
+      resolutionSaved = true;
+      const refundEscalationEmails = await getRefundEscalationEmails(token);
+      const configuredCc = refundEscalationEmails
+        .filter(email => email.toLowerCase() !== selected.emailAddress.toLowerCase());
+      await sendGmailHTML(
+        supervisorName,
+        selected.emailAddress,
+        `QC Evaluation Dispute Resolution - ${selected.agentName} - ${resolutionStatus}`,
+        buildResolutionEmail(selected, resolutionStatus, resolutionRemark, resolutionSummary),
+        token,
+        Array.from(new Set(configuredCc)).join(", ") || undefined
+      );
+      await resolveQCDispute(selected.rowIndex, resolutionStatus, resolutionRemark, resolutionSummary, true, supervisorEmail, token);
+      onAlert(`Dispute marked ${resolutionStatus} and resolution email sent.`, "success");
+      setSelected(null);
+      await loadData(false);
+    } catch (error: any) {
+      onAlert(resolutionSaved
+        ? `Resolution was saved, but the email was not marked as sent: ${error.message || String(error)}`
+        : `Unable to resolve dispute: ${error.message || String(error)}`, "error");
+      await loadData(false);
     } finally {
-      setSendingEmail(false);
+      setResolving(false);
     }
   };
 
-  // Statistics Calculation
-  const totalSubmitted = disputes.length;
-  const totalApprovedReconsidered = disputes.filter(
-    d => d.status === "Approved" || d.status === "Reconsidered"
-  ).length;
-  const totalDenied = disputes.filter(d => d.status === "Denied").length;
-  const totalPending = disputes.filter(d => d.status === "Under review").length;
-
-  // Filtered List
-  const filteredDisputes = disputes.filter(d => {
-    if (statusFilter !== "All" && d.status !== statusFilter) return false;
-    if (callTypeFilter !== "All" && d.callType !== callTypeFilter) return false;
-    if (searchTerm.trim()) {
-      const term = searchTerm.toLowerCase().trim();
-      const matchAgent = d.agentName.toLowerCase().includes(term);
-      const matchSup = d.supervisor.toLowerCase().includes(term);
-      const matchOrder = d.orderId.toLowerCase().includes(term);
-      const matchLead = d.leadId.toLowerCase().includes(term);
-      const matchPhone = d.phoneNumber.toLowerCase().includes(term);
-      const matchExp = d.disputeExplanation.toLowerCase().includes(term);
-      return matchAgent || matchSup || matchOrder || matchLead || matchPhone || matchExp;
-    }
-    return true;
-  });
-
   return (
-    <div className="bg-slate-900 text-slate-100 border-2 border-purple-500/40 p-4 md:p-6 rounded-3xl shadow-2xl space-y-6 font-sans">
-      {/* Header Banner */}
-      <div className="flex flex-col md:flex-row justify-between items-start md:items-center border-b border-slate-800 pb-4 gap-4">
+    <div className="rounded-3xl border border-slate-700 bg-slate-900 text-slate-100 shadow-2xl overflow-hidden animate-fadeIn">
+      <div className="p-6 bg-slate-950 border-b border-slate-800 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
         <div>
-          <h2 className="text-xl md:text-2xl font-black text-white flex items-center gap-2.5">
-            <span className="w-3 h-3 rounded-full bg-purple-500 animate-pulse" />
-            <i className="fas fa-balance-scale text-purple-400" />
-            QC Call Evaluation Dispute Center
-          </h2>
-          <p className="text-xs md:text-sm text-slate-300 font-medium mt-1">
-            Submit QC evaluation disputes, track real-time resolution status, and manage supervisor audits.
-          </p>
+          <div className="text-[10px] uppercase tracking-[0.22em] font-black text-indigo-400">Quality Control Operations</div>
+          <h3 className="text-xl font-black mt-1 flex items-center gap-2"><i className="fas fa-balance-scale text-indigo-400" /> QC Evaluation Dispute Center</h3>
+          <p className="text-xs text-slate-400 mt-1">Submit evaluation disputes, track decisions in real time, and manage review resolutions.</p>
         </div>
-
-        {/* Action Navigation Tabs */}
-        <div className="flex flex-wrap items-center gap-2 self-stretch md:self-auto">
-          <button
-            onClick={() => setActiveSubTab("dashboard")}
-            className={`px-4 py-2.5 rounded-xl text-xs font-bold transition-all flex items-center gap-2 cursor-pointer ${
-              activeSubTab === "dashboard"
-                ? "bg-purple-600 text-white shadow-lg scale-102"
-                : "bg-slate-800 text-slate-300 hover:bg-slate-700 border border-slate-700"
-            }`}
-          >
-            <i className="fas fa-chart-line text-xs" /> Dispute Dashboard
-          </button>
-
-          <button
-            onClick={() => setActiveSubTab("form")}
-            className={`px-4 py-2.5 rounded-xl text-xs font-bold transition-all flex items-center gap-2 cursor-pointer ${
-              activeSubTab === "form"
-                ? "bg-purple-600 text-white shadow-lg scale-102"
-                : "bg-slate-800 text-slate-300 hover:bg-slate-700 border border-slate-700"
-            }`}
-          >
-            <i className="fas fa-plus-circle text-xs" /> Submit New Dispute
-          </button>
-
-          {isQCSupervisor && (
-            <>
-              <button
-                type="button"
-                onClick={() => setShowCcManagerModal(true)}
-                className="px-3.5 py-2.5 rounded-xl text-xs font-bold transition-all bg-indigo-950/80 text-indigo-200 border border-indigo-700 hover:bg-indigo-900 flex items-center gap-1.5 cursor-pointer shadow-xs"
-                title="Manage Call Dispute CC Recipient List (Saved in Google Sheets)"
-              >
-                <i className="fas fa-users-cog text-indigo-400" /> Manage CC List ({ccRecipients.length})
-              </button>
-              <span className="bg-purple-950/90 text-purple-200 text-[10px] font-black uppercase px-3 py-1.5 rounded-xl border border-purple-700 flex items-center gap-1.5">
-                <i className="fas fa-gavel text-purple-400 text-xs" /> QC Supervisor Privileged
-              </span>
-            </>
-          )}
+        <div className="flex flex-wrap gap-2">
+          <button onClick={() => setView("submit")} className={`px-4 py-2 rounded-xl text-xs font-black ${view === "submit" ? "bg-indigo-600 text-white" : "bg-slate-800 text-slate-300"}`}><i className="fas fa-plus-circle mr-1" /> Submit Dispute</button>
+          {isQCResolver && <button onClick={() => setView("dashboard")} className={`px-4 py-2 rounded-xl text-xs font-black ${view === "dashboard" ? "bg-indigo-600 text-white" : "bg-slate-800 text-slate-300"}`}><i className="fas fa-chart-bar mr-1" /> Dispute Dashboard</button>}
+          <button onClick={() => loadData()} disabled={loading} className="px-3 py-2 rounded-xl bg-slate-800 text-slate-300 text-xs"><i className={`fas fa-sync ${loading ? "fa-spin" : ""}`} /></button>
         </div>
       </div>
 
-      {/* SUMMARY METRICS CARDS */}
-      <div className="grid grid-cols-2 md:grid-cols-4 gap-3 md:gap-4">
-        <div className="bg-slate-800/90 p-4 rounded-2xl border border-slate-700 flex items-center gap-3 shadow-md">
-          <div className="w-10 h-10 rounded-xl bg-blue-950 text-blue-400 border border-blue-800 flex items-center justify-center text-lg font-bold shrink-0">
-            <i className="fas fa-folder-open" />
+      {loading ? (
+        <div className="p-20 text-center text-slate-400"><i className="fas fa-circle-notch fa-spin text-3xl text-indigo-400" /><p className="text-xs font-bold uppercase tracking-wider mt-3">Loading Dispute Registry...</p></div>
+      ) : view === "submit" ? (
+        <form onSubmit={handleSubmit} className="p-6 space-y-5">
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+            <Field label="Email *"><input type="email" required readOnly value={form.emailAddress} className="qc-input opacity-75" /></Field>
+            <Field label="Agent Name *"><select required value={form.agentName} onChange={e => setForm({ ...form, agentName: e.target.value })} className="qc-input"><option value="">-- Choose from Rep List --</option>{reps.map(rep => <option key={`${rep.name}-${rep.rowIndex}`} value={rep.name}>{rep.name}</option>)}</select></Field>
+            <Field label="Supervisor"><input readOnly value={form.supervisor} className="qc-input opacity-75" /></Field>
+            <Field label="Call Date *"><input type="date" required value={form.callDate} onChange={e => setForm({ ...form, callDate: e.target.value })} className="qc-input" /></Field>
+            <Field label="Call Type *"><select required value={form.callType} onChange={e => setForm({ ...form, callType: e.target.value })} className="qc-input"><option>Save</option><option>Cancel/Cancel &amp; Refund</option><option>Refund</option><option>Others</option></select></Field>
+            <Field label="Phone Number *"><input required value={form.phoneNumber} onChange={e => setForm({ ...form, phoneNumber: e.target.value })} className="qc-input" /></Field>
+            <Field label="Order ID *"><input required value={form.orderId} onChange={e => setForm({ ...form, orderId: e.target.value })} className="qc-input" /></Field>
+            <Field label="Lead ID *"><input required value={form.leadId} onChange={e => setForm({ ...form, leadId: e.target.value })} className="qc-input" /></Field>
           </div>
-          <div>
-            <p className="text-[10px] font-extrabold text-slate-400 uppercase tracking-wider">Total Submitted</p>
-            <p className="text-xl md:text-2xl font-black text-white">{totalSubmitted}</p>
-          </div>
-        </div>
-
-        <div className="bg-slate-800/90 p-4 rounded-2xl border border-amber-500/40 flex items-center gap-3 shadow-md">
-          <div className="w-10 h-10 rounded-xl bg-amber-950 text-amber-400 border border-amber-800 flex items-center justify-center text-lg font-bold shrink-0">
-            <i className="fas fa-hourglass-half animate-spin" />
-          </div>
-          <div>
-            <p className="text-[10px] font-extrabold text-amber-400 uppercase tracking-wider">Under Review (Pending)</p>
-            <p className="text-xl md:text-2xl font-black text-amber-300">{totalPending}</p>
-          </div>
-        </div>
-
-        <div className="bg-slate-800/90 p-4 rounded-2xl border border-emerald-500/40 flex items-center gap-3 shadow-md">
-          <div className="w-10 h-10 rounded-xl bg-emerald-950 text-emerald-400 border border-emerald-800 flex items-center justify-center text-lg font-bold shrink-0">
-            <i className="fas fa-check-double" />
-          </div>
-          <div>
-            <p className="text-[10px] font-extrabold text-emerald-400 uppercase tracking-wider">Approved / Reconsidered</p>
-            <p className="text-xl md:text-2xl font-black text-emerald-300">{totalApprovedReconsidered}</p>
-          </div>
-        </div>
-
-        <div className="bg-slate-800/90 p-4 rounded-2xl border border-rose-500/40 flex items-center gap-3 shadow-md">
-          <div className="w-10 h-10 rounded-xl bg-rose-950 text-rose-400 border border-rose-800 flex items-center justify-center text-lg font-bold shrink-0">
-            <i className="fas fa-times-circle" />
-          </div>
-          <div>
-            <p className="text-[10px] font-extrabold text-rose-400 uppercase tracking-wider">Total Denied</p>
-            <p className="text-xl md:text-2xl font-black text-rose-300">{totalDenied}</p>
-          </div>
-        </div>
-      </div>
-
-      {/* SUB TAB 1: SUBMIT NEW DISPUTE FORM */}
-      {activeSubTab === "form" && (
-        <form onSubmit={handleSubmitForm} className="bg-slate-800/90 p-6 rounded-2xl border border-slate-700/80 space-y-5 animate-fadeIn shadow-lg">
-          <div className="border-b border-slate-700 pb-3 flex justify-between items-center">
-            <h3 className="text-base font-extrabold text-white flex items-center gap-2">
-              <i className="fas fa-edit text-purple-400" /> QC Call Evaluation Dispute Form
-            </h3>
-            <span className="text-xs text-slate-400 font-bold">* Required fields</span>
-          </div>
-
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            {/* Email Field */}
-            <div>
-              <label className="block text-xs font-bold text-slate-200 mb-1">
-                Email <span className="text-rose-400">*</span>
-              </label>
-              <input
-                type="email"
-                required
-                value={formEmail}
-                onChange={e => setFormEmail(e.target.value)}
-                placeholder="supervisor@agmarketingflorida.com"
-                className="w-full p-2.5 rounded-xl border border-slate-700 bg-slate-950 text-white text-xs font-semibold focus:ring-2 focus:ring-purple-500 focus:outline-none placeholder:text-slate-500"
-              />
-              <p className="text-[10px] text-slate-400 mt-1">
-                Recorded as the response address for dispute resolution emails.
-              </p>
-            </div>
-
-            {/* Agent Name */}
-            <div>
-              <div className="flex justify-between items-center mb-1">
-                <label className="block text-xs font-bold text-slate-200">
-                  Agent Name <span className="text-rose-400">*</span>
-                </label>
-                {repsList.length > 0 && (
-                  <span className="text-[10px] text-purple-300 font-bold">
-                    ✓ {repsList.length} Reps loaded from Rep List tab
-                  </span>
-                )}
-              </div>
-              {repsList.length > 0 ? (
-                <div className="space-y-1.5">
-                  <select
-                    value={repsList.includes(formAgentName) ? formAgentName : ""}
-                    onChange={e => {
-                      if (e.target.value) setFormAgentName(e.target.value);
-                    }}
-                    className="w-full p-2.5 rounded-xl border border-slate-700 bg-slate-950 text-white text-xs font-semibold focus:ring-2 focus:ring-purple-500 focus:outline-none"
-                  >
-                    <option value="">-- Select Representative from Rep List --</option>
-                    {repsList.map((rep, idx) => (
-                      <option key={idx} value={rep}>
-                        {rep}
-                      </option>
-                    ))}
-                  </select>
-                  <input
-                    type="text"
-                    required
-                    list="reps-list-suggestions"
-                    value={formAgentName}
-                    onChange={e => setFormAgentName(e.target.value)}
-                    placeholder="Or type Agent Name manually..."
-                    className="w-full p-2 rounded-xl border border-slate-700 bg-slate-950 text-white text-xs font-medium focus:ring-2 focus:ring-purple-500 focus:outline-none placeholder:text-slate-500"
-                  />
-                </div>
-              ) : (
-                <input
-                  type="text"
-                  required
-                  value={formAgentName}
-                  onChange={e => setFormAgentName(e.target.value)}
-                  placeholder="e.g. Aira Jezua Anquilo"
-                  className="w-full p-2.5 rounded-xl border border-slate-700 bg-slate-950 text-white text-xs font-semibold focus:ring-2 focus:ring-purple-500 focus:outline-none placeholder:text-slate-500"
-                />
-              )}
-              <datalist id="reps-list-suggestions">
-                {repsList.map((rep, idx) => (
-                  <option key={idx} value={rep} />
-                ))}
-              </datalist>
-            </div>
-
-            {/* Supervisor */}
-            <div>
-              <label className="block text-xs font-bold text-slate-200 mb-1">
-                Supervisor
-              </label>
-              {supervisorsList.length > 0 ? (
-                <select
-                  value={formSupervisor}
-                  onChange={e => setFormSupervisor(e.target.value)}
-                  className="w-full p-2.5 rounded-xl border border-slate-700 bg-slate-950 text-white text-xs font-semibold focus:ring-2 focus:ring-purple-500 focus:outline-none"
-                >
-                  <option value="">-- Select Supervisor --</option>
-                  {supervisorsList.map((sup, idx) => (
-                    <option key={idx} value={sup}>
-                      {sup}
-                    </option>
-                  ))}
-                </select>
-              ) : (
-                <input
-                  type="text"
-                  value={formSupervisor}
-                  onChange={e => setFormSupervisor(e.target.value)}
-                  placeholder="Supervisor Name"
-                  className="w-full p-2.5 rounded-xl border border-slate-700 bg-slate-950 text-white text-xs font-semibold focus:ring-2 focus:ring-purple-500 focus:outline-none placeholder:text-slate-500"
-                />
-              )}
-            </div>
-
-            {/* Call Date */}
-            <div>
-              <label className="block text-xs font-bold text-slate-200 mb-1">
-                Call Date <span className="text-rose-400">*</span>
-              </label>
-              <input
-                type="date"
-                required
-                value={formCallDate}
-                onChange={e => setFormCallDate(e.target.value)}
-                className="w-full p-2.5 rounded-xl border border-slate-700 bg-slate-950 text-white text-xs font-semibold focus:ring-2 focus:ring-purple-500 focus:outline-none"
-              />
-            </div>
-
-            {/* Call Type */}
-            <div>
-              <label className="block text-xs font-bold text-slate-200 mb-1">
-                Call Type <span className="text-rose-400">*</span>
-              </label>
-              <select
-                value={formCallType}
-                onChange={e => setFormCallType(e.target.value)}
-                className="w-full p-2.5 rounded-xl border border-slate-700 bg-slate-950 text-white text-xs font-semibold focus:ring-2 focus:ring-purple-500 focus:outline-none"
-              >
-                <option value="Save">Save</option>
-                <option value="Cancel/Cancel & Refund">Cancel/Cancel & Refund</option>
-                <option value="Refund">Refund</option>
-                <option value="Others">Others</option>
-              </select>
-            </div>
-
-            {/* Phone Number */}
-            <div>
-              <label className="block text-xs font-bold text-slate-200 mb-1">
-                Phone Number <span className="text-rose-400">*</span>
-              </label>
-              <input
-                type="text"
-                required
-                value={formPhoneNumber}
-                onChange={e => setFormPhoneNumber(e.target.value)}
-                placeholder="e.g. 555-019-2834"
-                className="w-full p-2.5 rounded-xl border border-slate-700 bg-slate-950 text-white text-xs font-semibold focus:ring-2 focus:ring-purple-500 focus:outline-none font-mono placeholder:text-slate-500"
-              />
-            </div>
-
-            {/* Order ID */}
-            <div>
-              <label className="block text-xs font-bold text-slate-200 mb-1">
-                Order ID <span className="text-rose-400">*</span>
-              </label>
-              <input
-                type="text"
-                required
-                value={formOrderId}
-                onChange={e => setFormOrderId(e.target.value)}
-                placeholder="e.g. 7247832154"
-                className="w-full p-2.5 rounded-xl border border-slate-700 bg-slate-950 text-white text-xs font-semibold focus:ring-2 focus:ring-purple-500 focus:outline-none font-mono placeholder:text-slate-500"
-              />
-            </div>
-
-            {/* Lead ID */}
-            <div>
-              <label className="block text-xs font-bold text-slate-200 mb-1">
-                Lead ID <span className="text-rose-400">*</span>
-              </label>
-              <input
-                type="text"
-                required
-                value={formLeadId}
-                onChange={e => setFormLeadId(e.target.value)}
-                placeholder="e.g. 6430181"
-                className="w-full p-2.5 rounded-xl border border-slate-700 bg-slate-950 text-white text-xs font-semibold focus:ring-2 focus:ring-purple-500 focus:outline-none font-mono placeholder:text-slate-500"
-              />
-            </div>
-
-            {/* Dispute Email Address & CC */}
-            <div className="md:col-span-2">
-              <label className="block text-xs font-bold text-slate-200 mb-1">
-                Dispute Email Address & CC List (Optional extra notification recipients)
-              </label>
-              <input
-                type="text"
-                value={formCcEmail}
-                onChange={e => setFormCcEmail(e.target.value)}
-                placeholder="e.g. mcano@agmarketingflorida.com, diego@agmarketingflorida.com"
-                className="w-full p-2.5 rounded-xl border border-slate-700 bg-slate-950 text-white text-xs font-semibold focus:ring-2 focus:ring-purple-500 focus:outline-none font-mono placeholder:text-slate-500"
-              />
-            </div>
-
-            {/* Dispute Explanation */}
-            <div className="md:col-span-2">
-              <label className="block text-xs font-bold text-slate-200 mb-1">
-                Dispute Explanation <span className="text-rose-400">*</span>
-              </label>
-              <textarea
-                required
-                rows={4}
-                value={formDisputeExplanation}
-                onChange={e => setFormDisputeExplanation(e.target.value)}
-                placeholder="e.g. At minute 02:05, Aira offered an extension. At minute 03:53, she offered the reward dollars..."
-                className="w-full p-3 rounded-xl border border-slate-700 bg-slate-950 text-white text-xs font-medium focus:ring-2 focus:ring-purple-500 focus:outline-none leading-relaxed placeholder:text-slate-500"
-              />
-            </div>
-          </div>
-
-          {/* Form Controls */}
-          <div className="flex flex-wrap items-center justify-end gap-3 pt-3 border-t border-slate-700">
-            <button
-              type="button"
-              onClick={handleClearForm}
-              className="px-5 py-2.5 rounded-xl text-xs font-bold text-slate-300 bg-slate-900 border border-slate-700 hover:bg-slate-800 transition-all cursor-pointer"
-            >
-              <i className="fas fa-eraser mr-1.5" /> Clear Form
-            </button>
-
-            <button
-              type="submit"
-              disabled={submitting}
-              className="px-6 py-2.5 rounded-xl text-xs font-black text-white bg-purple-600 hover:bg-purple-700 transition-all shadow-md flex items-center gap-2 cursor-pointer disabled:opacity-50"
-            >
-              {submitting ? (
-                <>
-                  <i className="fas fa-spinner fa-spin" /> Submitting & Sending Notification...
-                </>
-              ) : (
-                <>
-                  <i className="fas fa-paper-plane" /> Submit Dispute
-                </>
-              )}
-            </button>
+          <Field label="Dispute Explanation *"><textarea required rows={6} value={form.disputeExplanation} onChange={e => setForm({ ...form, disputeExplanation: e.target.value })} placeholder="Include timestamps and the exact reason the evaluation should be reviewed..." className="qc-input resize-y" /></Field>
+          {reps.length === 0 && <div className="rounded-xl border border-amber-700 bg-amber-950/40 p-3 text-xs text-amber-200"><i className="fas fa-exclamation-triangle mr-1" /> No agents were found in the Rep List for {supervisorName}.</div>}
+          <div className="flex justify-end gap-3 border-t border-slate-800 pt-5">
+            <button type="button" onClick={clearForm} className="px-5 py-2.5 rounded-xl border border-slate-700 bg-slate-800 text-xs font-bold">Clear Form</button>
+            <button type="submit" disabled={submitting} className="px-6 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 disabled:opacity-50 text-white text-xs font-black"><i className={`fas ${submitting ? "fa-spinner fa-spin" : "fa-paper-plane"} mr-1`} /> Submit Dispute</button>
           </div>
         </form>
-      )}
-
-      {/* SUB TAB 2: DISPUTE DASHBOARD & REAL-TIME TRACKING */}
-      {activeSubTab === "dashboard" && (
-        <div className="space-y-4 animate-fadeIn">
-          {/* Search & Filter Bar */}
-          <div className="bg-slate-800/90 p-4 rounded-2xl border border-slate-700/80 flex flex-col md:flex-row justify-between items-stretch md:items-center gap-3 shadow-md">
-            <div className="relative flex-1">
-              <i className="fas fa-search absolute left-3.5 top-3 text-slate-400 text-xs" />
-              <input
-                type="text"
-                value={searchTerm}
-                onChange={e => setSearchTerm(e.target.value)}
-                placeholder="Search by Agent, Order ID, Lead ID, Phone, Supervisor..."
-                className="w-full pl-9 pr-4 py-2 rounded-xl border border-slate-700 bg-slate-950 text-white text-xs font-semibold focus:ring-2 focus:ring-purple-500 focus:outline-none placeholder:text-slate-500"
-              />
-            </div>
-
-            <div className="flex flex-wrap items-center gap-2">
-              <select
-                value={statusFilter}
-                onChange={e => setStatusFilter(e.target.value)}
-                className="p-2 rounded-xl border border-slate-700 bg-slate-950 text-white text-xs font-bold focus:ring-2 focus:ring-purple-500 focus:outline-none cursor-pointer"
-              >
-                <option value="All">All Statuses</option>
-                <option value="Under review">Under Review</option>
-                <option value="Approved">Approved</option>
-                <option value="Reconsidered">Reconsidered</option>
-                <option value="Denied">Denied</option>
-              </select>
-
-              <select
-                value={callTypeFilter}
-                onChange={e => setCallTypeFilter(e.target.value)}
-                className="p-2 rounded-xl border border-slate-700 bg-slate-950 text-white text-xs font-bold focus:ring-2 focus:ring-purple-500 focus:outline-none cursor-pointer"
-              >
-                <option value="All">All Call Types</option>
-                <option value="Save">Save</option>
-                <option value="Cancel/Cancel & Refund">Cancel/Cancel & Refund</option>
-                <option value="Refund">Refund</option>
-                <option value="Others">Others</option>
-              </select>
-
-              <button
-                onClick={fetchDisputes}
-                disabled={loading}
-                title="Refresh Real-Time Disputes"
-                className="p-2 px-3.5 rounded-xl border border-slate-700 bg-slate-950 hover:bg-slate-900 text-slate-200 text-xs font-bold transition-all cursor-pointer flex items-center gap-1.5"
-              >
-                <i className={`fas fa-sync-alt ${loading ? "fa-spin" : ""}`} /> Refresh
-              </button>
-            </div>
+      ) : isQCResolver ? (
+        <div className="p-6 space-y-5">
+          <div className="grid grid-cols-2 lg:grid-cols-5 gap-3">
+            <Metric label="Total Submitted" value={metrics.total} color="text-white" />
+            <Metric label="Approved" value={metrics.approved} color="text-emerald-400" />
+            <Metric label="Reconsidered" value={metrics.reconsidered} color="text-sky-400" />
+            <Metric label="Denied" value={metrics.denied} color="text-rose-400" />
+            <Metric label="Pending" value={metrics.pending} color="text-amber-400" />
           </div>
 
-          {/* REAL-TIME DISPUTES TABLE / CARDS */}
-          {loading ? (
-            <div className="py-16 text-center text-slate-400 space-y-2 bg-slate-800/50 rounded-2xl border border-slate-700">
-              <i className="fas fa-spinner fa-spin text-3xl text-purple-400" />
-              <p className="text-xs font-bold uppercase tracking-wider">Loading QC Call Disputes from Google Sheet...</p>
-            </div>
-          ) : filteredDisputes.length === 0 ? (
-            <div className="py-16 border-2 border-dashed border-slate-700 rounded-2xl text-center text-slate-400 text-xs font-semibold bg-slate-800/40">
-              <i className="fas fa-inbox text-3xl mb-2 text-slate-500 block" />
-              No QC disputes match the current filters.
-            </div>
-          ) : (
-            <div className="overflow-x-auto border border-slate-700/80 rounded-2xl bg-slate-800/90 shadow-xl">
-              <table className="w-full text-xs text-left border-collapse">
-                <thead>
-                  <tr className="bg-slate-950/90 text-purple-300 uppercase font-black text-[11px] tracking-wider border-b border-slate-700">
-                    <th className="p-3.5 pl-4">Timestamp & Call Date</th>
-                    <th className="p-3.5">Agent & Supervisor</th>
-                    <th className="p-3.5">Call Type</th>
-                    <th className="p-3.5">Order / Lead / Phone</th>
-                    <th className="p-3.5 max-w-xs">Dispute Explanation</th>
-                    <th className="p-3.5">Real-Time Status</th>
-                    <th className="p-3.5 text-right pr-4">QC Action</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-700/60 font-medium text-slate-200">
-                  {filteredDisputes.map((item, idx) => {
-                    const isPending = item.status === "Under review";
+          <div className="flex flex-col sm:flex-row gap-3 justify-between">
+            <div className="relative flex-1 max-w-xl"><i className="fas fa-search absolute left-3 top-3 text-slate-500 text-xs" /><input value={search} onChange={e => setSearch(e.target.value)} placeholder="Search agent, supervisor, order, lead or status..." className="qc-input pl-9" /></div>
+            <div className={`px-3 py-2 rounded-xl border text-[10px] font-black uppercase tracking-wider ${isQCResolver ? "border-emerald-700 bg-emerald-950/40 text-emerald-300" : "border-slate-700 bg-slate-800 text-slate-400"}`}><i className={`fas ${isQCResolver ? "fa-user-check" : "fa-eye"} mr-1`} /> {isQCResolver ? "QC Resolution Access" : "View-Only Access"}</div>
+          </div>
 
-                    return (
-                      <tr
-                        key={idx}
-                        onClick={() => setViewingDetailDispute(item)}
-                        className="hover:bg-purple-950/40 cursor-pointer transition-colors group"
-                        title="Click to view full dispute details"
-                      >
-                        <td className="p-3.5 pl-4">
-                          <span className="font-bold text-white block">{item.callDate}</span>
-                          <span className="text-[10px] text-slate-400 font-mono block mt-0.5">{item.timestamp}</span>
-                        </td>
-                        <td className="p-3.5">
-                          <span className="font-black text-purple-300 group-hover:text-purple-200 group-hover:underline flex items-center gap-1">
-                            {item.agentName}
-                            <i className="fas fa-external-link-alt text-[9px] opacity-0 group-hover:opacity-100 transition-opacity" />
-                          </span>
-                          <span className="text-[11px] text-slate-300 block">Sup: {item.supervisor || "N/A"}</span>
-                          <span className="text-[10px] text-slate-400 font-mono block">{item.email}</span>
-                        </td>
-                        <td className="p-3.5">
-                          <span className="bg-purple-950/80 text-purple-200 font-bold px-2.5 py-1 rounded-lg text-[11px] border border-purple-800/80 inline-block shadow-2xs">
-                            {item.callType}
-                          </span>
-                        </td>
-                        <td className="p-3.5 font-mono text-[11px] text-slate-200">
-                          <div><strong className="text-slate-400 font-sans">Order:</strong> {item.orderId}</div>
-                          <div><strong className="text-slate-400 font-sans">Lead:</strong> {item.leadId}</div>
-                          <div><strong className="text-slate-400 font-sans">Phone:</strong> {item.phoneNumber}</div>
-                        </td>
-                        <td className="p-3.5 max-w-xs">
-                          <p className="text-slate-200 line-clamp-3 text-xs leading-relaxed font-medium">
-                            {item.disputeExplanation}
-                          </p>
-                          {item.explanation && (
-                            <div className="mt-1.5 p-2 rounded-lg bg-slate-950/80 border border-purple-800/70 text-[11px]">
-                              <span className="font-bold text-purple-300 block">QC Resolution Feedback:</span>
-                              <span className="text-slate-300 italic">{item.explanation}</span>
-                            </div>
-                          )}
-                        </td>
-                        <td className="p-3.5">
-                          {isPending ? (
-                            <span className="bg-amber-950/90 text-amber-200 px-3 py-1 rounded-full text-[10px] font-black uppercase tracking-wider border border-amber-600/80 flex items-center gap-1.5 w-max shadow-2xs">
-                              <span className="w-2 h-2 rounded-full bg-amber-400 animate-ping" />
-                              Under review
-                            </span>
-                          ) : item.status === "Approved" ? (
-                            <span className="bg-emerald-950/90 text-emerald-200 px-3 py-1 rounded-full text-[10px] font-black uppercase tracking-wider border border-emerald-600/80 flex items-center gap-1.5 w-max shadow-2xs">
-                              <i className="fas fa-check-circle text-emerald-400" />
-                              Approved
-                            </span>
-                          ) : item.status === "Reconsidered" ? (
-                            <span className="bg-indigo-950/90 text-indigo-200 px-3 py-1 rounded-full text-[10px] font-black uppercase tracking-wider border border-indigo-600/80 flex items-center gap-1.5 w-max shadow-2xs">
-                              <i className="fas fa-redo text-indigo-400" />
-                              Reconsidered
-                            </span>
-                          ) : item.status === "Resolved" ? (
-                            <span className="bg-teal-950/90 text-teal-200 px-3 py-1 rounded-full text-[10px] font-black uppercase tracking-wider border border-teal-600/80 flex items-center gap-1.5 w-max shadow-2xs">
-                              <i className="fas fa-check-double text-teal-400" />
-                              Resolved
-                            </span>
-                          ) : (
-                            <span className="bg-rose-950/90 text-rose-200 px-3 py-1 rounded-full text-[10px] font-black uppercase tracking-wider border border-rose-600/80 flex items-center gap-1.5 w-max shadow-2xs">
-                              <i className="fas fa-times-circle text-rose-400" />
-                              Denied
-                            </span>
-                          )}
+          <div className="overflow-x-auto rounded-2xl border border-slate-700">
+            <table className="w-full text-xs text-left">
+              <thead className="bg-slate-950 text-slate-400 uppercase text-[10px] tracking-wider"><tr><th className="p-3">Agent</th><th className="p-3">Call</th><th className="p-3">Order / Lead</th><th className="p-3">Submitted By</th><th className="p-3">Status</th><th className="p-3 text-right">Action</th></tr></thead>
+              <tbody className="divide-y divide-slate-800">{filtered.map(dispute => (
+                <tr key={`${dispute.timestamp}-${dispute.rowIndex}`} onClick={() => openDispute(dispute)} className="bg-slate-900 hover:bg-slate-800/70 cursor-pointer transition-colors">
+                  <td className="p-3"><button type="button" className="font-black text-indigo-400 hover:underline">{dispute.agentName}</button><div className="text-[10px] text-slate-500 mt-0.5">{dispute.phoneNumber}</div></td>
+                  <td className="p-3"><div className="font-bold">{dispute.callType}</div><div className="text-[10px] text-slate-500">{displayDate(dispute.callDate)}</div></td>
+                  <td className="p-3"><div>Order: <b>{dispute.orderId}</b></div><div className="text-slate-500">Lead: {dispute.leadId}</div></td>
+                  <td className="p-3"><div>{dispute.supervisor}</div><div className="text-[10px] text-slate-500">{displayDate(dispute.timestamp)}</div></td>
+                  <td className="p-3"><span className={`inline-block px-2.5 py-1 rounded-full border text-[9px] font-black uppercase ${statusClasses(dispute.status)}`}>{dispute.status}</span></td>
+                  <td className="p-3 text-right">{isQCResolver ? <div className="inline-flex flex-wrap justify-end gap-1"><button type="button" onClick={event => { event.stopPropagation(); openDispute(dispute, "Approved"); }} className="px-2 py-1.5 bg-emerald-800 hover:bg-emerald-700 rounded-lg font-bold">Approve</button><button type="button" onClick={event => { event.stopPropagation(); openDispute(dispute, "Reconsidered"); }} className="px-2 py-1.5 bg-sky-800 hover:bg-sky-700 rounded-lg font-bold">Reconsider</button><button type="button" onClick={event => { event.stopPropagation(); openDispute(dispute, "Denied"); }} className="px-2 py-1.5 bg-rose-900 hover:bg-rose-800 rounded-lg font-bold">Deny</button></div> : <button type="button" onClick={event => { event.stopPropagation(); openDispute(dispute); }} className="px-3 py-1.5 bg-slate-700 hover:bg-indigo-600 rounded-lg font-bold">View Details</button>}</td>
+                </tr>
+              ))}</tbody>
+            </table>
+            {filtered.length === 0 && <div className="p-14 text-center text-slate-500 text-xs">No disputes match the current search.</div>}
+          </div>
 
-                          {item.sentNow && (
-                            <span className="text-[9px] text-slate-400 font-mono block mt-1">
-                              Resolved: {item.sentNow}
-                            </span>
-                          )}
-                        </td>
-                        <td className="p-3.5 text-right pr-4" onClick={(e) => e.stopPropagation()}>
-                          <div className="flex items-center justify-end gap-1.5">
-                            <button
-                              type="button"
-                              onClick={() => setViewingDetailDispute(item)}
-                              className="px-2.5 py-1.5 bg-slate-700/80 hover:bg-slate-600 text-slate-100 border border-slate-600 rounded-xl text-xs font-bold transition-all flex items-center gap-1 cursor-pointer"
-                              title="View Full Dispute Details"
-                            >
-                              <i className="fas fa-eye text-xs" /> View
-                            </button>
-                            {isQCSupervisor && (
-                              <button
-                                type="button"
-                                onClick={() => handleOpenResolutionModal(item)}
-                                className="px-3 py-1.5 bg-purple-600 hover:bg-purple-500 text-white rounded-xl text-xs font-black transition-all shadow-md flex items-center gap-1 cursor-pointer"
-                              >
-                                <i className="fas fa-gavel text-xs" /> {isPending ? "Resolve" : "Edit Status"}
-                              </button>
-                            )}
-                          </div>
-                        </td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
-            </div>
-          )}
         </div>
+      ) : (
+        <div className="p-12 text-center text-slate-400 text-xs">QC Dispute Dashboard access is restricted to supervisors with QC resolution privileges.</div>
       )}
 
-      {/* MODAL 1: QC SUPERVISOR RESOLUTION MODAL */}
-      {selectedDispute && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/80 backdrop-blur-xs animate-fadeIn">
-          <div className="bg-slate-900 border-2 border-purple-500 rounded-3xl max-w-2xl w-full p-6 shadow-2xl space-y-5 max-h-[90vh] overflow-y-auto font-sans text-white">
-            <div className="flex justify-between items-start border-b border-slate-700/80 pb-3">
-              <div>
-                <h3 className="text-lg font-black text-white flex items-center gap-2">
-                  <i className="fas fa-gavel text-purple-400" /> QC Dispute Resolution Review
-                </h3>
-                <p className="text-xs text-slate-300 font-medium mt-0.5">
-                  Set dispute resolution status, provide explanation, and send resolution notification.
-                </p>
-              </div>
-              <button
-                onClick={() => setSelectedDispute(null)}
-                className="text-slate-400 hover:text-white text-xl font-bold cursor-pointer"
-              >
-                &times;
-              </button>
-            </div>
+      {selected && (
+        <div className="fixed inset-0 z-[80] bg-black/75 backdrop-blur-sm flex items-center justify-center p-4" onMouseDown={event => { if (event.target === event.currentTarget && !resolving) setSelected(null); }}>
+          <div className="w-full max-w-3xl max-h-[92vh] flex flex-col rounded-3xl bg-slate-900 border border-slate-600 shadow-2xl">
+            <div className="sticky top-0 z-10 p-5 bg-slate-950 border-b border-slate-700 flex justify-between items-start"><div><div className="text-[10px] text-indigo-400 font-black uppercase tracking-widest">Dispute #{selected.rowIndex - 1}</div><h4 className="text-xl font-black mt-1">{selected.agentName}</h4></div><button onClick={() => setSelected(null)} disabled={resolving} className="w-9 h-9 rounded-full bg-slate-800 hover:bg-slate-700"><i className="fas fa-times" /></button></div>
+            <div className="p-6 space-y-5">
+              <div className="grid grid-cols-2 md:grid-cols-3 gap-3">{[["Supervisor", selected.supervisor], ["Call Date", displayDate(selected.callDate)], ["Call Type", selected.callType], ["Phone", selected.phoneNumber], ["Order ID", selected.orderId], ["Lead ID", selected.leadId]].map(([label, value]) => <div key={label} className="rounded-xl bg-slate-950 border border-slate-800 p-3"><div className="text-[9px] uppercase font-black text-slate-500">{label}</div><div className="text-xs font-bold mt-1 break-words">{value}</div></div>)}</div>
+              <div className="rounded-xl bg-slate-950 border border-slate-800 p-4"><div className="text-[9px] uppercase font-black text-slate-500 mb-2">Original Dispute Explanation</div><p className="text-sm whitespace-pre-wrap leading-relaxed">{selected.disputeExplanation}</p></div>
+              <div className="flex flex-wrap justify-between gap-2"><span className={`px-3 py-1 rounded-full border text-[10px] font-black uppercase ${statusClasses(selected.status)}`}>{selected.status}</span>{selected.resolutionEmailSentTimestamp && <span className="text-[10px] font-bold text-emerald-400">{selected.resolutionEmailSentTimestamp}</span>}</div>
+              {selected.resolutionExplanation && <div className="rounded-xl border border-sky-800 bg-sky-950/30 p-4"><div className="text-[9px] uppercase font-black text-sky-400 mb-2">Current QC Remark</div><p className="text-sm whitespace-pre-wrap">{selected.resolutionExplanation}</p></div>}
 
-            {/* Dispute Summary Block */}
-            <div className="bg-slate-950 p-4 rounded-2xl border border-slate-800 space-y-2 text-xs">
-              <div className="grid grid-cols-2 gap-2 font-semibold">
-                <div><strong className="text-slate-400">Agent Name:</strong> <span className="text-white font-bold">{selectedDispute.agentName}</span></div>
-                <div><strong className="text-slate-400">Supervisor:</strong> <span className="text-slate-200">{selectedDispute.supervisor}</span></div>
-                <div><strong className="text-slate-400">Call Date:</strong> <span className="text-slate-200">{selectedDispute.callDate}</span></div>
-                <div><strong className="text-slate-400">Call Type:</strong> <span className="text-slate-200">{selectedDispute.callType}</span></div>
-                <div><strong className="text-slate-400">Order ID:</strong> <span className="font-mono text-purple-300">{selectedDispute.orderId}</span></div>
-                <div><strong className="text-slate-400">Lead ID:</strong> <span className="font-mono text-purple-300">{selectedDispute.leadId}</span></div>
-              </div>
-              <div className="pt-2 border-t border-slate-800">
-                <strong className="text-slate-400 block mb-1">Dispute Explanation:</strong>
-                <p className="text-slate-200 italic bg-slate-900 p-2.5 rounded-xl border border-slate-800 leading-relaxed">
-                  {selectedDispute.disputeExplanation}
-                </p>
-              </div>
-            </div>
-
-            {/* Status Selection */}
-            <div>
-              <label className="block text-xs font-extrabold text-slate-200 mb-2">
-                Select Resolution Status <span className="text-rose-400">*</span>
-              </label>
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                <button
-                  type="button"
-                  onClick={() => setResStatus("Approved")}
-                  className={`p-3 rounded-2xl border-2 text-xs font-black transition-all flex flex-col items-center gap-1 cursor-pointer ${
-                    resStatus === "Approved"
-                      ? "bg-emerald-600 text-white border-emerald-400 shadow-md scale-102"
-                      : "bg-slate-950 text-slate-300 border-slate-800 hover:bg-slate-800"
-                  }`}
-                >
-                  <i className="fas fa-check-circle text-lg" /> Approved
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => setResStatus("Reconsidered")}
-                  className={`p-3 rounded-2xl border-2 text-xs font-black transition-all flex flex-col items-center gap-1 cursor-pointer ${
-                    resStatus === "Reconsidered"
-                      ? "bg-indigo-600 text-white border-indigo-400 shadow-md scale-102"
-                      : "bg-slate-950 text-slate-300 border-slate-800 hover:bg-slate-800"
-                  }`}
-                >
-                  <i className="fas fa-redo text-lg" /> Reconsidered
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => setResStatus("Denied")}
-                  className={`p-3 rounded-2xl border-2 text-xs font-black transition-all flex flex-col items-center gap-1 cursor-pointer ${
-                    resStatus === "Denied"
-                      ? "bg-rose-600 text-white border-rose-400 shadow-md scale-102"
-                      : "bg-slate-950 text-slate-300 border-slate-800 hover:bg-slate-800"
-                  }`}
-                >
-                  <i className="fas fa-times-circle text-lg" /> Denied
-                </button>
-              </div>
-            </div>
-
-            {/* Resolution Explanation */}
-            <div>
-              <label className="block text-xs font-extrabold text-slate-200 mb-1">
-                Resolution Explanation & Feedback <span className="text-rose-400">*</span>
-              </label>
-              <textarea
-                required
-                rows={4}
-                value={resExplanation}
-                onChange={e => setResExplanation(e.target.value)}
-                placeholder="Detail the QC evaluation audit findings, minute timestamps, policy justifications, or coaching points..."
-                className="w-full p-3 rounded-xl border border-slate-700 bg-slate-950 text-white text-xs font-medium focus:ring-2 focus:ring-purple-500 focus:outline-none placeholder:text-slate-500"
-              />
-            </div>
-
-            {/* Modal Controls */}
-            <div className="flex justify-end gap-3 pt-3 border-t border-slate-800">
-              <button
-                onClick={() => setSelectedDispute(null)}
-                className="px-4 py-2 rounded-xl text-xs font-bold text-slate-300 bg-slate-800 hover:bg-slate-700 cursor-pointer"
-              >
-                Cancel
-              </button>
-              <button
-                onClick={handlePrepareEmailModal}
-                className="px-5 py-2 rounded-xl text-xs font-black text-white bg-purple-600 hover:bg-purple-500 transition-all shadow-md flex items-center gap-2 cursor-pointer"
-              >
-                <i className="fas fa-envelope-open-text" /> Preview & Edit Resolution Email
-              </button>
+              {isQCResolver ? <div className="border-t border-slate-700 pt-5 space-y-4"><h5 className="font-black text-sm"><i className="fas fa-gavel text-indigo-400 mr-1" /> Resolve Dispute</h5><div className="grid grid-cols-3 gap-2">{(["Approved", "Reconsidered", "Denied"] as ResolutionStatus[]).map(status => <button key={status} onClick={() => { setResolutionStatus(status); setResolutionSummary(`Your QC evaluation dispute has been ${status.toLowerCase()} after review by the Quality Control team.`); }} className={`py-2 rounded-xl border text-xs font-black ${resolutionStatus === status ? statusClasses(status) : "bg-slate-800 border-slate-700 text-slate-400"}`}>{status}</button>)}</div><Field label="QC Remark *"><textarea rows={4} value={resolutionRemark} onChange={e => setResolutionRemark(e.target.value)} className="qc-input" placeholder="Explain the review findings and final decision..." /></Field><Field label="Editable Resolution Email Summary *"><textarea rows={4} value={resolutionSummary} onChange={e => setResolutionSummary(e.target.value)} className="qc-input" /><span className="text-[10px] text-slate-500">This editable text is inserted into the styled resolution email before sending.</span></Field><div className="flex justify-end gap-2"><button onClick={() => setSelected(null)} disabled={resolving} className="px-4 py-2 rounded-xl bg-slate-800 text-xs font-bold">Close</button><button onClick={handleResolve} disabled={resolving} className="px-5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 disabled:opacity-50 text-xs font-black"><i className={`fas ${resolving ? "fa-spinner fa-spin" : "fa-paper-plane"} mr-1`} /> Save &amp; Send Resolution</button></div></div> : <div className="flex justify-end"><button onClick={() => setSelected(null)} className="px-5 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-xs font-black">Close</button></div>}
             </div>
           </div>
         </div>
       )}
 
-      {/* MODAL 2: RESOLUTION EMAIL COMPOSER MODAL (EDIT CONTENT BEFORE SENDING) */}
-      {showEmailModal && selectedDispute && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/85 backdrop-blur-xs animate-fadeIn">
-          <div className="bg-slate-900 border-2 border-indigo-500 rounded-3xl max-w-3xl w-full p-6 shadow-2xl space-y-4 max-h-[92vh] overflow-y-auto font-sans text-white">
-            <div className="flex justify-between items-center border-b border-slate-800 pb-3">
-              <h3 className="text-base font-black text-white flex items-center gap-2">
-                <i className="fas fa-paper-plane text-indigo-400" /> Edit Resolution Email Content
-              </h3>
-              <button
-                onClick={() => setShowEmailModal(false)}
-                className="text-slate-400 hover:text-white text-xl font-bold cursor-pointer"
-              >
-                &times;
-              </button>
-            </div>
-
-            <div className="space-y-3 text-xs">
-              <div>
-                <label className="block font-bold text-slate-300 mb-1">To (Supervisor):</label>
-                <input
-                  type="email"
-                  value={emailTo}
-                  onChange={e => setEmailTo(e.target.value)}
-                  className="w-full p-2.5 rounded-xl border border-slate-700 bg-slate-950 text-white font-mono"
-                />
-              </div>
-
-              <div>
-                <div className="flex justify-between items-center mb-1">
-                  <label className="block font-bold text-slate-300">CC List:</label>
-                  <button
-                    type="button"
-                    onClick={() => setShowCcManagerModal(true)}
-                    className="text-[11px] font-bold text-indigo-400 hover:underline flex items-center gap-1 cursor-pointer"
-                  >
-                    <i className="fas fa-cog text-xs" /> Manage Call Dispute CC List
-                  </button>
-                </div>
-                <input
-                  type="text"
-                  value={emailCc}
-                  onChange={e => setEmailCc(e.target.value)}
-                  className="w-full p-2.5 rounded-xl border border-slate-700 bg-slate-950 text-white font-mono text-xs"
-                />
-                {/* Quick Toggle CC Recipients from Call Dispute CC tab */}
-                {ccRecipients.length > 0 && (
-                  <div className="mt-2 flex flex-wrap items-center gap-1.5 bg-slate-950 p-2 rounded-xl border border-slate-800">
-                    <span className="text-[10px] font-extrabold uppercase text-slate-400 mr-1">Quick Add CC:</span>
-                    {ccRecipients.map((rec, idx) => {
-                      const isSelected = emailCc.toLowerCase().includes(rec.email.toLowerCase());
-                      return (
-                        <button
-                          key={idx}
-                          type="button"
-                          onClick={() => {
-                            const list = emailCc.split(",").map(s => s.trim()).filter(Boolean);
-                            let newList: string[];
-                            if (isSelected) {
-                              newList = list.filter(e => e.toLowerCase() !== rec.email.toLowerCase());
-                            } else {
-                              newList = [...list, rec.email];
-                            }
-                            setEmailCc(newList.join(", "));
-                          }}
-                          className={`px-2 py-0.5 rounded-lg text-[11px] font-semibold transition-all border cursor-pointer flex items-center gap-1 ${
-                            isSelected
-                              ? "bg-indigo-600 text-white border-indigo-500 shadow-2xs"
-                              : "bg-slate-900 text-slate-300 border-slate-700 hover:border-indigo-400"
-                          }`}
-                        >
-                          <i className={`fas ${isSelected ? "fa-check-circle" : "fa-plus-circle"} text-[10px]`} />
-                          {rec.name}
-                        </button>
-                      );
-                    })}
-                  </div>
-                )}
-              </div>
-
-              <div>
-                <label className="block font-bold text-slate-300 mb-1">Subject:</label>
-                <input
-                  type="text"
-                  value={emailSubject}
-                  onChange={e => setEmailSubject(e.target.value)}
-                  className="w-full p-2.5 rounded-xl border border-slate-700 bg-slate-950 text-white font-bold"
-                />
-              </div>
-
-              <div>
-                <label className="block font-bold text-slate-300 mb-1">Email Content (Editable):</label>
-                <textarea
-                  rows={12}
-                  value={emailBody}
-                  onChange={e => setEmailBody(e.target.value)}
-                  className="w-full p-3 rounded-xl border border-slate-700 bg-slate-950 text-white font-mono text-xs leading-relaxed focus:ring-2 focus:ring-indigo-500 focus:outline-none"
-                />
-              </div>
-            </div>
-
-            <div className="flex justify-end gap-3 pt-3 border-t border-slate-800">
-              <button
-                onClick={() => setShowEmailModal(false)}
-                className="px-4 py-2 rounded-xl text-xs font-bold text-slate-300 bg-slate-800 hover:bg-slate-700 cursor-pointer"
-              >
-                Back to Edit Status
-              </button>
-              <button
-                onClick={handleSendResolutionEmailAndSave}
-                disabled={sendingEmail}
-                className="px-6 py-2.5 rounded-xl text-xs font-black text-white bg-indigo-600 hover:bg-indigo-500 transition-all shadow-md flex items-center gap-2 cursor-pointer disabled:opacity-50"
-              >
-                {sendingEmail ? (
-                  <>
-                    <i className="fas fa-spinner fa-spin" /> Dispatching Email & Updating Sheet...
-                  </>
-                ) : (
-                  <>
-                    <i className="fas fa-paper-plane" /> Send Resolution Email & Finalize
-                  </>
-                )}
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* MODAL 3: CALL DISPUTE CC LIST MANAGER MODAL */}
-      {showCcManagerModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/85 backdrop-blur-xs animate-fadeIn font-sans">
-          <div className="bg-slate-900 border-2 border-indigo-500 rounded-3xl max-w-xl w-full p-6 shadow-2xl space-y-4 max-h-[90vh] overflow-y-auto text-white">
-            <div className="flex justify-between items-center border-b border-slate-800 pb-3">
-              <h3 className="text-base font-black text-white flex items-center gap-2">
-                <i className="fas fa-users-cog text-indigo-400" /> Call Dispute CC List Manager
-              </h3>
-              <button
-                onClick={() => setShowCcManagerModal(false)}
-                className="text-slate-400 hover:text-white text-xl font-bold cursor-pointer"
-              >
-                &times;
-              </button>
-            </div>
-
-            <p className="text-xs text-slate-300 font-medium leading-relaxed">
-              QC Supervisors can add or remove members from the default CC list below. Updates are saved directly to Google Sheets tab <strong className="text-purple-300">Call Dispute CC</strong>.
-            </p>
-
-            {/* Add New Recipient Form */}
-            <form onSubmit={handleAddCcRecipient} className="bg-indigo-950/40 p-3.5 rounded-2xl border border-indigo-800/80 space-y-3">
-              <span className="text-xs font-bold text-indigo-200 block">Add New CC Recipient</span>
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                <input
-                  type="text"
-                  placeholder="Full Name (e.g. Maria Cano)"
-                  value={newCcName}
-                  onChange={e => setNewCcName(e.target.value)}
-                  className="p-2 rounded-xl border border-indigo-800 bg-slate-950 text-white text-xs font-semibold focus:outline-none placeholder:text-slate-500"
-                />
-                <input
-                  type="email"
-                  required
-                  placeholder="Email Address (e.g. mcano@...)"
-                  value={newCcEmail}
-                  onChange={e => setNewCcEmail(e.target.value)}
-                  className="p-2 rounded-xl border border-indigo-800 bg-slate-950 text-white text-xs font-semibold focus:outline-none placeholder:text-slate-500"
-                />
-              </div>
-              <button
-                type="submit"
-                disabled={savingCcList}
-                className="w-full py-2 bg-indigo-600 hover:bg-indigo-500 text-white rounded-xl text-xs font-bold transition-all shadow-xs flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50"
-              >
-                {savingCcList ? <i className="fas fa-spinner fa-spin" /> : <i className="fas fa-user-plus" />} Add Recipient & Save to Sheet
-              </button>
-            </form>
-
-            {/* Current Recipient List */}
-            <div className="space-y-2">
-              <span className="text-xs font-extrabold text-slate-200 block">
-                Current Configured CC Recipients ({ccRecipients.length})
-              </span>
-              <div className="space-y-1.5 max-h-60 overflow-y-auto pr-1">
-                {ccRecipients.length === 0 ? (
-                  <p className="text-xs text-slate-400 italic">No CC recipients configured.</p>
-                ) : (
-                  ccRecipients.map((c, idx) => (
-                    <div
-                      key={idx}
-                      className="flex items-center justify-between bg-slate-950 p-2.5 rounded-xl border border-slate-800 text-xs"
-                    >
-                      <div className="flex flex-col">
-                        <span className="font-bold text-slate-100">{c.name}</span>
-                        <span className="text-[11px] text-slate-400 font-mono">{c.email}</span>
-                      </div>
-                      <button
-                        type="button"
-                        onClick={() => handleRemoveCcRecipient(c.email)}
-                        disabled={savingCcList}
-                        className="text-rose-500 hover:text-rose-700 p-1.5 hover:bg-rose-50 dark:hover:bg-rose-950 rounded-lg transition-colors cursor-pointer"
-                        title="Remove from CC List"
-                      >
-                        <i className="fas fa-trash-alt text-xs" />
-                      </button>
-                    </div>
-                  ))
-                )}
-              </div>
-            </div>
-
-            <div className="flex justify-end pt-3 border-t border-slate-200 dark:border-slate-800">
-              <button
-                onClick={() => setShowCcManagerModal(false)}
-                className="px-5 py-2 rounded-xl text-xs font-bold text-white bg-slate-800 hover:bg-slate-900 cursor-pointer"
-              >
-                Done
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* MODAL 4: FULL DISPUTE DETAILS DIALOGUE BOX */}
-      {viewingDetailDispute && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/80 backdrop-blur-xs animate-fadeIn font-sans">
-          <div className="bg-white dark:bg-slate-900 border border-purple-500/30 rounded-3xl max-w-2xl w-full p-6 shadow-2xl space-y-5 max-h-[92vh] overflow-y-auto">
-            {/* Header */}
-            <div className="flex justify-between items-start border-b border-slate-200 dark:border-slate-800 pb-4">
-              <div className="space-y-1">
-                <div className="flex items-center gap-2 flex-wrap">
-                  <span className="text-[11px] font-black uppercase tracking-wider text-purple-700 dark:text-purple-300 bg-purple-100 dark:bg-purple-950/80 px-3 py-1 rounded-lg border border-purple-200 dark:border-purple-800 flex items-center gap-1.5">
-                    <i className="fas fa-file-alt text-purple-600 dark:text-purple-400" /> QC Call Dispute Record
-                  </span>
-                  {viewingDetailDispute.status === "Under review" ? (
-                    <span className="bg-amber-100 dark:bg-amber-950/80 text-amber-800 dark:text-amber-300 px-3 py-1 rounded-full text-xs font-black uppercase tracking-wider border border-amber-300 dark:border-amber-800 inline-flex items-center gap-1.5 shadow-2xs">
-                      <span className="w-2 h-2 rounded-full bg-amber-500 animate-ping" />
-                      Under Review
-                    </span>
-                  ) : viewingDetailDispute.status === "Approved" ? (
-                    <span className="bg-emerald-100 dark:bg-emerald-950/80 text-emerald-800 dark:text-emerald-300 px-3 py-1 rounded-full text-xs font-black uppercase tracking-wider border border-emerald-300 dark:border-emerald-800 inline-flex items-center gap-1.5 shadow-2xs">
-                      <i className="fas fa-check-circle" /> Approved
-                    </span>
-                  ) : viewingDetailDispute.status === "Reconsidered" ? (
-                    <span className="bg-indigo-100 dark:bg-indigo-950/80 text-indigo-800 dark:text-indigo-300 px-3 py-1 rounded-full text-xs font-black uppercase tracking-wider border border-indigo-300 dark:border-indigo-800 inline-flex items-center gap-1.5 shadow-2xs">
-                      <i className="fas fa-redo" /> Reconsidered
-                    </span>
-                  ) : viewingDetailDispute.status === "Resolved" ? (
-                    <span className="bg-teal-100 dark:bg-teal-950/80 text-teal-800 dark:text-teal-300 px-3 py-1 rounded-full text-xs font-black uppercase tracking-wider border border-teal-300 dark:border-teal-800 inline-flex items-center gap-1.5 shadow-2xs">
-                      <i className="fas fa-check-double" /> Resolved
-                    </span>
-                  ) : (
-                    <span className="bg-rose-100 dark:bg-rose-950/80 text-rose-800 dark:text-rose-300 px-3 py-1 rounded-full text-xs font-black uppercase tracking-wider border border-rose-300 dark:border-rose-800 inline-flex items-center gap-1.5 shadow-2xs">
-                      <i className="fas fa-times-circle" /> Denied
-                    </span>
-                  )}
-                </div>
-                <h2 className="text-2xl font-black text-slate-900 dark:text-white pt-1">
-                  {viewingDetailDispute.agentName}
-                </h2>
-              </div>
-              <button
-                onClick={() => setViewingDetailDispute(null)}
-                className="w-8 h-8 rounded-full bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-500 hover:text-slate-800 dark:hover:text-slate-200 text-lg font-bold flex items-center justify-center transition-colors cursor-pointer"
-                title="Close"
-              >
-                &times;
-              </button>
-            </div>
-
-            {/* Structured Information Cards */}
-            <div className="space-y-3">
-              {/* Personnel & Call Meta Grid */}
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                {/* Personnel Card */}
-                <div className="bg-slate-50 dark:bg-slate-950/80 p-4 rounded-2xl border border-slate-200 dark:border-slate-800 space-y-2.5">
-                  <div className="flex items-center gap-1.5 text-xs font-black uppercase tracking-wider text-purple-600 dark:text-purple-400 border-b border-slate-200 dark:border-slate-800/80 pb-1.5">
-                    <i className="fas fa-user-tie text-purple-500" /> Personnel Information
-                  </div>
-                  <div className="space-y-2 text-xs">
-                    <div>
-                      <span className="text-[11px] font-bold text-slate-400 dark:text-slate-500 uppercase block">Agent Name</span>
-                      <span className="text-sm font-black text-slate-900 dark:text-white">{viewingDetailDispute.agentName}</span>
-                    </div>
-                    <div>
-                      <span className="text-[11px] font-bold text-slate-400 dark:text-slate-500 uppercase block">Supervisor</span>
-                      <span className="text-xs font-bold text-slate-800 dark:text-slate-200">{viewingDetailDispute.supervisor || "N/A"}</span>
-                    </div>
-                    <div>
-                      <span className="text-[11px] font-bold text-slate-400 dark:text-slate-500 uppercase block">Submitter Email</span>
-                      <span className="text-xs font-semibold text-slate-700 dark:text-slate-300 font-mono break-all">{viewingDetailDispute.email}</span>
-                    </div>
-                  </div>
-                </div>
-
-                {/* Call Metadata Card */}
-                <div className="bg-slate-50 dark:bg-slate-950/80 p-4 rounded-2xl border border-slate-200 dark:border-slate-800 space-y-2.5">
-                  <div className="flex items-center gap-1.5 text-xs font-black uppercase tracking-wider text-purple-600 dark:text-purple-400 border-b border-slate-200 dark:border-slate-800/80 pb-1.5">
-                    <i className="fas fa-phone-alt text-purple-500" /> Call Details
-                  </div>
-                  <div className="space-y-2 text-xs">
-                    <div>
-                      <span className="text-[11px] font-bold text-slate-400 dark:text-slate-500 uppercase block">Call Date</span>
-                      <span className="text-sm font-black text-slate-900 dark:text-white">{viewingDetailDispute.callDate}</span>
-                    </div>
-                    <div>
-                      <span className="text-[11px] font-bold text-slate-400 dark:text-slate-500 uppercase block">Call Type</span>
-                      <span className="inline-block mt-0.5 px-2.5 py-0.5 rounded-md bg-purple-100 dark:bg-purple-900/60 text-purple-800 dark:text-purple-200 font-extrabold text-xs border border-purple-200 dark:border-purple-800">
-                        {viewingDetailDispute.callType}
-                      </span>
-                    </div>
-                    <div>
-                      <span className="text-[11px] font-bold text-slate-400 dark:text-slate-500 uppercase block">Dispute Submitted At</span>
-                      <span className="text-xs font-medium text-slate-600 dark:text-slate-400 font-mono">{viewingDetailDispute.timestamp}</span>
-                    </div>
-                  </div>
-                </div>
-              </div>
-
-              {/* Reference Numbers Banner */}
-              <div className="bg-slate-50 dark:bg-slate-950/80 p-4 rounded-2xl border border-slate-200 dark:border-slate-800">
-                <div className="text-[10px] font-black uppercase tracking-wider text-slate-400 dark:text-slate-500 mb-2 flex items-center gap-1">
-                  <i className="fas fa-hashtag text-purple-500" /> Reference Identifiers
-                </div>
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                  <div className="bg-white dark:bg-slate-900 p-2.5 rounded-xl border border-slate-200 dark:border-slate-800">
-                    <span className="text-[10px] font-bold uppercase text-slate-400 block">Lead ID</span>
-                    <span className="text-xs font-extrabold font-mono text-purple-700 dark:text-purple-300">
-                      {viewingDetailDispute.leadId || "N/A"}
-                    </span>
-                  </div>
-                  <div className="bg-white dark:bg-slate-900 p-2.5 rounded-xl border border-slate-200 dark:border-slate-800">
-                    <span className="text-[10px] font-bold uppercase text-slate-400 block">Order ID</span>
-                    <span className="text-xs font-extrabold font-mono text-slate-800 dark:text-slate-200">
-                      {viewingDetailDispute.orderId || "N/A"}
-                    </span>
-                  </div>
-                  <div className="bg-white dark:bg-slate-900 p-2.5 rounded-xl border border-slate-200 dark:border-slate-800">
-                    <span className="text-[10px] font-bold uppercase text-slate-400 block">Phone Number</span>
-                    <span className="text-xs font-extrabold font-mono text-slate-800 dark:text-slate-200">
-                      {viewingDetailDispute.phoneNumber || "N/A"}
-                    </span>
-                  </div>
-                </div>
-              </div>
-
-              {/* Full Dispute Explanation */}
-              <div className="bg-slate-50 dark:bg-slate-950/80 p-4 rounded-2xl border border-slate-200 dark:border-slate-800 space-y-2">
-                <span className="text-xs font-black uppercase tracking-wider text-slate-800 dark:text-slate-200 flex items-center gap-1.5">
-                  <i className="fas fa-quote-left text-purple-600" /> Full Dispute Explanation
-                </span>
-                <div className="p-4 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-xs sm:text-sm leading-relaxed text-slate-800 dark:text-slate-200 whitespace-pre-wrap font-medium max-h-56 overflow-y-auto">
-                  {viewingDetailDispute.disputeExplanation}
-                </div>
-              </div>
-
-              {/* QC Resolution Feedback if present */}
-              {viewingDetailDispute.explanation && (
-                <div className="bg-purple-50/80 dark:bg-purple-950/40 p-4 rounded-2xl border border-purple-200 dark:border-purple-800 space-y-2">
-                  <span className="text-xs font-black uppercase tracking-wider text-purple-800 dark:text-purple-300 flex items-center gap-1.5">
-                    <i className="fas fa-gavel text-purple-600" /> QC Resolution Feedback
-                  </span>
-                  <div className="p-3.5 rounded-xl bg-white dark:bg-slate-900/90 border border-purple-200 dark:border-purple-800/80 text-xs sm:text-sm text-slate-800 dark:text-slate-200 italic leading-relaxed">
-                    "{viewingDetailDispute.explanation}"
-                  </div>
-                  {viewingDetailDispute.sentNow && (
-                    <div className="text-[11px] text-slate-500 dark:text-slate-400 font-mono flex items-center gap-1 pt-1">
-                      <i className="fas fa-clock text-[10px]" /> Resolved Timestamp: {viewingDetailDispute.sentNow}
-                    </div>
-                  )}
-                </div>
-              )}
-            </div>
-
-            {/* Footer Actions */}
-            <div className="flex justify-between items-center pt-3 border-t border-slate-200 dark:border-slate-800">
-              {isQCSupervisor ? (
-                <button
-                  type="button"
-                  onClick={() => {
-                    const disputeToResolve = viewingDetailDispute;
-                    setViewingDetailDispute(null);
-                    handleOpenResolutionModal(disputeToResolve);
-                  }}
-                  className="px-5 py-2.5 bg-purple-600 hover:bg-purple-700 text-white rounded-xl text-xs font-extrabold transition-all shadow-md flex items-center gap-2 cursor-pointer"
-                >
-                  <i className="fas fa-gavel text-xs" /> {viewingDetailDispute.status === "Under review" ? "Resolve Dispute" : "Edit Resolution Status"}
-                </button>
-              ) : (
-                <span className="text-xs text-slate-500 dark:text-slate-400 font-semibold italic flex items-center gap-1.5">
-                  <i className="fas fa-info-circle text-slate-400" /> {viewingDetailDispute.status === "Under review" ? "Awaiting QC Supervisor Review" : "Dispute Status Finalized"}
-                </span>
-              )}
-
-              <button
-                type="button"
-                onClick={() => setViewingDetailDispute(null)}
-                className="px-6 py-2.5 rounded-xl text-xs font-bold text-slate-700 dark:text-slate-300 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 cursor-pointer transition-colors"
-              >
-                Close
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
+      <style>{`.qc-input{width:100%;border:1px solid #475569;background:#020617;color:#f8fafc;border-radius:.75rem;padding:.65rem .8rem;font-size:.75rem;outline:none}.qc-input:focus{border-color:#6366f1;box-shadow:0 0 0 2px rgba(99,102,241,.2)}.qc-input option{background:#0f172a}`}</style>
     </div>
   );
+}
+
+function Field({ label, children }: { label: string; children: React.ReactNode }) {
+  return <label className="flex flex-col gap-1.5"><span className="text-[10px] uppercase font-black tracking-wide text-slate-400">{label}</span>{children}</label>;
+}
+
+function Metric({ label, value, color }: { label: string; value: number; color: string }) {
+  return <div className="rounded-2xl border border-slate-800 bg-slate-900/50 p-4"><div className={`text-2xl font-black ${color}`}>{value}</div><div className="text-[9px] uppercase tracking-wider font-black text-slate-500 mt-1">{label}</div></div>;
 }

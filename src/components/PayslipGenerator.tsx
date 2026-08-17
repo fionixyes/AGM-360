@@ -982,14 +982,14 @@ export const PayslipGenerator: React.FC<PayslipGeneratorProps> = ({
                   <i className="fas fa-users text-indigo-500" /> Extracted Representatives ({reps.length})
                 </h4>
                 <span className="text-[11px] font-bold text-slate-400">
-                  Cross-checks Rep List & Rep Alias sheet tabs
+                  Cross-checks Column A & D of Rep List sheet tab
                 </span>
               </div>
 
               <button
                 onClick={handleVerifyEmailsWithRepList}
                 className="px-3 py-1.5 bg-indigo-50 dark:bg-indigo-950/60 text-indigo-600 dark:text-indigo-300 hover:bg-indigo-100 dark:hover:bg-indigo-900 border border-indigo-200 dark:border-indigo-800 rounded-xl text-xs font-bold transition-all flex items-center gap-1.5 cursor-pointer shadow-sm"
-                title="Cross-check names against Rep List & Rep Alias sheet tabs"
+                title="Cross-check names against Column A and corporate emails in Column D of the Rep List sheet tab"
               >
                 <i className="fas fa-check-circle text-indigo-500" /> Re-Verify Corporate Emails
               </button>
@@ -1063,11 +1063,6 @@ export const PayslipGenerator: React.FC<PayslipGeneratorProps> = ({
                               {rep.emailMatchSource === "Rep List (Exact)" && (
                                 <span className="text-[10px] bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300 font-bold px-1.5 py-0.5 rounded flex items-center gap-0.5" title="Matched Column D of Rep List sheet">
                                   ✓ Rep List
-                                </span>
-                              )}
-                              {rep.emailMatchSource === "Rep Alias" && (
-                                <span className="text-[10px] bg-purple-100 text-purple-800 dark:bg-purple-950 dark:text-purple-300 font-bold px-1.5 py-0.5 rounded flex items-center gap-0.5" title={`Matched via Rep Alias tab to: ${rep.matchedRepListName}`}>
-                                  🔀 Rep Alias
                                 </span>
                               )}
                               {rep.emailMatchSource === "Rep List (Fuzzy)" && (

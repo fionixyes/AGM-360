@@ -1,6 +1,7 @@
 {
   "name": "AGM 360 Suite",
-  "description": "Account Management & Operations Hub — Easily Calculate Discounts, Extensions & Refunds, Check Refund Status. AGM 360 v5.1. Powered by AGM Internal OPS & WFM Team.",
+  "description": "Account Management & Operations Hub — Easily Calculate Discounts, Extensions & Refunds, Check Refund Status. AGM 360 v5.0. Powered by AGM Internal OPS & WFM Team.",
   "requestFramePermissions": [],
   "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
 }
+

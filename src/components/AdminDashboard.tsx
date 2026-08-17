@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from "react";
 import { HighRefundAlert } from "../types";
-import { getSheetValues, updateSheetRange, getSupervisorsDetailed, ensureSheetAndHeaders } from "../services/googleService";
+import { getSheetValues, updateSheetRange } from "../services/googleService";
 import { logout } from "../services/firebaseAuth";
 import UserManagement from "./UserManagement";
 import InboundSavesPanel from "./InboundSavesPanel";
@@ -8,7 +8,6 @@ import RosterBoard from "./RosterBoard";
 import ApprovalEmailForm from "./ApprovalEmailForm";
 import HRToolsDashboard from "./HRToolsDashboard";
 import SupervisorsManagement from "./SupervisorsManagement";
-import QCDisputeCenter from "./QCDisputeCenter";
 import { getAnnouncements, saveAnnouncements, AnnouncementMessage, getGloballyControlledSpeed, saveGloballyControlledSpeed } from "./ScrollingAnnouncements";
 import { translations, Language } from "../utils/translations";
 
@@ -22,55 +21,13 @@ interface AdminDashboardProps {
 
 export default function AdminDashboard({ token, supervisorName, supervisorEmail, onAlert, lang = "en" }: AdminDashboardProps) {
   const isOwner = (supervisorEmail || "").toLowerCase().trim() === "yenesome.samuel@agmarketingflorida.com";
-  const [adminTab, setAdminTab] = useState<"monitor" | "emails" | "saves" | "floor" | "users" | "messages" | "hrTools" | "admins" | "exceptionForm" | "qcDisputes">("monitor");
-
-  const [isQCSupervisor, setIsQCSupervisor] = useState<boolean>(false);
-  const [canAccessPayslip, setCanAccessPayslip] = useState<boolean>(false);
-
-  const loadPermissions = () => {
-    if (!token || !supervisorEmail) return;
-    const isOwnerEmail = supervisorEmail.toLowerCase().trim() === "yenesome.samuel@agmarketingflorida.com";
-
-    getSupervisorsDetailed(token)
-      .then((sups) => {
-        const match = sups.find(s => s.email.toLowerCase().trim() === supervisorEmail.toLowerCase().trim());
-        if (match) {
-          setIsQCSupervisor(!!match.isQCSupervisor);
-          setCanAccessPayslip(!!match.canAccessPayslip);
-        } else {
-          setIsQCSupervisor(isOwnerEmail);
-          setCanAccessPayslip(isOwnerEmail);
-        }
-      })
-      .catch((err) => {
-        console.error("Failed to load detailed supervisor permissions:", err);
-        setIsQCSupervisor(isOwnerEmail);
-        setCanAccessPayslip(isOwnerEmail);
-      });
-  };
+  const [adminTab, setAdminTab] = useState<"monitor" | "emails" | "saves" | "floor" | "users" | "messages" | "hrTools" | "admins" | "exceptionForm">("monitor");
 
   useEffect(() => {
-    loadPermissions();
-
-    const handlePermsUpdated = () => {
-      loadPermissions();
-    };
-
-    window.addEventListener("agm_permissions_updated", handlePermsUpdated);
-    return () => {
-      window.removeEventListener("agm_permissions_updated", handlePermsUpdated);
-    };
-  }, [token, supervisorEmail]);
-
-  const isOnlyQCSup = isQCSupervisor && !canAccessPayslip && !isOwner;
-
-  useEffect(() => {
-    if (isOnlyQCSup && adminTab !== "qcDisputes") {
-      setAdminTab("qcDisputes");
-    } else if (!isOwner && adminTab === "admins") {
+    if (!isOwner && adminTab === "admins") {
       setAdminTab("monitor");
     }
-  }, [isOnlyQCSup, isOwner, adminTab]);
+  }, [isOwner, adminTab]);
   const [loadingAlerts, setLoadingAlerts] = useState(false);
   const [alerts, setAlerts] = useState<HighRefundAlert[]>([]);
   const [processingIdx, setProcessingIdx] = useState<number | null>(null);
@@ -151,16 +108,10 @@ export default function AdminDashboard({ token, supervisorName, supervisorEmail,
     if (!token) return;
     if (showLoading) setLoadingAlerts(true);
     try {
-      // Ensure headers and tab exist before fetching from ADMIN_LOGS sheet
-      await ensureSheetAndHeaders(
-        ESCALATION_SPREADSHEET_ID,
-        "ADMIN_LOGS",
-        ["Timestamp", "Type", "Action", "User", "Details", "Status", "Amount", "OrderCount", "Notes", "ID"],
-        token
-      );
+      // Fetch headers and rows from ADMIN_LOGS sheet
+      // Schema: ["ActionType", "Notes", "RepName", "DetailsCode", "Status", "Amount", "OrdersCount", "ReviewNotes", "Timestamp"]
       const data = await getSheetValues(ESCALATION_SPREADSHEET_ID, "ADMIN_LOGS!A1:I300", token);
-      if (!data) return; // If fetch failed or token expired, keep existing state
-      if (data.length < 2) {
+      if (!data || data.length < 2) {
         setAlerts([]);
         return;
       }
@@ -185,10 +136,7 @@ export default function AdminDashboard({ token, supervisorName, supervisorEmail,
       // Show newest first on top of list
       setAlerts(parsed.reverse());
     } catch (err: any) {
-      const errMsg = String(err?.message || err);
-      if (!errMsg.includes("401") && !errMsg.includes("UNAUTHENTICATED")) {
-        console.error("Error fetching ADMIN_LOGS alerts:", err);
-      }
+      console.error(err);
     } finally {
       if (showLoading) setLoadingAlerts(false);
     }
@@ -209,13 +157,12 @@ export default function AdminDashboard({ token, supervisorName, supervisorEmail,
     }
   }, [token]);
 
-  // Automated scheduling polling: monitors high refund actions and updates sheet metrics every 60 seconds when authenticated
+  // Automated scheduling polling: monitors high refund actions and updates sheet metrics every 15 seconds when authenticated
   useEffect(() => {
     if (!token) return;
     const poll = setInterval(() => {
-      if (typeof document !== "undefined" && document.hidden) return;
       fetchAlertsFromSheet(false);
-    }, 60000); // 60s interval
+    }, 15000); // 15s interval
 
     return () => clearInterval(poll);
   }, [token]);
@@ -266,7 +213,7 @@ export default function AdminDashboard({ token, supervisorName, supervisorEmail,
           <div className="flex flex-wrap items-center gap-2">
           {(() => {
             const isOwner = supervisorEmail.toLowerCase().trim() === "yenesome.samuel@agmarketingflorida.com";
-            const tabsList = ["monitor", "emails", "hrTools", "saves", "floor", "users", "messages", "exceptionForm", "qcDisputes", "admins"];
+            const tabsList = ["monitor", "emails", "hrTools", "saves", "floor", "users", "messages", "exceptionForm", "admins"];
             const labels: Record<string, string> = {
               monitor: translations[lang].escalated_refunds,
               emails: translations[lang].ops_emails,
@@ -276,14 +223,10 @@ export default function AdminDashboard({ token, supervisorName, supervisorEmail,
               users: translations[lang].reps_register,
               messages: translations[lang].scrolling_banner,
               exceptionForm: translations[lang].exception_form,
-              qcDisputes: translations[lang].qc_dispute_center || "⚖️ QC Call Evaluation Dispute Center",
               admins: translations[lang].admin_registry
             };
 
             const filteredTabs = tabsList.filter((tab) => {
-              if (isOnlyQCSup) {
-                return tab === "qcDisputes";
-              }
               if (!isOwner && tab === "admins") return false;
               return true;
             });
@@ -429,7 +372,6 @@ export default function AdminDashboard({ token, supervisorName, supervisorEmail,
             supervisorEmail={supervisorEmail}
             onAlert={onAlert}
             lang={lang}
-            canAccessPayslip={canAccessPayslip}
           />
         )}
 
@@ -669,17 +611,6 @@ export default function AdminDashboard({ token, supervisorName, supervisorEmail,
         {/* TAB 8: ADMIN ACCESS CONTROL PANEL */}
         {adminTab === "admins" && isOwner && (
           <SupervisorsManagement token={token} onAlert={onAlert} />
-        )}
-
-        {/* TAB 9: CALL QC EVALUATION DISPUTE CENTER */}
-        {adminTab === "qcDisputes" && (
-          <QCDisputeCenter
-            token={token}
-            supervisorName={supervisorName}
-            supervisorEmail={supervisorEmail}
-            onAlert={onAlert}
-            lang={lang}
-          />
         )}
       </div>
     </div>

@@ -24,13 +24,12 @@ export const translations = {
     // Admin Tabs
     escalated_refunds: "🎯 Escalated refunds log",
     ops_emails: "📧 Ops email composers",
-    hr_audits: "💼 HR Tool Terminal",
+    hr_audits: "💼 HR Tool Audits Terminal",
     inbound_saves: "📊 Inbound saves report",
     floor_support: "🏢 Floor support schedules",
     reps_register: "👥 Representatives register",
     scrolling_banner: "📢 Scrolling Banner Messages",
     exception_form: "📋 AG Marketing Exception Form",
-    qc_dispute_center: "⚖️ QC Call Evaluation Dispute Center",
     admin_registry: "🔑 Admin Registry Control",
     
     // Restricted access
@@ -46,6 +45,7 @@ export const translations = {
     broadcaster_mails: "📧 Broadcaster Mails",
     it_ticketing_logs: "🛠 IT Ticketing Logs",
     coaching_qc: "🎯 Coaching QC Tool",
+    qc_dispute_center: "⚖️ QC Dispute Center",
     rule_configs: "⚙️ Rule Configs",
     mail_audit_history: "📜 Mail audit history",
   },
@@ -64,7 +64,7 @@ export const translations = {
     // Main Navigation
     refund_calc: "Calculadora de Reembolsos",
     billing_ext: "Prórroga de Facturación",
-    status_tracker: "Rastreador de Estado de Reembolsos",
+    status_tracker: "Rastreador de Estado de Reembolso",
     phone_formatter: "Formateador de Teléfono",
     survey_form: "Formulario de Encuesta",
     cs_schedule: "Horario de CS 2026",
@@ -80,7 +80,6 @@ export const translations = {
     reps_register: "👥 Registro de representantes",
     scrolling_banner: "📢 Mensajes de banner deslizante",
     exception_form: "📋 Formulario de excepciones de AG Marketing",
-    qc_dispute_center: "⚖️ Centro de Disputas de Evaluación QC de Llamadas",
     admin_registry: "🔑 Control de registro de administrador",
     
     // Restricted access
@@ -96,6 +95,7 @@ export const translations = {
     broadcaster_mails: "📧 Correos de difusión",
     it_ticketing_logs: "🛠 Registros de tickets de TI",
     coaching_qc: "🎯 Herramienta de control de calidad de coaching",
+    qc_dispute_center: "⚖️ Centro de disputas de QC",
     rule_configs: "⚙️ Configuración de reglas",
     mail_audit_history: "📜 Historial de auditoría de correos",
   }

@@ -81,8 +81,8 @@ export default function EscalationsForm({ currentRepName, onAlert }: Escalations
   // Third Party Escalation State
   const [thirdPartyState, setThirdPartyState] = useState({
     orderNumber: "",
+    phone: "",
     callerPhone: "",
-    crmPhone: "",
     ownerName: "",
     callerName: "",
     email: "",
@@ -195,8 +195,8 @@ _Submitted via AGM 360 Workspace_`;
 
       // Validate all mandatory fields
       const orderNumber = validateAndGetField(thirdPartyState.orderNumber, "Order Number");
+      const phone = validateAndGetField(thirdPartyState.phone, "CRM Phone Number");
       const callerPhone = validateAndGetField(thirdPartyState.callerPhone, "Caller's Phone Number");
-      const crmPhone = validateAndGetField(thirdPartyState.crmPhone, "CRM Phone Number");
       const ownerName = validateAndGetField(thirdPartyState.ownerName, "Account Owner’s Name");
       const callerName = validateAndGetField(thirdPartyState.callerName, "Name of Caller");
       const email = validateAndGetField(thirdPartyState.email, "Email Address");
@@ -208,8 +208,8 @@ _Submitted via AGM 360 Workspace_`;
 ━━━━━━━━━━━━━━━━━━━━━
 ✍️ *Submitted By:* ${submittedBy}
 📦 *Order Number:* ${orderNumber}
-📞 *Caller's Phone Number:* ${callerPhone}
-📱 *CRM Phone Number:* ${crmPhone}
+📞 *CRM Phone Number:* ${phone}
+📱 *Caller's Phone Number:* ${callerPhone}
 👤 *Account Owner:* ${ownerName}
 🗣️ *Name of Caller:* ${callerName}
 📧 *Email Address:* ${email}
@@ -229,8 +229,8 @@ _Submitted via AGM 360 Workspace_`;
         // Reset form
         setThirdPartyState({
           orderNumber: "",
+          phone: "",
           callerPhone: "",
-          crmPhone: "",
           ownerName: "",
           callerName: "",
           email: "",
@@ -521,6 +521,20 @@ _Submitted via AGM 360 Workspace_`;
 
               <div>
                 <label className="block text-xs font-black text-slate-400 uppercase mb-1.5">
+                  CRM Phone Number <span className="text-rose-500">*</span>
+                </label>
+                <input
+                  type="text"
+                  required
+                  value={thirdPartyState.phone}
+                  onChange={(e) => setThirdPartyState({ ...thirdPartyState, phone: e.target.value })}
+                  placeholder="Enter CRM Phone Number"
+                  className="w-full p-3 bg-slate-950 border border-slate-850 rounded-xl text-xs font-bold text-white placeholder-slate-500 focus:outline-none focus:border-amber-500"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-black text-slate-400 uppercase mb-1.5">
                   Caller's Phone Number <span className="text-rose-500">*</span>
                 </label>
                 <input
@@ -529,20 +543,6 @@ _Submitted via AGM 360 Workspace_`;
                   value={thirdPartyState.callerPhone}
                   onChange={(e) => setThirdPartyState({ ...thirdPartyState, callerPhone: e.target.value })}
                   placeholder="Enter Caller's Phone Number"
-                  className="w-full p-3 bg-slate-950 border border-slate-850 rounded-xl text-xs font-bold text-white placeholder-slate-500 focus:outline-none focus:border-amber-500"
-                />
-              </div>
-
-              <div>
-                <label className="block text-xs font-black text-slate-400 uppercase mb-1.5">
-                  CRM Phone Number <span className="text-rose-500">*</span>
-                </label>
-                <input
-                  type="text"
-                  required
-                  value={thirdPartyState.crmPhone}
-                  onChange={(e) => setThirdPartyState({ ...thirdPartyState, crmPhone: e.target.value })}
-                  placeholder="Enter CRM Phone Number"
                   className="w-full p-3 bg-slate-950 border border-slate-850 rounded-xl text-xs font-bold text-white placeholder-slate-500 focus:outline-none focus:border-amber-500"
                 />
               </div>

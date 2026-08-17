@@ -369,34 +369,20 @@ export function calculateInboundSaves(
 
 function buildInboundSavesTextReport(teamData: any, global: any, floorRow: any): string {
   const sep = "━━━━━━━━━━━━━━";
-  const now = new Date();
-  const estTime = now.toLocaleString("en-US", { timeZone: "America/New_York" }) + " (EST)";
+  const estDate = new Date(new Date().toLocaleString("en-US", { timeZone: "America/New_York" }));
+  const estTime = estDate.toLocaleString("en-US") + " (EST)";
 
-  const estFormatter = new Intl.DateTimeFormat("en-US", {
-    timeZone: "America/New_York",
-    weekday: "long",
-    hour: "numeric",
-    hourCycle: "h23"
-  });
-
-  const parts = estFormatter.formatToParts(now);
-  let estDayName = "";
-  let estHour = 0;
-
-  for (const part of parts) {
-    if (part.type === "weekday") estDayName = part.value;
-    if (part.type === "hour") estHour = parseInt(part.value, 10);
-  }
+  const estHour = estDate.getHours();
+  const estDay = estDate.getDay(); // Sunday = 0, Saturday = 6
 
   let isFinal = false;
-  if (estDayName === "Saturday") {
-    isFinal = estHour >= 20;
-  } else if (estDayName === "Sunday") {
-    isFinal = estHour >= 17;
-  } else {
-    isFinal = estHour >= 21;
+  if (estDay === 6) { // Saturday
+    if (estHour >= 20) { // 8 PM EST or later
+      isFinal = true;
+    }
+  } else if (estHour >= 21) { // 9 PM EST or later on other days
+    isFinal = true;
   }
-
   const title = isFinal ? "📋 INBOUND SAVES FINAL REPORT" : "📋 INBOUND SAVES REPORT";
 
   let out = `${title}\nGenerated: ${estTime}\n${sep}\n\n`;
