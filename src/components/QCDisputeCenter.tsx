@@ -153,12 +153,9 @@ export default function QCDisputeCenter({ token, supervisorName, supervisorEmail
       const current = supervisors.find(item => item.email.toLowerCase().trim() === supervisorEmail.toLowerCase().trim());
       const hasQCPrivilege = !!current?.canResolveQCDisputes;
       setIsQCResolver(hasQCPrivilege);
-      if (hasQCPrivilege) {
-        setView("dashboard");
-      } else {
-        setDisputes([]);
-        setView("submit");
-      }
+      // All supervisors should see the dashboard, but only resolvers can act.
+      setDisputes(await getQCDisputes(token));
+      setView("dashboard");
     } catch (error: any) {
       console.error("QC Dispute Center load failed", error);
       if (showLoader) onAlert(`Unable to load QC disputes: ${error.message || String(error)}`, "error");
@@ -168,7 +165,7 @@ export default function QCDisputeCenter({ token, supervisorName, supervisorEmail
   };
 
   const refreshDisputes = async (showLoader = true) => {
-    if (isQCResolver) setDisputes(await getQCDisputes(token));
+    setDisputes(await getQCDisputes(token));
   };
 
   useEffect(() => {
@@ -177,7 +174,7 @@ export default function QCDisputeCenter({ token, supervisorName, supervisorEmail
   }, [token, supervisorEmail, supervisorName]);
 
   useEffect(() => {
-    if (!token || view !== "dashboard" || !isQCResolver) return;
+    if (!token || view !== "dashboard") return;
     const interval = window.setInterval(() => {
       refreshDisputes(false);
     }, 20000);
@@ -305,7 +302,7 @@ export default function QCDisputeCenter({ token, supervisorName, supervisorEmail
         </div>
         <div className="flex flex-wrap gap-2">
           <button onClick={() => setView("submit")} className={`px-4 py-2 rounded-xl text-xs font-black ${view === "submit" ? "bg-indigo-600 text-white" : "bg-slate-800 text-slate-300"}`}><i className="fas fa-plus-circle mr-1" /> Submit Dispute</button>
-          {isQCResolver && <button onClick={() => setView("dashboard")} className={`px-4 py-2 rounded-xl text-xs font-black ${view === "dashboard" ? "bg-indigo-600 text-white" : "bg-slate-800 text-slate-300"}`}><i className="fas fa-chart-bar mr-1" /> Dispute Dashboard</button>}
+          <button onClick={() => setView("dashboard")} className={`px-4 py-2 rounded-xl text-xs font-black ${view === "dashboard" ? "bg-indigo-600 text-white" : "bg-slate-800 text-slate-300"}`}><i className="fas fa-chart-bar mr-1" /> Dispute Dashboard</button>
           <button onClick={() => loadData()} disabled={loading} className="px-3 py-2 rounded-xl bg-slate-800 text-slate-300 text-xs"><i className={`fas fa-sync ${loading ? "fa-spin" : ""}`} /></button>
         </div>
       </div>
@@ -331,7 +328,7 @@ export default function QCDisputeCenter({ token, supervisorName, supervisorEmail
             <button type="submit" disabled={submitting} className="px-6 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 disabled:opacity-50 text-white text-xs font-black"><i className={`fas ${submitting ? "fa-spinner fa-spin" : "fa-paper-plane"} mr-1`} /> Submit Dispute</button>
           </div>
         </form>
-      ) : isQCResolver ? (
+      ) : view === "dashboard" ? (
         <div className="p-6 space-y-5">
           <div className="grid grid-cols-2 lg:grid-cols-5 gap-3">
             <Metric label="Total Submitted" value={metrics.total} color="text-white" />
