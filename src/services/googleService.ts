@@ -41,16 +41,19 @@ const SHEET_API_URL =
   (typeof import.meta !== "undefined" && (import.meta as any).env?.VITE_SHEET_API_URL) ||
   "";
 
-async function loadSheetIds(): Promise<void> {
+async function loadSheetIds(token: string): Promise<void> {
   if (sheetIdsLoadPromise) return sheetIdsLoadPromise;
 
   sheetIdsLoadPromise = (async () => {
     if (!SHEET_API_URL) {
       throw new Error("SHEET_API_URL is not configured. Set VITE_SHEET_API_URL in your .env file.");
     }
+    if (!token) {
+      throw new Error("Authentication token is required to load sheet IDs.");
+    }
 
-    const response = await fetch(SHEET_API_URL, { 
-      headers: { "Content-Type": "application/json" },
+    const response = await fetch(SHEET_API_URL, {
+      headers: { "Content-Type": "application/json", "Authorization": `Bearer ${token}` },
       method: "GET" });
     if (!response.ok) {
       const errorBody = await response.text();
@@ -80,10 +83,10 @@ async function loadSheetIds(): Promise<void> {
   return sheetIdsLoadPromise;
 }
 
-async function resolveSheetsEndpoint(endpoint: string): Promise<string> {
+async function resolveSheetsEndpoint(endpoint: string, token: string): Promise<string> {
   if (!endpoint.includes("sheets.googleapis.com")) return endpoint;
 
-  await loadSheetIds();
+  await loadSheetIds(token);
   let resolvedEndpoint = endpoint;
 
   SHEET_ID_KEYS.forEach((key) => {
@@ -162,7 +165,7 @@ async function callGoogleAPI(endpoint: string, options: RequestInit, token: stri
   let fetchOptions = { ...options };
 
   // Resolve logical spreadsheet keys into concrete IDs at request-time.
-  targetUrl = await resolveSheetsEndpoint(targetUrl);
+  targetUrl = await resolveSheetsEndpoint(targetUrl, token);
 
   // Since Gmail API blocks CORS requests from standard browsers, we proxy all Google Gmail API requests through our NodeJS server backend.
   if (endpoint.includes("gmail.googleapis.com")) {
