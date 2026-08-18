@@ -2384,7 +2384,7 @@ export default function HRToolsDashboard({ token, supervisorName, supervisorEmai
               tab: "qcDisputes",
               label: translations[lang].qc_dispute_center,
               icon: "fa-balance-scale",
-              isVisible: hasQCDisputeAccess
+              isVisible: true // All supervisors can view the dispute center
             },
             { tab: "manageReps", label: translations[lang].reps_register, icon: "fa-users-cog" },
             { tab: "settings", label: translations[lang].rule_configs, icon: "fa-cog" },
