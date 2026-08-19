@@ -3,140 +3,16 @@
  * Interacts with spreadsheet databases and handles email generation and drafts.
  */
 
-// Spreadsheet ID keys resolved at runtime from SHEET_API_URL
+// Add each real Google spreadsheet ID directly here.
 export const REPS_LIST_SHEET_ID = "1BMrFqjehyon1-mDZe5hFZHSXdK6qnlRzkGu8Ecvr3pI";
 export const REFUND_ESCALATION_SHEET_ID = "1BMrFqjehyon1-mDZe5hFZHSXdK6qnlRzkGu8Ecvr3pI";
-export const INBOUND_SAVES_SHEET_ID = "INBOUND_SAVES_SHEET_ID";
+export const INBOUND_SAVES_SHEET_ID = "1FnKTs3YzOaehdfqh-aCGat3ri_Ti8QYQZPEfawvpGMs";
 export const ROSTER_SHEET_ID = "1Z7hXglpOcxld0M8ibcBNTupLFJbnzNNaoc-ALsKebaU";
 export const NEW_REFUND_SHEET_ID = "1T1Mg_EJLh2wbW12YiQcis_Ff0oVpf9YtboonqsuHQw4";
-export const BACKUP_REFUND_SHEET_ID = "BACKUP_REFUND_SHEET_ID";
-export const PAYSLIP_DETAILS_SHEET_ID = "PAYSLIP_DETAILS_SHEET_ID";
+export const BACKUP_REFUND_SHEET_ID = "1SZBKU-QsROHrqCuUNtvWrslt2XX6JqaAZDJyX3c7sVI";
+export const PAYSLIP_DETAILS_SHEET_ID = "17Sh2wRIF0ZUdmaKsaCaQUL0AtwFwWhi-MaSCPaKqU80";
 export const QC_DISPUTE_SHEET_ID = "1Q8fRKiYxVVDLOtGp70AwpQkchc7Uiow71dJPJWFDyf8";
 export const REFUND_ESCALATION_EMAILS = "1BMrFqjehyon1-mDZe5hFZHSXdK6qnlRzkGu8Ecvr3pI";
-
-const SHEET_ID_KEYS = [
-  REPS_LIST_SHEET_ID,
-  REFUND_ESCALATION_SHEET_ID,
-  INBOUND_SAVES_SHEET_ID,
-  ROSTER_SHEET_ID,
-  NEW_REFUND_SHEET_ID,
-  BACKUP_REFUND_SHEET_ID,
-  PAYSLIP_DETAILS_SHEET_ID,
-  QC_DISPUTE_SHEET_ID,
-  REFUND_ESCALATION_EMAILS,
-] as const;
-
-type SheetIdKey = (typeof SHEET_ID_KEYS)[number];
-
-type SheetConfigResponse = {
-  success: boolean;
-  data?: Array<{ name?: string; value?: string }>;
-};
-
-const sheetIdsByKey: Partial<Record<SheetIdKey, string>> = {};
-let sheetIdsLoadPromise: Promise<void> | null = null;
-
-const SHEET_API_URL =
-  (typeof import.meta !== "undefined" && (import.meta as any).env?.VITE_SHEET_API_URL) ||
-  "";
-
-async function loadSheetIds(token: string): Promise<void> {
-  if (sheetIdsLoadPromise) return sheetIdsLoadPromise;
-
-  sheetIdsLoadPromise = (async () => {
-    // #region agent log
-    fetch('http://127.0.0.1:7405/ingest/fd6e125d-d21e-40b9-bd6f-cdb3782318a9',{method:'POST',headers:{'Content-Type':'application/json','X-Debug-Session-Id':'1f98e9'},body:JSON.stringify({sessionId:'1f98e9',location:'googleService.ts:loadSheetIds:entry',message:'loadSheetIds called',data:{hasSheetApiUrl:!!SHEET_API_URL,sheetApiUrlLength:SHEET_API_URL?.length||0,sheetApiUrlPreview:SHEET_API_URL?SHEET_API_URL.slice(0,80):'',hasToken:!!token,tokenLength:token?.length||0},timestamp:Date.now(),hypothesisId:'A,B'})}).catch(()=>{});
-    // #endregion
-    if (!SHEET_API_URL) {
-      throw new Error("SHEET_API_URL is not configured. Set VITE_SHEET_API_URL in your .env file.");
-    }
-    if (!token) {
-      throw new Error("Authentication token is required to load sheet IDs.");
-    }
-
-    let response: Response;
-    let responseText = "";
-    try {
-      response = await fetch(SHEET_API_URL, {
-        headers: { "Content-Type": "application/json", "Authorization": `Bearer ${token}` },
-        method: "GET" });
-      responseText = await response.text();
-    } catch (fetchErr: any) {
-      // #region agent log
-      fetch('http://127.0.0.1:7405/ingest/fd6e125d-d21e-40b9-bd6f-cdb3782318a9',{method:'POST',headers:{'Content-Type':'application/json','X-Debug-Session-Id':'1f98e9'},body:JSON.stringify({sessionId:'1f98e9',location:'googleService.ts:loadSheetIds:fetchError',message:'fetch to SHEET_API_URL failed',data:{errorName:fetchErr?.name,errorMessage:fetchErr?.message},timestamp:Date.now(),hypothesisId:'C'})}).catch(()=>{});
-      // #endregion
-      throw fetchErr;
-    }
-
-    // #region agent log
-    fetch('http://127.0.0.1:7405/ingest/fd6e125d-d21e-40b9-bd6f-cdb3782318a9',{method:'POST',headers:{'Content-Type':'application/json','X-Debug-Session-Id':'1f98e9'},body:JSON.stringify({sessionId:'1f98e9',location:'googleService.ts:loadSheetIds:response',message:'SHEET_API_URL response received',data:{status:response.status,ok:response.ok,bodyPreview:responseText.slice(0,300),bodyLength:responseText.length},timestamp:Date.now(),hypothesisId:'B,C,D'})}).catch(()=>{});
-    // #endregion
-
-    if (!response.ok) {
-      throw new Error(`Failed to load sheet IDs (${response.status}): ${responseText}`);
-    }
-
-    let payload: SheetConfigResponse;
-    try {
-      payload = JSON.parse(responseText) as SheetConfigResponse;
-    } catch (parseErr: any) {
-      // #region agent log
-      fetch('http://127.0.0.1:7405/ingest/fd6e125d-d21e-40b9-bd6f-cdb3782318a9',{method:'POST',headers:{'Content-Type':'application/json','X-Debug-Session-Id':'1f98e9'},body:JSON.stringify({sessionId:'1f98e9',location:'googleService.ts:loadSheetIds:parseError',message:'JSON parse failed on sheet API response',data:{errorMessage:parseErr?.message,bodyPreview:responseText.slice(0,200)},timestamp:Date.now(),hypothesisId:'D'})}).catch(()=>{});
-      // #endregion
-      throw new Error("Invalid sheet config response format.");
-    }
-
-    if (!payload?.success || !Array.isArray(payload.data)) {
-      // #region agent log
-      fetch('http://127.0.0.1:7405/ingest/fd6e125d-d21e-40b9-bd6f-cdb3782318a9',{method:'POST',headers:{'Content-Type':'application/json','X-Debug-Session-Id':'1f98e9'},body:JSON.stringify({sessionId:'1f98e9',location:'googleService.ts:loadSheetIds:shapeMismatch',message:'Unexpected sheet API payload shape',data:{success:payload?.success,dataIsArray:Array.isArray(payload?.data),topLevelKeys:payload&&typeof payload==='object'?Object.keys(payload as object):[],sampleItem:Array.isArray(payload?.data)?payload.data[0]:null},timestamp:Date.now(),hypothesisId:'D,E'})}).catch(()=>{});
-      // #endregion
-      throw new Error("Invalid sheet config response format.");
-    }
-
-    const normalized = new Map<string, string>();
-    payload.data.forEach((item) => {
-      const key = String(item?.name || "").trim();
-      const value = String(item?.value || "").trim();
-      if (key && value) normalized.set(key, value);
-    });
-
-    SHEET_ID_KEYS.forEach((key) => {
-      const value = normalized.get(key);
-      if (value) {
-        sheetIdsByKey[key] = value;
-      }
-    });
-
-    const missingKeys = SHEET_ID_KEYS.filter((key) => !sheetIdsByKey[key]);
-    // #region agent log
-    fetch('http://127.0.0.1:7405/ingest/fd6e125d-d21e-40b9-bd6f-cdb3782318a9',{method:'POST',headers:{'Content-Type':'application/json','X-Debug-Session-Id':'1f98e9'},body:JSON.stringify({sessionId:'1f98e9',location:'googleService.ts:loadSheetIds:resolved',message:'Sheet IDs normalized',data:{apiKeyCount:normalized.size,loadedKeyCount:Object.keys(sheetIdsByKey).length,missingKeys,apiKeysSample:Array.from(normalized.keys()).slice(0,12)},timestamp:Date.now(),hypothesisId:'E'})}).catch(()=>{});
-    // #endregion
-  })();
-
-  return sheetIdsLoadPromise;
-}
-
-async function resolveSheetsEndpoint(endpoint: string, token: string): Promise<string> {
-  if (!endpoint.includes("sheets.googleapis.com")) return endpoint;
-
-  await loadSheetIds(token);
-  let resolvedEndpoint = endpoint;
-
-  SHEET_ID_KEYS.forEach((key) => {
-    if (!resolvedEndpoint.includes(key)) return;
-
-    const value = sheetIdsByKey[key];
-    if (!value) {
-      // #region agent log
-      fetch('http://127.0.0.1:7405/ingest/fd6e125d-d21e-40b9-bd6f-cdb3782318a9',{method:'POST',headers:{'Content-Type':'application/json','X-Debug-Session-Id':'1f98e9'},body:JSON.stringify({sessionId:'1f98e9',location:'googleService.ts:resolveSheetsEndpoint:missingKey',message:'Sheet ID key missing after load',data:{missingKey:key,loadedKeys:Object.keys(sheetIdsByKey),endpointPreview:endpoint.slice(0,120)},timestamp:Date.now(),hypothesisId:'E'})}).catch(()=>{});
-      // #endregion
-      throw new Error(`Missing sheet ID value for key: ${key}`);
-    }
-    resolvedEndpoint = resolvedEndpoint.replaceAll(key, value);
-  });
-
-  return resolvedEndpoint;
-}
 
 export interface RepUser {
   name: string;
@@ -199,9 +75,6 @@ async function callGoogleAPI(endpoint: string, options: RequestInit, token: stri
   }
   let targetUrl = endpoint;
   let fetchOptions = { ...options };
-
-  // Resolve logical spreadsheet keys into concrete IDs at request-time.
-  if (targetUrl.includes("sheets.googleapis.com")) targetUrl = await resolveSheetsEndpoint(targetUrl, token);
 
   // Since Gmail API blocks CORS requests from standard browsers, we proxy all Google Gmail API requests through our NodeJS server backend.
   if (endpoint.includes("gmail.googleapis.com")) {
@@ -2262,8 +2135,6 @@ export interface Rep {
 
 export async function getRepsForSupervisor(supervisorName: string, token: string): Promise<{ success: boolean; reps?: Rep[]; error?: string }> {
   try {
-    await loadSheetIds(token); // Ensure sheet IDs are loaded before proceeding
-
     await ensureSheetAndHeaders(
       REFUND_ESCALATION_SHEET_ID,
       "REPS_USERS",
