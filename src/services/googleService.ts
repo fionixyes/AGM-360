@@ -44,6 +44,9 @@ async function loadSheetIds(token: string): Promise<void> {
   if (sheetIdsLoadPromise) return sheetIdsLoadPromise;
 
   sheetIdsLoadPromise = (async () => {
+    // #region agent log
+    fetch('http://127.0.0.1:7405/ingest/fd6e125d-d21e-40b9-bd6f-cdb3782318a9',{method:'POST',headers:{'Content-Type':'application/json','X-Debug-Session-Id':'1f98e9'},body:JSON.stringify({sessionId:'1f98e9',location:'googleService.ts:loadSheetIds:entry',message:'loadSheetIds called',data:{hasSheetApiUrl:!!SHEET_API_URL,sheetApiUrlLength:SHEET_API_URL?.length||0,sheetApiUrlPreview:SHEET_API_URL?SHEET_API_URL.slice(0,80):'',hasToken:!!token,tokenLength:token?.length||0},timestamp:Date.now(),hypothesisId:'A,B'})}).catch(()=>{});
+    // #endregion
     if (!SHEET_API_URL) {
       throw new Error("SHEET_API_URL is not configured. Set VITE_SHEET_API_URL in your .env file.");
     }
@@ -51,16 +54,42 @@ async function loadSheetIds(token: string): Promise<void> {
       throw new Error("Authentication token is required to load sheet IDs.");
     }
 
-    const response = await fetch(SHEET_API_URL, {
-      headers: { "Content-Type": "application/json", "Authorization": `Bearer ${token}` },
-      method: "GET" });
-    if (!response.ok) {
-      const errorBody = await response.text();
-      throw new Error(`Failed to load sheet IDs (${response.status}): ${errorBody}`);
+    let response: Response;
+    let responseText = "";
+    try {
+      response = await fetch(SHEET_API_URL, {
+        headers: { "Content-Type": "application/json", "Authorization": `Bearer ${token}` },
+        method: "GET" });
+      responseText = await response.text();
+    } catch (fetchErr: any) {
+      // #region agent log
+      fetch('http://127.0.0.1:7405/ingest/fd6e125d-d21e-40b9-bd6f-cdb3782318a9',{method:'POST',headers:{'Content-Type':'application/json','X-Debug-Session-Id':'1f98e9'},body:JSON.stringify({sessionId:'1f98e9',location:'googleService.ts:loadSheetIds:fetchError',message:'fetch to SHEET_API_URL failed',data:{errorName:fetchErr?.name,errorMessage:fetchErr?.message},timestamp:Date.now(),hypothesisId:'C'})}).catch(()=>{});
+      // #endregion
+      throw fetchErr;
     }
 
-    const payload = (await response.json()) as SheetConfigResponse;
+    // #region agent log
+    fetch('http://127.0.0.1:7405/ingest/fd6e125d-d21e-40b9-bd6f-cdb3782318a9',{method:'POST',headers:{'Content-Type':'application/json','X-Debug-Session-Id':'1f98e9'},body:JSON.stringify({sessionId:'1f98e9',location:'googleService.ts:loadSheetIds:response',message:'SHEET_API_URL response received',data:{status:response.status,ok:response.ok,bodyPreview:responseText.slice(0,300),bodyLength:responseText.length},timestamp:Date.now(),hypothesisId:'B,C,D'})}).catch(()=>{});
+    // #endregion
+
+    if (!response.ok) {
+      throw new Error(`Failed to load sheet IDs (${response.status}): ${responseText}`);
+    }
+
+    let payload: SheetConfigResponse;
+    try {
+      payload = JSON.parse(responseText) as SheetConfigResponse;
+    } catch (parseErr: any) {
+      // #region agent log
+      fetch('http://127.0.0.1:7405/ingest/fd6e125d-d21e-40b9-bd6f-cdb3782318a9',{method:'POST',headers:{'Content-Type':'application/json','X-Debug-Session-Id':'1f98e9'},body:JSON.stringify({sessionId:'1f98e9',location:'googleService.ts:loadSheetIds:parseError',message:'JSON parse failed on sheet API response',data:{errorMessage:parseErr?.message,bodyPreview:responseText.slice(0,200)},timestamp:Date.now(),hypothesisId:'D'})}).catch(()=>{});
+      // #endregion
+      throw new Error("Invalid sheet config response format.");
+    }
+
     if (!payload?.success || !Array.isArray(payload.data)) {
+      // #region agent log
+      fetch('http://127.0.0.1:7405/ingest/fd6e125d-d21e-40b9-bd6f-cdb3782318a9',{method:'POST',headers:{'Content-Type':'application/json','X-Debug-Session-Id':'1f98e9'},body:JSON.stringify({sessionId:'1f98e9',location:'googleService.ts:loadSheetIds:shapeMismatch',message:'Unexpected sheet API payload shape',data:{success:payload?.success,dataIsArray:Array.isArray(payload?.data),topLevelKeys:payload&&typeof payload==='object'?Object.keys(payload as object):[],sampleItem:Array.isArray(payload?.data)?payload.data[0]:null},timestamp:Date.now(),hypothesisId:'D,E'})}).catch(()=>{});
+      // #endregion
       throw new Error("Invalid sheet config response format.");
     }
 
@@ -77,6 +106,11 @@ async function loadSheetIds(token: string): Promise<void> {
         sheetIdsByKey[key] = value;
       }
     });
+
+    const missingKeys = SHEET_ID_KEYS.filter((key) => !sheetIdsByKey[key]);
+    // #region agent log
+    fetch('http://127.0.0.1:7405/ingest/fd6e125d-d21e-40b9-bd6f-cdb3782318a9',{method:'POST',headers:{'Content-Type':'application/json','X-Debug-Session-Id':'1f98e9'},body:JSON.stringify({sessionId:'1f98e9',location:'googleService.ts:loadSheetIds:resolved',message:'Sheet IDs normalized',data:{apiKeyCount:normalized.size,loadedKeyCount:Object.keys(sheetIdsByKey).length,missingKeys,apiKeysSample:Array.from(normalized.keys()).slice(0,12)},timestamp:Date.now(),hypothesisId:'E'})}).catch(()=>{});
+    // #endregion
   })();
 
   return sheetIdsLoadPromise;
@@ -93,6 +127,9 @@ async function resolveSheetsEndpoint(endpoint: string, token: string): Promise<s
 
     const value = sheetIdsByKey[key];
     if (!value) {
+      // #region agent log
+      fetch('http://127.0.0.1:7405/ingest/fd6e125d-d21e-40b9-bd6f-cdb3782318a9',{method:'POST',headers:{'Content-Type':'application/json','X-Debug-Session-Id':'1f98e9'},body:JSON.stringify({sessionId:'1f98e9',location:'googleService.ts:resolveSheetsEndpoint:missingKey',message:'Sheet ID key missing after load',data:{missingKey:key,loadedKeys:Object.keys(sheetIdsByKey),endpointPreview:endpoint.slice(0,120)},timestamp:Date.now(),hypothesisId:'E'})}).catch(()=>{});
+      // #endregion
       throw new Error(`Missing sheet ID value for key: ${key}`);
     }
     resolvedEndpoint = resolvedEndpoint.replaceAll(key, value);
