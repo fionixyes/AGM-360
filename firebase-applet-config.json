@@ -1,10 +1,9 @@
-
 {
-  "apiKey": "AIzaSyB2KmBVoVhQwm45Be5dOmvFT-DDdWg1zcQ",
-  "authDomain": "agm-360-prod.firebaseapp.com",
-  "projectId": "agm-360-prod",
-  "storageBucket": "agm-360-prod.firebasestorage.app",
-  "messagingSenderId": "538528231493",
-  "appId": "1:538528231493:web:4d71c17f34a31e0116f32c",
-  "measurementId": "G-2F2722647S"
+  "projectId": "agm-360-unity-version",
+  "appId": "1:232971793461:web:5ce126a453c01327eb2d7c",
+  "apiKey": "AIzaSyDsj0HmAyy_VvrFnzAcOy3ZnBbh_91wQI8",
+  "authDomain": "agm-360-unity-version.firebaseapp.com",
+  "storageBucket": "agm-360-unity-version.firebasestorage.app",
+  "messagingSenderId": "232971793461",
+  "measurementId": ""
 }
