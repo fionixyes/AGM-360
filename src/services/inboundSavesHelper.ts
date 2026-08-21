@@ -55,7 +55,7 @@ function normalizeTeam(v: any): string {
   const cleaned = String(v || "").trim().toLowerCase().replace(/[^a-z]/g, "");
   if (cleaned.includes("internalcssv") || cleaned.includes("sharks")) return "InternalCSSV";
   if (cleaned.includes("internalcsfa") || cleaned.includes("stars") || cleaned.includes("agmstars")) return "InternalCSFA";
-  if (cleaned.includes("internalcsgr") || cleaned.includes("elite") || cleaned.includes("internaclsgr")) return "InternalCSGR";
+  if (cleaned.includes("internalcsgr") || cleaned.includes("elites") || cleaned.includes("internaclsgr")) return "InternalCSGR";
   if (cleaned.includes("internalcs") || cleaned.includes("savengers")) return "InternalCS";
   return "";
 }
@@ -180,7 +180,7 @@ export function calculateInboundSaves(
   const TEAM_LABELS: { [key: string]: string } = {
     InternalCS: "Savengers – Sergio",
     InternalCSSV: "Sharks – Luis",
-    InternalCSGR: "Elite – Sam",
+    InternalCSGR: "Elites – Sam",
     InternalCSFA: "AGM Stars – Gabriela"
   };
 
