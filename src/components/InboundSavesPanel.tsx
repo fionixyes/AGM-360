@@ -26,7 +26,7 @@ export const TEAM_COLORS_MAP: { [key: string]: { lightBg: string; darkBg: string
     hexColor: "#450011",
     textColor: "text-white"
   },
-  InternalCSGR: { // Elite - Sam (Amber/Gold)
+  InternalCSGR: { // Elites - Sam (Amber/Gold)
     lightBg: "bg-amber-100",
     darkBg: "dark:bg-amber-950/70",
     textLight: "text-amber-850 font-semibold",
