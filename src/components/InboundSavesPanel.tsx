@@ -144,7 +144,7 @@ export default function InboundSavesPanel({ token, onAlert }: InboundSavesPanelP
       if (upper.includes("▸ SHARKS")) {
         return `<span style="color: #2196f3;"><strong>${escaped}</strong></span>`;
       }
-      if (upper.includes("▸ ELITE")) {
+      if (upper.includes("▸ ELITES")) {
         return `<span style="color: #ffc107;"><strong>${escaped}</strong></span>`;
       }
       if (upper.includes("▸ AGM STARS") || upper.includes("▸ STARS")) {
@@ -562,7 +562,7 @@ export default function InboundSavesPanel({ token, onAlert }: InboundSavesPanelP
                     <option value="ALL">All Support Teams</option>
                     <option value="InternalCSSV">Luis sharks team</option>
                     <option value="InternalCS">Sergio savengers team</option>
-                    <option value="InternalCSGR">Sam elite team</option>
+                    <option value="InternalCSGR">Sam elites team</option>
                     <option value="InternalCSFA">Gabriela stars team</option>
                   </select>
                 </div>
@@ -675,7 +675,7 @@ export default function InboundSavesPanel({ token, onAlert }: InboundSavesPanelP
                         } else if (r.teamKey === "InternalCS") { // Savengers - Sergio
                           rowBgHex = "#ffe4e6"; // soft pink/red
                           textHex = "#881337";
-                        } else if (r.teamKey === "InternalCSGR") { // Elite - Sam
+                        } else if (r.teamKey === "InternalCSGR") { // Elites - Sam
                           rowBgHex = "#fef3c7"; // soft amber/yellow
                           textHex = "#78350f";
                         } else if (r.teamKey === "InternalCSFA") { // AGM Stars - Gabriela
