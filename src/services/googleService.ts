@@ -1874,19 +1874,87 @@ function timeToMinutes(tStr: string): number {
 // === INBOUND SAVES REPORT ===
 
 export async function fetchInboundSavesRawData(token: string) {
+  // 1. Inspect spreadsheet metadata to detect actual tab names & test access
+  let meta: any;
+  try {
+    meta = await callGoogleAPI(
+      `https://sheets.googleapis.com/v4/spreadsheets/${INBOUND_SAVES_SHEET_ID}?fields=sheets.properties.title`,
+      { method: "GET" },
+      token
+    );
+  } catch (err: any) {
+    throw new Error(`Cannot access Inbound Saves spreadsheet (${INBOUND_SAVES_SHEET_ID}): ${err.message}`);
+  }
+
+  const sheetTitles: string[] = (meta?.sheets || []).map((s: any) => s.properties?.title).filter(Boolean);
+
+  const findMatchingTab = (patterns: RegExp[]): string | undefined => {
+    for (const pat of patterns) {
+      const match = sheetTitles.find((t: string) => pat.test(t.trim()));
+      if (match) return match;
+    }
+    return undefined;
+  };
+
+  const salesTab = findMatchingTab([/^RAW_SALES$/i, /^RAW\s+SALES$/i, /raw.*sales/i]);
+  const csTab = findMatchingTab([/^CALL_STATUS_RAW$/i, /^CALL\s+STATUS\s+RAW$/i, /call.*status/i]);
+  const teamsTab = findMatchingTab([/^AGENTS_TEAMS$/i, /^AGENTS\s+TEAMS$/i, /^AGENT.*TEAM/i, /team/i]);
+
+  if (!salesTab) {
+    throw new Error(`Could not find 'RAW_SALES' tab in spreadsheet. Available tabs: ${sheetTitles.join(", ") || "none"}`);
+  }
+  if (!csTab) {
+    throw new Error(`Could not find 'CALL_STATUS_RAW' tab in spreadsheet. Available tabs: ${sheetTitles.join(", ") || "none"}`);
+  }
+  if (!teamsTab) {
+    throw new Error(`Could not find 'AGENTS_TEAMS' tab in spreadsheet. Available tabs: ${sheetTitles.join(", ") || "none"}`);
+  }
+
+  // 2. Safely quote tab names (handles tabs with spaces or symbols)
+  const safeRange = (tabName: string, range: string) => `'${tabName.replace(/'/g, "''")}'!${range}`;
+
+  const fetchRange = async (tabName: string, range: string) => {
+    try {
+      const res = await callGoogleAPI(
+        `https://sheets.googleapis.com/v4/spreadsheets/${INBOUND_SAVES_SHEET_ID}/values/${encodeURIComponent(safeRange(tabName, range))}`,
+        { method: "GET" },
+        token
+      );
+      return res?.values || [];
+    } catch (err: any) {
+      throw new Error(`Failed to read '${tabName}': ${err.message}`);
+    }
+  };
+
   const [sales, cs, teams] = await Promise.all([
-    getSheetValues(INBOUND_SAVES_SHEET_ID, "RAW_SALES!A1:R1000", token),
-    getSheetValues(INBOUND_SAVES_SHEET_ID, "CALL_STATUS_RAW!A1:Z1000", token),
-    getSheetValues(INBOUND_SAVES_SHEET_ID, "AGENTS_TEAMS!A1:C500", token)
+    fetchRange(salesTab, "A1:R2000"),
+    fetchRange(csTab, "A1:Z2000"),
+    fetchRange(teamsTab, "A1:C500")
   ]);
 
-  if (!sales || sales.length < 2) throw new Error("RAW_SALES lacks matching values.");
-  if (!cs || cs.length < 2) throw new Error("CALL_STATUS_RAW has no usable rows.");
-  if (!teams || teams.length < 2) throw new Error("AGENTS_TEAMS lists are empty.");
+  if (!sales || sales.length === 0) {
+    throw new Error(`Tab '${salesTab}' is completely empty.`);
+  }
+  if (sales.length < 2) {
+    throw new Error(`Tab '${salesTab}' only contains the header row and has 0 data rows (Row 2 is empty).`);
+  }
+
+  if (!cs || cs.length === 0) {
+    throw new Error(`Tab '${csTab}' is completely empty.`);
+  }
+  if (cs.length < 2) {
+    throw new Error(`Tab '${csTab}' only contains headers and has 0 data rows (Row 2 is empty).`);
+  }
+
+  if (!teams || teams.length === 0) {
+    throw new Error(`Tab '${teamsTab}' is completely empty.`);
+  }
+  if (teams.length < 2) {
+    throw new Error(`Tab '${teamsTab}' only contains headers and has 0 data rows (Row 2 is empty).`);
+  }
 
   return { sales, cs, teams };
 }
-
 // === GMAIL SEND & DRAFTS ENGINES ===
 
 /**
