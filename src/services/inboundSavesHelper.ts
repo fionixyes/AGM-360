@@ -54,7 +54,6 @@ function findColIndex(headerRow: any[], possibleNames: string[]): number {
 function normalizeTeam(v: any): string {
   const cleaned = String(v || "").trim().toLowerCase().replace(/[^a-z]/g, "");
   if (cleaned.includes("internalcssv") || cleaned.includes("sharks")) return "InternalCSSV";
-  if (cleaned.includes("internalcsfa") || cleaned.includes("stars") || cleaned.includes("agmstars")) return "InternalCSFA";
   if (cleaned.includes("internalcsgr") || cleaned.includes("elites") || cleaned.includes("internaclsgr")) return "InternalCSGR";
   if (cleaned.includes("internalcs") || cleaned.includes("savengers")) return "InternalCS";
   return "";
@@ -181,14 +180,12 @@ export function calculateInboundSaves(
     InternalCS: "Savengers – Sergio",
     InternalCSSV: "Sharks – Luis",
     InternalCSGR: "Elites – Sam",
-    InternalCSFA: "AGM Stars – Gabriela"
   };
 
   const teamData: { [key: string]: any } = {
     InternalCS: initTeamContainer(TEAM_LABELS.InternalCS),
     InternalCSSV: initTeamContainer(TEAM_LABELS.InternalCSSV),
     InternalCSGR: initTeamContainer(TEAM_LABELS.InternalCSGR),
-    InternalCSFA: initTeamContainer(TEAM_LABELS.InternalCSFA)
   };
 
   const overviewRows: any[] = [];
@@ -294,7 +291,7 @@ export function calculateInboundSaves(
     global.dropped += cellVal(row, colIdx.rgc);
   }
 
-  const teamsOrder = ["InternalCSSV", "InternalCS", "InternalCSGR", "InternalCSFA"];
+  const teamsOrder = ["InternalCSSV", "InternalCS", "InternalCSGR"];
   const sumField = (agents: any[], field: string) => {
     return agents.reduce((acc, curr) => acc + Number(curr[field] || 0), 0);
   };
@@ -387,7 +384,7 @@ function buildInboundSavesTextReport(teamData: any, global: any, floorRow: any):
 
   let out = `${title}\nGenerated: ${estTime}\n${sep}\n\n`;
 
-  const order = ["InternalCS", "InternalCSSV", "InternalCSGR", "InternalCSFA"];
+  const order = ["InternalCS", "InternalCSSV", "InternalCSGR"];
   for (const key of order) {
     const t = teamData[key];
     if (!t) continue;
