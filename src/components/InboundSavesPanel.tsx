@@ -37,17 +37,6 @@ export const TEAM_COLORS_MAP: { [key: string]: { lightBg: string; darkBg: string
     hexColor: "#FFD700",
     textColor: "text-slate-950"
   },
-  InternalCSFA: { // AGM Stars - Gabriela (Purple)
-    lightBg: "bg-purple-100",
-    darkBg: "dark:bg-purple-950/70",
-    textLight: "text-purple-800 font-semibold",
-    textDark: "dark:text-purple-300",
-    borderLight: "border-purple-200",
-    borderDark: "dark:border-purple-900/60",
-    dotColor: "bg-[#800080]",
-    hexColor: "#800080",
-    textColor: "text-white"
-  }
 };
 
 interface InboundSavesPanelProps {
@@ -146,9 +135,6 @@ export default function InboundSavesPanel({ token, onAlert }: InboundSavesPanelP
       }
       if (upper.includes("▸ ELITES")) {
         return `<span style="color: #ffc107;"><strong>${escaped}</strong></span>`;
-      }
-      if (upper.includes("▸ AGM STARS") || upper.includes("▸ STARS")) {
-        return `<span style="color: #9e9e9e;"><strong>${escaped}</strong></span>`;
       }
       if (upper.includes("⭐ FLOOR SUMMARY")) {
         return `<span style="color: #ffc107;"><strong>${escaped}</strong></span>`;
@@ -563,7 +549,6 @@ export default function InboundSavesPanel({ token, onAlert }: InboundSavesPanelP
                     <option value="InternalCSSV">Luis sharks team</option>
                     <option value="InternalCS">Sergio savengers team</option>
                     <option value="InternalCSGR">Sam elites team</option>
-                    <option value="InternalCSFA">Gabriela stars team</option>
                   </select>
                 </div>
               </div>
@@ -678,9 +663,6 @@ export default function InboundSavesPanel({ token, onAlert }: InboundSavesPanelP
                         } else if (r.teamKey === "InternalCSGR") { // Elites - Sam
                           rowBgHex = "#fef3c7"; // soft amber/yellow
                           textHex = "#78350f";
-                        } else if (r.teamKey === "InternalCSFA") { // AGM Stars - Gabriela
-                          rowBgHex = "#f3e8ff"; // soft purple
-                          textHex = "#581c87";
                         }
 
                         return (
