@@ -45,6 +45,7 @@ import {
 import { translations, Language } from "../utils/translations";
 import { PayslipGenerator } from "./PayslipGenerator";
 import QCDisputeCenter from "./QCDisputeCenter";
+import CSATBonusDashboard from "./CSATBonusDashboard";
 
 interface HRToolsDashboardProps {
   token: string;
@@ -55,7 +56,7 @@ interface HRToolsDashboardProps {
 }
 
 export default function HRToolsDashboard({ token, supervisorName, supervisorEmail, onAlert, lang = "en" }: HRToolsDashboardProps) {
-  const [activeTab, setActiveTab] = useState<"disciplinary" | "termination" | "payslipGen" | "payslip" | "itTicket" | "blank" | "coaching" | "qcDisputes" | "manageReps" | "settings" | "history">("disciplinary");
+  const [activeTab, setActiveTab] = useState<"disciplinary" | "termination" | "payslipGen" | "payslip" | "itTicket" | "blank" | "coaching" | "csatDashboard" | "qcDisputes" | "manageReps" | "settings" | "history">("disciplinary");
   const [loading, setLoading] = useState(false);
   
   const audioRef = useRef<HTMLAudioElement | null>(null);
@@ -2380,6 +2381,7 @@ export default function HRToolsDashboard({ token, supervisorName, supervisorEmai
             { tab: "blank", label: translations[lang].broadcaster_mails, icon: "fa-envelope" },
             { tab: "itTicket", label: translations[lang].it_ticketing_logs, icon: "fa-headset" },
             { tab: "coaching", label: translations[lang].coaching_qc, icon: "fa-bullseye" },
+            { tab: "csatDashboard", label: "CSAT Bonus Dashboard", icon: "fa-chart-line" },
             {
               tab: "qcDisputes",
               label: translations[lang].qc_dispute_center,
@@ -4364,6 +4366,10 @@ export default function HRToolsDashboard({ token, supervisorName, supervisorEmai
             </div>
           )}
         </div>
+      )}
+
+      {activeTab === "csatDashboard" && (
+        <CSATBonusDashboard token={token} />
       )}
 
       {activeTab === "qcDisputes" && (
