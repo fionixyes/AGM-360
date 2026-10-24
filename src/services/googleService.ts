@@ -13,6 +13,16 @@ export const BACKUP_REFUND_SHEET_ID = "1SZBKU-QsROHrqCuUNtvWrslt2XX6JqaAZDJyX3c7
 export const PAYSLIP_DETAILS_SHEET_ID = "17Sh2wRIF0ZUdmaKsaCaQUL0AtwFwWhi-MaSCPaKqU80";
 export const QC_DISPUTE_SHEET_ID = "1Q8fRKiYxVVDLOtGp70AwpQkchc7Uiow71dJPJWFDyf8";
 export const REFUND_ESCALATION_EMAILS = "1BMrFqjehyon1-mDZe5hFZHSXdK6qnlRzkGu8Ecvr3pI";
+export const CSAT_SHEET_ID = "1gGob5RxsoK-xFzRhwEVh7E3605c-6fZR0oznu-Ck2Ok";
+
+export interface CSATSurveyEntry {
+  dateReceived: string;
+  agent: string;
+  rating: number;
+  dsat: string;
+  reason: string;
+  specialFindings: string;
+}
 
 export interface RepUser {
   name: string;
@@ -281,6 +291,38 @@ export async function getSheetValues(
     console.error(`Failed to fetch sheet values for ${range}:`, error);
     return null;
   }
+}
+
+export async function getCSATSurveyEntries(token: string): Promise<CSATSurveyEntry[]> {
+  const data = await callGoogleAPI(
+    `https://sheets.googleapis.com/v4/spreadsheets/${CSAT_SHEET_ID}/values/${encodeURIComponent("ENTRIES!A1:O")}`,
+    { method: "GET" },
+    token
+  );
+  const values: unknown[][] = data.values || [];
+  if (values.length < 2) return [];
+
+  const headers = values[0].map(value => String(value || "").trim().toUpperCase());
+  const column = (name: string) => headers.indexOf(name);
+  const dateIndex = column("DATE RECEIVED");
+  const agentIndex = column("AGENT");
+  const ratingIndex = column("RATING");
+  const dsatIndex = column("DSAT");
+  const reasonIndex = column("REASON");
+  const findingsIndex = column("SPECIAL FINDINGS");
+
+  if ([dateIndex, agentIndex, ratingIndex, dsatIndex].some(index => index < 0)) {
+    throw new Error("The ENTRIES tab is missing one or more required headers: DATE RECEIVED, AGENT, RATING, or DSAT.");
+  }
+
+  return values.slice(1).map(row => ({
+    dateReceived: String(row[dateIndex] || "").trim(),
+    agent: String(row[agentIndex] || "").trim(),
+    rating: Number(row[ratingIndex]),
+    dsat: String(row[dsatIndex] || "").trim(),
+    reason: reasonIndex < 0 ? "" : String(row[reasonIndex] || "").trim(),
+    specialFindings: findingsIndex < 0 ? "" : String(row[findingsIndex] || "").trim()
+  })).filter(entry => entry.dateReceived || entry.agent || entry.dsat || entry.rating);
 }
 
 // === SHEETS MECHANICS FROM code.gs ===
