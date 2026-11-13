@@ -1736,8 +1736,7 @@ export default function HRToolsDashboard({ token, supervisorName, supervisorEmai
           // Dispatch principal termination notice
           await sendGmailHTML(
             supervisorName,
-            termToEmail || rep.personalEmail,
-            rep.personalEmail || termToEmail,
+            termToEmail || rep.personalEmail || rep.email,
             subject,
             finalHtml,
             token,
