@@ -3663,15 +3663,16 @@ export async function getRepsFromRepList(supervisorName: string, token: string):
       token
     );
 
-    const data = await getSheetValues(REFUND_ESCALATION_SHEET_ID, "Rep List!A1:L500", token);
+    // Fetch up to Column CC (column 81, 0-based index 80)
+    const data = await getSheetValues(REFUND_ESCALATION_SHEET_ID, "Rep List!A1:CC500", token);
     if (!data || data.length < 2) return { success: true, reps: [] };
 
     const headers = data[0].map(h => String(h || "").trim().toLowerCase());
     const nameIdx = headers.indexOf("rep name");
     const supIdx = headers.indexOf("supervisor");
-    const emailIdx = headers.indexOf("email");
     const corpEmailIdx = headers.indexOf("corporate email");
     const usernameIdx = headers.indexOf("username");
+    const personalEmailColCCIdx = 80; // Column CC (A=0 ... Z=25, AZ=51, BZ=77, CA=78, CB=79, CC=80)
 
     const reps: Rep[] = [];
     for (let i = 1; i < data.length; i++) {
@@ -3683,7 +3684,7 @@ export async function getRepsFromRepList(supervisorName: string, token: string):
       if (supervisorName && sup.toLowerCase() !== supervisorName.toLowerCase()) continue;
 
       const corpEmail = corpEmailIdx !== -1 ? String(row[corpEmailIdx] || "").trim() : "";
-      const personalEmail = emailIdx !== -1 ? String(row[emailIdx] || "").trim() : "";
+      const personalEmail = String(row[personalEmailColCCIdx] || "").trim();
       const username = usernameIdx !== -1 && row[usernameIdx]
         ? String(row[usernameIdx]).trim()
         : (corpEmail ? corpEmail.split("@")[0] : repName.toLowerCase().replace(/\s+/g, ""));
@@ -3691,7 +3692,7 @@ export async function getRepsFromRepList(supervisorName: string, token: string):
       reps.push({
         name: repName,
         email: personalEmail || corpEmail,
-        personalEmail: personalEmail || corpEmail,
+        personalEmail,
         corporateEmail: corpEmail,
         username,
         firstName: repName.split(" ")[0],
