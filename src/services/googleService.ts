@@ -1955,24 +1955,30 @@ export async function fetchInboundSavesRawData(token: string) {
   // 2. Safely quote tab names (handles tabs with spaces or symbols)
   const safeRange = (tabName: string, range: string) => `'${tabName.replace(/'/g, "''")}'!${range}`;
 
-  const fetchRange = async (tabName: string, range: string) => {
-    try {
-      const res = await callGoogleAPI(
-        `https://sheets.googleapis.com/v4/spreadsheets/${INBOUND_SAVES_SHEET_ID}/values/${encodeURIComponent(safeRange(tabName, range))}`,
-        { method: "GET" },
-        token
-      );
-      return res?.values || [];
-    } catch (err: any) {
-      throw new Error(`Failed to read '${tabName}': ${err.message}`);
-    }
-  };
+  const ranges = [
+    safeRange(salesTab, "A1:R2000"),
+    safeRange(csTab, "A1:Z2000"),
+    safeRange(teamsTab, "A1:C500")
+  ];
+  const batchParams = new URLSearchParams();
+  ranges.forEach(range => batchParams.append("ranges", range));
+  batchParams.set("fields", "valueRanges(range,values)");
 
-  const [sales, cs, teams] = await Promise.all([
-    fetchRange(salesTab, "A1:R2000"),
-    fetchRange(csTab, "A1:Z2000"),
-    fetchRange(teamsTab, "A1:C500")
-  ]);
+  let valueRanges: { values?: any[][] }[] = [];
+  try {
+    const result = await callGoogleAPI(
+      `https://sheets.googleapis.com/v4/spreadsheets/${INBOUND_SAVES_SHEET_ID}/values:batchGet?${batchParams.toString()}`,
+      { method: "GET" },
+      token
+    );
+    valueRanges = result?.valueRanges || [];
+  } catch (err: any) {
+    throw new Error(`Failed to read '${salesTab}', '${csTab}', and '${teamsTab}': ${err.message}`);
+  }
+
+  const sales = valueRanges[0]?.values || [];
+  const cs = valueRanges[1]?.values || [];
+  const teams = valueRanges[2]?.values || [];
 
   if (!sales || sales.length === 0) {
     throw new Error(`Tab '${salesTab}' is completely empty.`);
