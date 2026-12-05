@@ -71,10 +71,27 @@ export default function InboundSavesPanel({ token, onAlert }: InboundSavesPanelP
   const editorRef = React.useRef<HTMLDivElement>(null);
 
   const handleGenerateReport = async () => {
+    let droppedPctOverride: number | undefined;
+    while (droppedPctOverride === undefined) {
+      const answer = window.prompt("Enter the Dropped Percentage (0-100):", "0");
+      if (answer === null) {
+        onAlert("Report compilation cancelled.", "info");
+        return;
+      }
+
+      const normalized = answer.trim().replace(/%$/, "").trim();
+      const parsed = Number(normalized);
+      if (normalized !== "" && Number.isFinite(parsed) && parsed >= 0 && parsed <= 100) {
+        droppedPctOverride = Math.round(parsed * 100) / 100;
+      } else {
+        window.alert("Please enter a valid Dropped Percentage between 0 and 100.");
+      }
+    }
+
     setLoading(true);
     try {
       const rawData = await fetchInboundSavesRawData(token);
-      const metrics = calculateInboundSaves(rawData.sales, rawData.cs, rawData.teams);
+      const metrics = calculateInboundSaves(rawData.sales, rawData.cs, rawData.teams, droppedPctOverride);
       setSavesResult(metrics);
       setEditorSavedHtml(null); // Clear saved edits to start fresh on new report compilation
       
@@ -395,7 +412,7 @@ export default function InboundSavesPanel({ token, onAlert }: InboundSavesPanelP
 
     try {
       const canvas = await html2canvasSafe(element, {
-        scale: 2,
+        scale: 3,
         useCORS: true,
         backgroundColor: "#ffffff",
         logging: false,
@@ -503,7 +520,19 @@ export default function InboundSavesPanel({ token, onAlert }: InboundSavesPanelP
               }}
             >
               {/* Header Centered Layout EXACTLY like the attached image */}
-              <div className="text-center pt-2" style={{ textAlign: "center", paddingTop: "8px" }}>
+              <div
+                id="isv1-header"
+                className="text-center pt-2"
+                style={{
+                  display: "block",
+                  width: "100%",
+                  textAlign: "center",
+                  paddingTop: "8px",
+                  paddingBottom: "4px",
+                  backgroundColor: "#ffffff",
+                  color: "#0f172a"
+                }}
+              >
                 <h1
                   className="text-2xl md:text-3xl font-bold text-slate-800 dark:text-slate-100 tracking-tight"
                   style={{ fontSize: "28px", fontWeight: "800", color: "#0f172a", margin: "0", letterSpacing: "-0.5px" }}
@@ -516,6 +545,79 @@ export default function InboundSavesPanel({ token, onAlert }: InboundSavesPanelP
                 >
                   Generated: {generatedAtStr || new Date().toLocaleString()}
                 </p>
+              </div>
+
+              <div
+                id="isv1-kpis"
+                style={{
+                  display: "grid",
+                  gridTemplateColumns: "repeat(6, minmax(0, 1fr))",
+                  gap: "12px",
+                  marginTop: "16px",
+                  marginBottom: "-45px",
+                  padding: "18px",
+                  borderRadius: "14px",
+                  background: "linear-gradient(115deg, #4c1d95 0%, #6d28d9 48%, #a21caf 100%)",
+                  transform: "scale(.65)",
+                  transformOrigin: "center top"
+                }}
+              >
+                {[
+                  { label: "TOTAL CALLS", value: savesResult.view1.floor.totalCalls, accent: "#6d28d9" },
+                  { label: "TOTAL SAVES", value: savesResult.view1.floor.total, accent: "#059669" },
+                  { label: "SAVE %", value: `${savesResult.view1.floor.totalPct}%`, accent: "#db2777" },
+                  { label: "PAC", value: savesResult.view1.floor.pac, accent: "#2563eb" },
+                  { label: "CC", value: savesResult.view1.floor.cc, accent: "#f97316" },
+                  { label: "DROPPED %", value: `${Number(savesResult.view2.global.droppedPct || 0).toFixed(2)}%`, accent: "#e11d48" }
+                ].map(item => (
+                  <div
+                    key={item.label}
+                    style={{
+                      position: "relative",
+                      overflow: "hidden",
+                      backgroundColor: "#ffffff",
+                      borderRadius: "12px",
+                      padding: "10px 12px",
+                      minHeight: "72px",
+                      boxShadow: "0 4px 12px rgba(20,17,43,.10)"
+                    }}
+                  >
+                    <div
+                      style={{
+                        position: "absolute",
+                        left: "0",
+                        top: "0",
+                        bottom: "0",
+                        width: "5px",
+                        backgroundColor: item.accent
+                      }}
+                    />
+                    <div
+                      style={{
+                        fontSize: "14px",
+                        lineHeight: "1",
+                        fontWeight: "800",
+                        letterSpacing: ".5px",
+                        color: item.accent,
+                        textTransform: "uppercase"
+                      }}
+                    >
+                      {item.label}
+                    </div>
+                    <div
+                      style={{
+                        marginTop: "6px",
+                        fontSize: "30px",
+                        lineHeight: "1",
+                        fontWeight: "800",
+                        color: item.accent,
+                        fontVariantNumeric: "tabular-nums"
+                      }}
+                    >
+                      {item.value}
+                    </div>
+                  </div>
+                ))}
               </div>
 
               <div
@@ -559,23 +661,29 @@ export default function InboundSavesPanel({ token, onAlert }: InboundSavesPanelP
               >
                 <table
                   className="w-full text-xs border-collapse text-left"
-                  style={{ width: "100%", fontSize: "12px", borderCollapse: "collapse", textAlign: "left" }}
+                  style={{
+                    width: "100%",
+                    fontSize: "14px",
+                    fontWeight: "600",
+                    borderCollapse: "collapse",
+                    textAlign: "left",
+                    WebkitFontSmoothing: "antialiased",
+                    textRendering: "optimizeLegibility"
+                  }}
                 >
                   <thead>
                     <tr
                       className="bg-[#005eb8] text-white border-b border-slate-300 dark:border-slate-700 font-extrabold uppercase text-[10px] tracking-wide"
-                      style={{ backgroundColor: "#0b62c4", color: "#ffffff", fontWeight: "800", fontSize: "11px", letterSpacing: "0.5px" }}
+                      style={{ backgroundColor: "#0b62c4", color: "#ffffff", fontWeight: "800", fontSize: "12px", letterSpacing: "0.5px" }}
                     >
                       <th style={{ padding: "12px 14px", textAlign: "left", color: "#ffffff" }}>NAME</th>
                       <th style={{ padding: "12px 10px", textAlign: "center", color: "#ffffff" }}>TOTAL CALLS</th>
                       <th style={{ padding: "12px 10px", textAlign: "center", color: "#ffffff" }}>PAC</th>
                       <th style={{ padding: "12px 10px", textAlign: "center", color: "#ffffff" }}>CC</th>
-                      <th style={{ padding: "12px 10px", textAlign: "center", color: "#ffffff" }}>UPSELL</th>
                       <th style={{ padding: "12px 10px", textAlign: "center", color: "#ffffff" }}>TR2</th>
                       <th style={{ padding: "12px 10px", textAlign: "center", color: "#ffffff" }}>TOTAL</th>
                       <th style={{ padding: "12px 10px", textAlign: "center", color: "#ffffff" }}>PAC %</th>
                       <th style={{ padding: "12px 10px", textAlign: "center", color: "#ffffff" }}>CC %</th>
-                      <th style={{ padding: "12px 10px", textAlign: "center", color: "#ffffff" }}>UPSELL %</th>
                       <th style={{ padding: "12px 10px", textAlign: "center", color: "#ffffff" }}>TR2 %</th>
                       <th style={{ padding: "12px 10px", textAlign: "center", color: "#ffffff" }}>TOTAL %</th>
                     </tr>
@@ -585,11 +693,16 @@ export default function InboundSavesPanel({ token, onAlert }: InboundSavesPanelP
                       .filter(r => savesFilter === "ALL" || r.teamKey === savesFilter)
                       .map((r, i) => {
                         const m = TEAM_COLORS_MAP[r.teamKey];
+                        const hasZeroSaves = r.total === 0;
                         return (
                           <tr
                             key={i}
                             className="hover:bg-slate-50 dark:hover:bg-slate-850/60 transition-colors"
-                            style={{ borderBottom: "1px solid #f1f5f9", backgroundColor: "#ffffff" }}
+                            style={{
+                              borderBottom: "1px solid #f1f5f9",
+                              backgroundColor: "#ffffff",
+                              opacity: hasZeroSaves ? 0.7 : 1
+                            }}
                           >
                             <td style={{ padding: "10px 14px", verticalAlign: "middle" }}>
                               <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
@@ -606,45 +719,60 @@ export default function InboundSavesPanel({ token, onAlert }: InboundSavesPanelP
                                     title={r.teamKey}
                                   />
                                 )}
-                                <span style={{ fontWeight: "700", color: "#0f172a" }}>{r.name}</span>
+                                <span style={{ fontSize: "14px", fontWeight: hasZeroSaves ? "600" : "800", color: hasZeroSaves ? "#9b98b0" : "#0f172a" }}>{r.name}</span>
                               </div>
                             </td>
                             <td style={{ padding: "10px", textAlign: "center", color: "#334155", fontWeight: "600" }}>{r.totalCalls}</td>
                             <td style={{ padding: "10px", textAlign: "center", color: "#475569", fontWeight: "500" }}>{r.pac}</td>
                             <td style={{ padding: "10px", textAlign: "center", color: "#475569", fontWeight: "500" }}>{r.cc}</td>
-                            <td style={{ padding: "10px", textAlign: "center", color: "#475569", fontWeight: "500" }}>{r.upsell}</td>
                             <td style={{ padding: "10px", textAlign: "center", color: "#475569", fontWeight: "500" }}>{r.tr2}</td>
                             <td style={{ padding: "10px", textAlign: "center", color: "#16a34a", fontWeight: "800" }}>{r.total}</td>
                             <td style={{ padding: "10px", textAlign: "center", color: "#64748b", fontWeight: "600" }}>{r.pacPct}%</td>
                             <td style={{ padding: "10px", textAlign: "center", color: "#64748b", fontWeight: "600" }}>{r.ccPct}%</td>
-                            <td style={{ padding: "10px", textAlign: "center", color: "#64748b", fontWeight: "600" }}>{r.upsellPct}%</td>
                             <td style={{ padding: "10px", textAlign: "center", color: "#64748b", fontWeight: "600" }}>{r.tr2Pct}%</td>
                             <td style={{ padding: "10px", textAlign: "center", color: "#2563eb", fontWeight: "800" }}>
-                              {r.totalPct}%
+                              <span
+                                style={{
+                                  display: "inline-block",
+                                  minWidth: "52px",
+                                  padding: "4px 9px",
+                                  borderRadius: "999px",
+                                  backgroundColor: hasZeroSaves ? "#f6f5fa" : "#eff6ff",
+                                  color: hasZeroSaves ? "#c9c6da" : "#2563eb"
+                                }}
+                              >
+                                {r.totalPct}%
+                              </span>
                             </td>
                           </tr>
                         );
                       })}
 
+                    <tr style={{ height: "12px", border: "0", backgroundColor: "transparent" }}>
+                      <td colSpan={10} style={{ height: "12px", padding: "0", border: "0", backgroundColor: "transparent" }} />
+                    </tr>
+
                     {/* Floor Totals Row */}
                     <tr
                       className="bg-[#ccfbf1] dark:bg-teal-950 font-extrabold border-t-2 border-slate-350 dark:border-slate-700 text-slate-900 dark:text-slate-100"
-                      style={{ backgroundColor: "#d1fae5", borderTop: "2px solid #a7f3d0", color: "#064e3b" }}
+                      style={{ backgroundColor: "#d1fae5", borderBottom: "1px solid rgba(255,255,255,.6)", color: "#064e3b" }}
                     >
-                      <td style={{ padding: "12px 14px", fontWeight: "900", color: "#065f46", textTransform: "uppercase", letterSpacing: "0.5px" }}>
+                      <td style={{ padding: "12px 14px", fontWeight: "900", color: "#065f46", textTransform: "uppercase", letterSpacing: "0.5px", borderLeft: "5px solid #059669" }}>
                         {savesResult.view1.floor.label}
                       </td>
                       <td style={{ padding: "12px 10px", textAlign: "center", fontWeight: "800", color: "#064e3b" }}>{savesResult.view1.floor.totalCalls}</td>
                       <td style={{ padding: "12px 10px", textAlign: "center", fontWeight: "800", color: "#064e3b" }}>{savesResult.view1.floor.pac}</td>
                       <td style={{ padding: "12px 10px", textAlign: "center", fontWeight: "800", color: "#064e3b" }}>{savesResult.view1.floor.cc}</td>
-                      <td style={{ padding: "12px 10px", textAlign: "center", fontWeight: "800", color: "#064e3b" }}>{savesResult.view1.floor.upsell}</td>
                       <td style={{ padding: "12px 10px", textAlign: "center", fontWeight: "800", color: "#064e3b" }}>{savesResult.view1.floor.tr2}</td>
                       <td style={{ padding: "12px 10px", textAlign: "center", fontWeight: "900", color: "#065f46" }}>{savesResult.view1.floor.total}</td>
                       <td style={{ padding: "12px 10px", textAlign: "center", fontWeight: "800", color: "#064e3b" }}>{savesResult.view1.floor.pacPct}%</td>
                       <td style={{ padding: "12px 10px", textAlign: "center", fontWeight: "800", color: "#064e3b" }}>{savesResult.view1.floor.ccPct}%</td>
-                      <td style={{ padding: "12px 10px", textAlign: "center", fontWeight: "800", color: "#064e3b" }}>{savesResult.view1.floor.upsellPct}%</td>
                       <td style={{ padding: "12px 10px", textAlign: "center", fontWeight: "800", color: "#064e3b" }}>{savesResult.view1.floor.tr2Pct}%</td>
-                      <td style={{ padding: "12px 10px", textAlign: "center", fontWeight: "900", color: "#065f46" }}>{savesResult.view1.floor.totalPct}%</td>
+                      <td style={{ padding: "12px 10px", textAlign: "center", fontWeight: "900" }}>
+                        <span style={{ display: "inline-block", minWidth: "52px", padding: "4px 9px", borderRadius: "999px", backgroundColor: "#059669", color: "#ffffff" }}>
+                          {savesResult.view1.floor.totalPct}%
+                        </span>
+                      </td>
                     </tr>
 
                     {/* Team Summaries Rows - Styled with soft, clean pastel backgrounds matching the mockup */}
@@ -653,36 +781,46 @@ export default function InboundSavesPanel({ token, onAlert }: InboundSavesPanelP
                       .map((r, i) => {
                         let rowBgHex = "#f1f5f9"; // fallback
                         let textHex = "#0f172a";
+                        let accentHex = "#94a3b8";
+                        let totalPctHex = "#64748b";
                         
                         if (r.teamKey === "InternalCSSV") { // Sharks - Luis
                           rowBgHex = "#dbeafe"; // soft blue
                           textHex = "#1e3a8a";
+                          accentHex = "#2563eb";
+                          totalPctHex = "#2563eb";
                         } else if (r.teamKey === "InternalCS") { // Savengers - Sergio
                           rowBgHex = "#ffe4e6"; // soft pink/red
                           textHex = "#881337";
+                          accentHex = "#e11d48";
+                          totalPctHex = "#e11d48";
                         } else if (r.teamKey === "InternalCSGR") { // Elites - Sam
                           rowBgHex = "#fef3c7"; // soft amber/yellow
                           textHex = "#78350f";
+                          accentHex = "#d97706";
+                          totalPctHex = "#d97706";
                         }
 
                         return (
                           <tr
                             key={i}
-                            style={{ backgroundColor: rowBgHex, color: textHex, borderTop: "1px solid #cbd5e1" }}
+                            style={{ backgroundColor: rowBgHex, color: textHex, borderBottom: "1px solid rgba(255,255,255,.6)" }}
                             className="font-bold transition-colors"
                           >
-                            <td style={{ padding: "11px 14px", fontWeight: "700" }}>{r.label}</td>
+                            <td style={{ padding: "11px 14px", fontWeight: "800", borderLeft: `5px solid ${accentHex}` }}>{r.label}</td>
                             <td style={{ padding: "11px 10px", textAlign: "center", fontWeight: "700" }}>{r.totalCalls}</td>
                             <td style={{ padding: "11px 10px", textAlign: "center", fontWeight: "700" }}>{r.pac}</td>
                             <td style={{ padding: "11px 10px", textAlign: "center", fontWeight: "700" }}>{r.cc}</td>
-                            <td style={{ padding: "11px 10px", textAlign: "center", fontWeight: "700" }}>{r.upsell}</td>
                             <td style={{ padding: "11px 10px", textAlign: "center", fontWeight: "700" }}>{r.tr2}</td>
                             <td style={{ padding: "11px 10px", textAlign: "center", fontWeight: "800" }}>{r.total}</td>
                             <td style={{ padding: "11px 10px", textAlign: "center", fontWeight: "700" }}>{r.pacPct}%</td>
                             <td style={{ padding: "11px 10px", textAlign: "center", fontWeight: "700" }}>{r.ccPct}%</td>
-                            <td style={{ padding: "11px 10px", textAlign: "center", fontWeight: "700" }}>{r.upsellPct}%</td>
                             <td style={{ padding: "11px 10px", textAlign: "center", fontWeight: "700" }}>{r.tr2Pct}%</td>
-                            <td style={{ padding: "11px 10px", textAlign: "center", fontWeight: "800" }}>{r.totalPct}%</td>
+                            <td style={{ padding: "11px 10px", textAlign: "center", fontWeight: "800" }}>
+                              <span style={{ display: "inline-block", minWidth: "52px", padding: "4px 9px", borderRadius: "999px", backgroundColor: totalPctHex, color: "#ffffff" }}>
+                                {r.totalPct}%
+                              </span>
+                            </td>
                           </tr>
                         );
                       })}
