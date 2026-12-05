@@ -8,13 +8,12 @@
 
 @variant dark (.dark &);
 
-/* Ensure browser native date picker indicator icons are visible on dark input backgrounds */
 input[type="date"] {
   color-scheme: dark;
 }
 input[type="date"]::-webkit-calendar-picker-indicator {
   cursor: pointer;
-  filter: invert(0.8) sepia(50%) saturate(1000%) hue-rotate(190deg); /* Style it nicely as an indigo/light accent */
+  filter: invert(0.8) sepia(50%) saturate(1000%) hue-rotate(190deg);
   opacity: 0.8;
   transition: opacity 0.15s ease-in-out;
 }
@@ -22,26 +21,160 @@ input[type="date"]::-webkit-calendar-picker-indicator:hover {
   opacity: 1;
 }
 
-/* Accessibility Highlight: Crisp, high-contrast outline rings for all focused interactive elements */
-button:focus-visible, 
+.welcome-screen {
+  display: grid;
+  width: 100%;
+  height: 100vh;
+  height: 100dvh;
+  overflow: hidden;
+  place-items: center;
+  background: #063eaa;
+}
+.welcome-artwork {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+}
+.welcome-dashboard-image {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: fill;
+}
+.welcome-effects {
+  position: absolute;
+  z-index: 1;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+.welcome-effects::before {
+  position: absolute;
+  inset: -70% -140%;
+  background: linear-gradient(
+    112deg,
+    transparent 44%,
+    rgba(167, 239, 255, .03) 48%,
+    rgba(167, 239, 255, .2) 50%,
+    rgba(167, 239, 255, .03) 52%,
+    transparent 56%
+  );
+  content: "";
+  mix-blend-mode: screen;
+  animation: welcome-light-sweep 10s ease-in-out infinite;
+}
+.welcome-logo-aura {
+  position: absolute;
+  top: 0;
+  left: 2%;
+  width: 32%;
+  height: 20%;
+  border-radius: 50%;
+  background: radial-gradient(ellipse, rgba(91, 211, 255, .32), transparent 70%);
+  filter: blur(18px);
+  animation: welcome-aura-pulse 4.5s ease-in-out infinite;
+}
+.welcome-wave-ring {
+  position: absolute;
+  top: 51%;
+  left: 50%;
+  width: 82%;
+  height: 84%;
+  border: 1px solid rgba(164, 232, 255, .56);
+  border-radius: 50%;
+  box-shadow: 0 0 24px rgba(89, 205, 255, .2), inset 0 0 22px rgba(89, 205, 255, .1);
+  opacity: 0;
+  transform: translate(-50%, -50%) scale(.64);
+  animation: welcome-ripple 7.2s cubic-bezier(.16, .6, .28, 1) infinite;
+}
+.welcome-wave-ring-two {
+  animation-delay: 2.4s;
+}
+.welcome-wave-ring-three {
+  animation-delay: 4.8s;
+}
+.welcome-continue {
+  position: absolute;
+  z-index: 2;
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  cursor: pointer;
+}
+.welcome-continue:hover {
+  background: rgba(255, 255, 255, .08);
+}
+.welcome-continue:focus-visible {
+  outline: 3px solid #fff !important;
+  outline-offset: -3px !important;
+  box-shadow: 0 0 0 5px rgba(0, 100, 255, .75) !important;
+}
+
+@keyframes welcome-ripple {
+  0% {
+    opacity: .46;
+    transform: translate(-50%, -50%) scale(.64);
+  }
+  76%, 100% {
+    opacity: 0;
+    transform: translate(-50%, -50%) scale(1.12);
+  }
+}
+@keyframes welcome-aura-pulse {
+  0%, 100% {
+    opacity: .55;
+    transform: scale(.92);
+  }
+  50% {
+    opacity: 1;
+    transform: scale(1.1);
+  }
+}
+@keyframes welcome-light-sweep {
+  0%, 12% {
+    transform: translateX(-28%) rotate(-8deg);
+    opacity: 0;
+  }
+  28%, 48% {
+    opacity: .9;
+  }
+  74%, 100% {
+    transform: translateX(28%) rotate(-8deg);
+    opacity: 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .welcome-effects::before,
+  .welcome-logo-aura,
+  .welcome-wave-ring {
+    animation: none;
+  }
+  .welcome-logo-aura {
+    opacity: .7;
+  }
+  .welcome-wave-ring {
+    opacity: .12;
+    transform: translate(-50%, -50%) scale(1);
+  }
+}
+
+button:focus-visible,
 [role="button"]:focus-visible,
 select:focus-visible,
 input:focus-visible,
 textarea:focus-visible {
-  outline: 3px solid #0ea5e9 !important; /* Sky-500 high-visibility ring */
+  outline: 3px solid #0ea5e9 !important;
   outline-offset: 2px !important;
   box-shadow: 0 0 0 4px rgba(14, 165, 233, 0.25) !important;
 }
-
-/* High-contrast Hover Feedback: Ensure all buttons stand out clearly when highlighted */
 button:hover {
   filter: brightness(1.12);
   transition: filter 0.15s ease-in-out, transform 0.15s ease-in-out, box-shadow 0.15s ease-in-out;
 }
-
-/* Tactile Active feedback */
 button:active {
   transform: scale(0.97);
 }
-
-
