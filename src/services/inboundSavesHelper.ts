@@ -85,7 +85,8 @@ function cellVal(row: any[], idx: number): number {
 export function calculateInboundSaves(
   salesRaw: any[][],
   csRaw: any[][],
-  teamsRaw: any[][]
+  teamsRaw: any[][],
+  droppedPctOverride?: number
 ): InboundSavesResult {
   if (salesRaw.length < 2 || csRaw.length < 2 || teamsRaw.length < 2) {
     throw new Error("Lacking required database entries rows.");
@@ -337,7 +338,7 @@ export function calculateInboundSaves(
   };
 
   // Compile visual copyable text report (buildInboundSavesTextReport)
-  const textReport = buildInboundSavesTextReport(teamData, global, floorRow);
+  const textReport = buildInboundSavesTextReport(teamData, global, floorRow, droppedPctOverride);
 
   return {
     generatedAt: new Date().toISOString(),
@@ -352,7 +353,9 @@ export function calculateInboundSaves(
         totalSaves: global.totalSaves,
         totalCalls: global.totalCalls,
         savePct: floorRow.totalPct,
-        droppedPct: global.totalCalls ? Number(((global.dropped / global.totalCalls) * 100).toFixed(2)) : 0,
+        droppedPct: droppedPctOverride !== undefined
+          ? droppedPctOverride
+          : (global.totalCalls ? Number(((global.dropped / global.totalCalls) * 100).toFixed(2)) : 0),
         cc: global.cc,
         pac: global.pac,
         dropped: global.dropped
@@ -364,7 +367,7 @@ export function calculateInboundSaves(
   };
 }
 
-function buildInboundSavesTextReport(teamData: any, global: any, floorRow: any): string {
+function buildInboundSavesTextReport(teamData: any, global: any, floorRow: any, droppedPctOverride?: number): string {
   const sep = "━━━━━━━━━━━━━━";
   const estDate = new Date(new Date().toLocaleString("en-US", { timeZone: "America/New_York" }));
   const estTime = estDate.toLocaleString("en-US") + " (EST)";
@@ -404,7 +407,9 @@ function buildInboundSavesTextReport(teamData: any, global: any, floorRow: any):
   }
 
   const savePct = floorRow?.totalPct || 0;
-  const droppedPct = global.totalCalls ? ((global.dropped / global.totalCalls) * 100).toFixed(2) : "0";
+  const droppedPct = droppedPctOverride !== undefined
+    ? droppedPctOverride.toFixed(2)
+    : (global.totalCalls ? ((global.dropped / global.totalCalls) * 100).toFixed(2) : "0");
 
   out += `⭐ FLOOR SUMMARY\n✅ Total Saves: ${floorRow.total}\n📞 Total Calls: ${floorRow.totalCalls}\n📈 Save Percentage: ${savePct}%\n📉 Dropped Percentage: ${droppedPct}%\n💳 CC: ${global.cc}\n💵 PAC: ${global.pac + global.upsell}`;
 
