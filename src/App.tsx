@@ -17,11 +17,13 @@ import ScrollingAnnouncements from "./components/ScrollingAnnouncements";
 import CSSchedule2026 from "./components/CSSchedule2026";
 import EscalationsForm from "./components/EscalationsForm";
 import HelpCenter from "./components/HelpCenter";
+import WelcomeScreen from "./components/WelcomeScreen";
 
 export default function App() {
   const [loadingApp, setLoadingApp] = useState(true);
   const [user, setUser] = useState<User | null>(null);
   const [token, setToken] = useState<string | null>(null);
+  const [showWelcome, setShowWelcome] = useState(true);
   const [roleMode, setRoleMode] = useState<"rep" | "admin">("rep");
 
   // Loadable calculations state from matching storage inputs
@@ -295,6 +297,10 @@ export default function App() {
 
   // Gateway Screen Layout when session is not initialized
   if (!user || !token) {
+    if (showWelcome) {
+      return <WelcomeScreen onContinue={() => setShowWelcome(false)} />;
+    }
+
     return (
       <div className="min-h-screen bg-gradient-to-tr from-slate-50 to-indigo-50/50 dark:from-slate-950 dark:to-slate-900 flex items-center justify-center p-4 font-sans text-slate-850 dark:text-slate-100">
         <div className="max-w-md w-full bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-805 rounded-3xl p-8 shadow-2xl relative overflow-hidden text-center flex flex-col items-center">
