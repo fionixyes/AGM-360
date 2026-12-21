@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useRef } from "react";
+import { createPortal } from "react-dom";
 import { 
   getPayslipSheetReps, 
   PayslipRepData, 
@@ -1543,13 +1544,13 @@ export const PayslipGenerator: React.FC<PayslipGeneratorProps> = ({
         </div>
       </div>
 
-      {bulkActionPrompt && (
-        <div className="fixed inset-0 bg-slate-950/65 backdrop-blur-sm z-[10000] flex items-center justify-center p-4 animate-fadeIn">
+      {bulkActionPrompt && createPortal(
+        <div className="fixed inset-0 bg-slate-950/65 backdrop-blur-sm z-[100000] flex items-center justify-center p-3 sm:p-4 animate-fadeIn">
           <section
             role="dialog"
             aria-modal="true"
             aria-labelledby="bulk-action-title"
-            className="w-full max-w-2xl max-h-[88vh] overflow-hidden rounded-3xl border border-blue-200 bg-white shadow-2xl flex flex-col"
+            className="w-full max-w-xl max-h-[76vh] overflow-hidden rounded-2xl border border-blue-200 bg-white shadow-2xl flex flex-col"
           >
             <header className="flex items-start justify-between gap-4 px-5 py-4 text-white bg-gradient-to-r from-[#062765] via-[#0b459f] to-[#0756c4]">
               <div>
@@ -1658,7 +1659,8 @@ export const PayslipGenerator: React.FC<PayslipGeneratorProps> = ({
               </button>
             </footer>
           </section>
-        </div>
+        </div>,
+        document.body
       )}
 
       {/* 1. Full-Screen System Processing Overlay */}
