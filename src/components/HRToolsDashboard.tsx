@@ -350,6 +350,36 @@ export default function HRToolsDashboard({ token, supervisorName, supervisorEmai
     fetchCoreData();
   }, [token, supervisorName]);
 
+  // Load access flags independently from the slower HR data bootstrap so
+  // privileged tabs appear as soon as the supervisor registry responds.
+  useEffect(() => {
+    if (!token) {
+      setSupervisorsDetailed([]);
+      return;
+    }
+
+    let active = true;
+    getSupervisorsDetailed(token)
+      .then((detailedSups) => {
+        if (!active) return;
+        const supervisors = detailedSups || [];
+        setSupervisorsDetailed(supervisors);
+
+        const currentSup = supervisors.find((s) =>
+          (s.name && s.name.toLowerCase().trim() === supervisorName.toLowerCase().trim()) ||
+          (s.email && s.email.toLowerCase().trim() === supervisorEmail.toLowerCase().trim())
+        );
+        if (currentSup?.signature) setSignatureBase64(currentSup.signature);
+      })
+      .catch((err) => {
+        console.warn("Failed to load supervisor access flags", err);
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [token, supervisorName, supervisorEmail]);
+
   const fetchCoreData = async () => {
     if (!token) return;
     setLoading(true);
@@ -419,20 +449,6 @@ export default function HRToolsDashboard({ token, supervisorName, supervisorEmai
       const qcConfigsRes = await getQCConfigurations(token);
       setCoachingConfigs(qcConfigsRes);
 
-      // Load whitelisted supervisors for Sysowner dropdown configs
-      const detailedSups = await getSupervisorsDetailed(token);
-      setSupervisorsDetailed(detailedSups || []);
-      
-      // Auto load the current supervisor's signature from detailedSups
-      if (detailedSups && detailedSups.length > 0) {
-        const currentSup = detailedSups.find(s => 
-          (s.name && s.name.toLowerCase().trim() === supervisorName.toLowerCase().trim()) || 
-          (s.email && s.email.toLowerCase().trim() === supervisorEmail.toLowerCase().trim())
-        );
-        if (currentSup && currentSup.signature) {
-          setSignatureBase64(currentSup.signature);
-        }
-      }
     } catch (err: any) {
       console.warn("Failed core bootstrapping of HR environment", err);
     } finally {
