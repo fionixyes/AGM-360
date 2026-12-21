@@ -8,6 +8,7 @@ import {
 } from "../services/googleService";
 import jsPDF from "jspdf";
 import { html2canvasSafe } from "../utils/html2canvasSafe";
+import agMarketingLogo from "../assets/ag-marketing-logo-lockup.png";
 
 interface PayslipGeneratorProps {
   token: string | null;
@@ -707,10 +708,12 @@ export const PayslipGenerator: React.FC<PayslipGeneratorProps> = ({
             style={{ boxSizing: "border-box" }}
           >
             {/* Header logo banner */}
-            <div className="bg-[#0B213F] text-white py-3.5 px-4 flex items-center justify-center border-b-2 border-black">
-              <div className="text-xl font-bold tracking-[0.2em] uppercase font-sans text-white leading-none">
-                AG MARKETING
-              </div>
+            <div className="bg-[#0B213F] h-[66px] px-4 flex items-center justify-center border-b-2 border-black">
+              <img
+                src={agMarketingLogo}
+                alt="AG Marketing"
+                className="max-h-[48px] w-[270px] object-contain"
+              />
             </div>
 
             {/* Month Bar */}
@@ -1332,10 +1335,12 @@ export const PayslipGenerator: React.FC<PayslipGeneratorProps> = ({
                 {/* Visual Card Display matching the image precisely */}
                 <div className="bg-white text-black p-4 w-[380px] sm:w-[400px] font-sans border-2 border-black shadow-xl rounded-sm">
                   {/* Top Logo Banner */}
-                  <div className="bg-[#0B213F] text-white py-3 px-4 flex items-center justify-center border-b-2 border-black">
-                    <div className="text-lg font-bold tracking-[0.2em] uppercase font-sans text-white leading-none">
-                      AG MARKETING
-                    </div>
+                  <div className="bg-[#0B213F] h-[66px] px-4 flex items-center justify-center border-b-2 border-black">
+                    <img
+                      src={agMarketingLogo}
+                      alt="AG Marketing"
+                      className="max-h-[48px] w-[270px] object-contain"
+                    />
                   </div>
 
                   {/* Month Bar */}
