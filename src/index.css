@@ -258,6 +258,20 @@ input[type="date"]::-webkit-calendar-picker-indicator:hover {
   backdrop-filter: blur(16px);
   -webkit-backdrop-filter: blur(16px);
 }
+.payslip-composer-card {
+  min-height: 38rem;
+  display: flex;
+  flex-direction: column;
+}
+.payslip-composer-card > .space-y-3 {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+}
+.payslip-composer-card textarea {
+  min-height: 17rem;
+  resize: vertical;
+}
 .payslip-glass-card h3,
 .payslip-glass-card h4 {
   color: #092d70;
@@ -308,6 +322,12 @@ input[type="date"]::-webkit-calendar-picker-indicator:hover {
     max-width: 42%;
     padding: .42rem .62rem;
     font-size: .68rem;
+  }
+  .payslip-composer-card {
+    min-height: 34rem;
+  }
+  .payslip-composer-card textarea {
+    min-height: 14rem;
   }
 }
 
