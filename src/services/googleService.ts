@@ -3885,24 +3885,21 @@ export async function getPayslipSheetReps(token: string, selectedTab?: string, c
       ? findRawCol("total bonus", "bonus") 
       : 8;
 
-    // Column J (index 9) is OT (counts). Column K (index 10) is OT($) (dollar amount for PDF).
-    let otIdx = findRawCol("ot($)", "ot ($)", "otdollar", "ot dollar", "overtime ($)");
-    if (otIdx === -1) {
-      if (headers.length > 10) otIdx = 10;
-      else otIdx = findRawCol("ot", "overtime");
-    }
+    // Current payslip layout: Other / Bonus J, OT K, OT ($) L,
+    // Deductions M, Deductions ($) N, and Total O.
+    const otherBonusIdx = findRawCol("other / bonus", "other bonus", "other") !== -1
+      ? findRawCol("other / bonus", "other bonus", "other")
+      : 9;
 
-    // Column L (index 11) is Deductions (counts). Column M (index 12) is Deductions ($) (dollar amount for PDF).
-    let deductionsIdx = findRawCol("deductions ($)", "deductions($)", "deduction ($)", "deduction($)", "deductionsdollar");
-    if (deductionsIdx === -1) {
-      if (headers.length > 12) deductionsIdx = 12;
-      else deductionsIdx = findRawCol("deductions", "deduction");
-    }
+    let otIdx = findRawCol("ot ($)", "ot($)", "ot dollar", "otdollar", "overtime ($)");
+    if (otIdx === -1) otIdx = headers.length > 11 ? 11 : findRawCol("ot", "overtime");
 
-    const otherBonusIdx = findRawCol("other bonus", "other");
+    let deductionsIdx = findRawCol("deductions ($)", "deductions($)", "deduction ($)", "deduction($)", "deductions dollar", "deductionsdollar");
+    if (deductionsIdx === -1) deductionsIdx = headers.length > 13 ? 13 : findRawCol("deductions", "deduction");
+
     const totalIdx = findRawCol("total", "total pay", "net pay") !== -1 
       ? findRawCol("total", "total pay", "net pay") 
-      : 13;
+      : 14;
 
     const bbbIdx = findRawCol("bbb 5 star reviews", "bbb 5 star", "bbb star", "bbb reviews", "bbb");
 
