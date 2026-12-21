@@ -860,9 +860,9 @@ export const PayslipGenerator: React.FC<PayslipGeneratorProps> = ({
       </header>
 
       {/* Top Controls Header */}
-      <div className="payslip-glass-card p-5 rounded-2xl space-y-4">
-        <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-4 border-b pb-4 border-slate-200 dark:border-slate-800">
-          <div>
+      <div className="payslip-glass-card payslip-top-panel p-3 sm:p-4 rounded-2xl space-y-3">
+        <div className="payslip-setup-head">
+          <div className="payslip-setup-intro">
             <h3 className="text-lg font-black text-slate-800 dark:text-white flex items-center gap-2">
               <i className="fas fa-file-invoice-dollar text-indigo-600" /> Payslip PDF Generator
             </h3>
@@ -871,9 +871,9 @@ export const PayslipGenerator: React.FC<PayslipGeneratorProps> = ({
             </p>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2 w-full md:w-auto">
+          <div className="payslip-setup-controls">
             {/* Sheet ID Input */}
-            <div className="flex items-center gap-1.5 bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 p-1.5 rounded-xl flex-1 md:flex-none">
+            <div className="payslip-sheet-field flex items-center gap-1.5 bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 p-1.5 rounded-xl">
               <i className="fas fa-table text-indigo-600 text-xs pl-1.5" />
               <input
                 type="text"
@@ -899,7 +899,7 @@ export const PayslipGenerator: React.FC<PayslipGeneratorProps> = ({
             </div>
 
             {/* Month & Year Override Field */}
-            <div className="flex items-center gap-1.5 bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 p-1.5 rounded-xl flex-1 md:flex-none">
+            <div className="payslip-month-field flex items-center gap-1.5 bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 p-1.5 rounded-xl">
               <i className="fas fa-calendar-alt text-indigo-600 text-xs pl-1.5" />
               <input
                 type="text"
@@ -935,7 +935,7 @@ export const PayslipGenerator: React.FC<PayslipGeneratorProps> = ({
                   fetchSheetData(e.target.value);
                 }}
                 disabled={loading}
-                className="px-3 py-2 bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-xl text-xs font-bold text-slate-700 dark:text-slate-200 focus:outline-none focus:border-indigo-500"
+                className="payslip-tab-select px-3 py-2 bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-xl text-xs font-bold text-slate-700 dark:text-slate-200 focus:outline-none focus:border-indigo-500"
               >
                 {tabs.map(t => (
                   <option key={t} value={t}>Tab: {t}</option>
@@ -946,7 +946,7 @@ export const PayslipGenerator: React.FC<PayslipGeneratorProps> = ({
             <button
               onClick={() => fetchSheetData(activeTab)}
               disabled={loading}
-              className="px-4 py-2 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl text-xs font-bold flex items-center gap-1.5 transition-all cursor-pointer shadow-sm"
+              className="payslip-extract-button px-4 py-2 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl text-xs font-bold flex items-center gap-1.5 transition-all cursor-pointer shadow-sm"
             >
               <i className={`fas fa-sync-alt ${loading ? "fa-spin" : ""}`} /> Extract Data
             </button>
@@ -954,7 +954,7 @@ export const PayslipGenerator: React.FC<PayslipGeneratorProps> = ({
         </div>
 
         {/* Action Toolbar */}
-        <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="payslip-action-toolbar">
           <div className="flex items-center gap-2">
             <span className="text-xs font-bold text-slate-600 dark:text-slate-300">
               Selected: <strong className="text-indigo-600">{selectedIds.length}</strong> / {reps.length} Reps
