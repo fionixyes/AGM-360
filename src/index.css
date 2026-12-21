@@ -172,83 +172,6 @@ input[type="date"]::-webkit-calendar-picker-indicator:hover {
     radial-gradient(ellipse at 100% 76%, rgba(96, 165, 250, .2), transparent 32%),
     linear-gradient(145deg, #dce9ff 0%, #f8fbff 45%, #e7f0ff 100%);
 }
-.payslip-brand-header {
-  position: relative;
-  display: flex;
-  min-height: 88px;
-  align-items: center;
-  justify-content: space-between;
-  gap: 1rem;
-  overflow: hidden;
-  padding: 1rem 1.5rem;
-  border: 1px solid rgba(142, 190, 255, .5);
-  border-radius: 1.25rem;
-  color: #fff;
-  background:
-    radial-gradient(ellipse at 96% 0%, rgba(30, 120, 255, .72), transparent 35%),
-    linear-gradient(112deg, #031e5b 0%, #063b99 55%, #0755c8 100%);
-  box-shadow: 0 12px 28px rgba(4, 42, 115, .22), inset 0 1px 0 rgba(255, 255, 255, .2);
-}
-.payslip-brand-header::after {
-  position: absolute;
-  right: -5%;
-  bottom: -68px;
-  width: 64%;
-  height: 105px;
-  border: 1px solid rgba(150, 205, 255, .35);
-  border-radius: 50%;
-  background: linear-gradient(150deg, rgba(38, 130, 255, .28), rgba(4, 42, 120, .06));
-  content: "";
-  pointer-events: none;
-}
-.payslip-brand-lockup,
-.payslip-brand-user {
-  position: relative;
-  z-index: 1;
-  display: flex;
-  align-items: center;
-}
-.payslip-brand-lockup {
-  gap: .8rem;
-}
-.payslip-brand-lockup img {
-  width: 58px;
-  height: 58px;
-  flex: 0 0 auto;
-  border: 1px solid rgba(255, 255, 255, .38);
-  border-radius: 50%;
-  object-fit: cover;
-  box-shadow: 0 4px 12px rgba(0, 0, 0, .2);
-}
-.payslip-brand-lockup h2 {
-  margin: 0;
-  color: white;
-  font-family: var(--font-display);
-  font-size: clamp(1.25rem, 2vw, 1.75rem);
-  font-weight: 800;
-  letter-spacing: -.02em;
-  line-height: 1.1;
-}
-.payslip-brand-lockup p {
-  margin: .22rem 0 0;
-  color: rgba(239, 246, 255, .88);
-  font-size: .76rem;
-  font-weight: 500;
-}
-.payslip-brand-user {
-  max-width: 40%;
-  gap: .55rem;
-  padding: .5rem .8rem;
-  border: 1px solid rgba(255, 255, 255, .2);
-  border-radius: 999px;
-  background: rgba(7, 35, 101, .35);
-  color: rgba(255, 255, 255, .96);
-  font-size: .78rem;
-  font-weight: 700;
-}
-.payslip-brand-user i {
-  font-size: 1.15rem;
-}
 .payslip-glass-card {
   overflow: hidden;
   color: #102b59;
@@ -278,6 +201,28 @@ input[type="date"]::-webkit-calendar-picker-indicator:hover {
 }
 .payslip-top-panel {
   padding: .9rem 1rem !important;
+  border-color: rgba(105, 165, 255, .78);
+  color: #fff;
+  background:
+    radial-gradient(ellipse at 92% 0%, rgba(26, 112, 239, .55), transparent 34%),
+    linear-gradient(112deg, #031e5b 0%, #073a91 58%, #0750b9 100%);
+  box-shadow: 0 12px 26px rgba(4, 42, 115, .2), inset 0 1px 0 rgba(255, 255, 255, .16);
+}
+.payslip-top-panel .payslip-setup-intro h3 {
+  color: #fff !important;
+}
+.payslip-top-panel .payslip-setup-intro p,
+.payslip-top-panel .payslip-setup-intro code {
+  color: rgba(229, 240, 255, .86);
+}
+.payslip-top-panel .payslip-action-toolbar {
+  border-color: rgba(184, 213, 255, .3);
+}
+.payslip-top-panel .payslip-action-toolbar > div:first-child > span {
+  color: rgba(242, 247, 255, .95);
+}
+.payslip-top-panel .payslip-action-toolbar > div:first-child > span strong {
+  color: #fff;
 }
 .payslip-setup-head {
   display: flex;
@@ -425,19 +370,6 @@ input[type="date"]::-webkit-calendar-picker-indicator:hover {
   .payslip-glass-page {
     padding: .65rem;
     border-radius: 1rem;
-  }
-  .payslip-brand-header {
-    min-height: 76px;
-    padding: .75rem .9rem;
-  }
-  .payslip-brand-lockup img {
-    width: 48px;
-    height: 48px;
-  }
-  .payslip-brand-user {
-    max-width: 42%;
-    padding: .42rem .62rem;
-    font-size: .68rem;
   }
   .payslip-setup-head,
   .payslip-action-toolbar {
