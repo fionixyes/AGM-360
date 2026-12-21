@@ -9,7 +9,6 @@ import {
 import jsPDF from "jspdf";
 import { html2canvasSafe } from "../utils/html2canvasSafe";
 import agMarketingLogo from "../assets/ag-marketing-logo-lockup.png";
-import agmMark from "../assets/agm_single_logo_1781113194799.png";
 
 interface PayslipGeneratorProps {
   token: string | null;
@@ -22,7 +21,6 @@ interface PayslipGeneratorProps {
 export const PayslipGenerator: React.FC<PayslipGeneratorProps> = ({
   token,
   supervisorName,
-  supervisorEmail,
   triggerAlert
 }) => {
   const [loading, setLoading] = useState<boolean>(false);
@@ -844,20 +842,6 @@ export const PayslipGenerator: React.FC<PayslipGeneratorProps> = ({
           </div>
         ))}
       </div>
-
-      <header className="payslip-brand-header">
-        <div className="payslip-brand-lockup">
-          <img src={agmMark} alt="AG Marketing" />
-          <div>
-            <h2>AGM 360</h2>
-            <p>Account Management &amp; Operations Hub</p>
-          </div>
-        </div>
-        <div className="payslip-brand-user" title={supervisorEmail}>
-          <i className="fas fa-user-circle" aria-hidden="true" />
-          <span>{supervisorName || "AG Marketing"}</span>
-        </div>
-      </header>
 
       {/* Top Controls Header */}
       <div className="payslip-glass-card payslip-top-panel p-3 sm:p-4 rounded-2xl space-y-3">
