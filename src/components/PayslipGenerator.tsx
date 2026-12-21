@@ -1187,7 +1187,7 @@ export const PayslipGenerator: React.FC<PayslipGeneratorProps> = ({
           </div>
 
           {/* Email Body Composer Settings */}
-          <div className="payslip-glass-card p-4 rounded-2xl space-y-4">
+          <div className="payslip-glass-card payslip-composer-card p-4 rounded-2xl space-y-4">
             <h4 className="text-xs font-black uppercase text-slate-700 dark:text-slate-300 flex items-center gap-1.5 border-b pb-2">
               <i className="fas fa-envelope-open-text text-indigo-500" /> Email Broadcast Composition Template & Signature
             </h4>
@@ -1206,7 +1206,7 @@ export const PayslipGenerator: React.FC<PayslipGeneratorProps> = ({
               <div>
                 <label className="text-[10px] font-bold text-slate-400 uppercase">Email Message Body:</label>
                 <textarea
-                  rows={5}
+                  rows={12}
                   value={emailBody}
                   onChange={e => setEmailBody(e.target.value)}
                   className="w-full p-2 border border-slate-200 dark:border-slate-800 rounded-xl text-xs bg-slate-50 dark:bg-slate-950 font-mono text-slate-800 dark:text-slate-200 focus:outline-none focus:border-indigo-500"
