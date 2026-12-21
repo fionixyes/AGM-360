@@ -276,6 +276,122 @@ input[type="date"]::-webkit-calendar-picker-indicator:hover {
 .payslip-glass-card h4 {
   color: #092d70;
 }
+.payslip-top-panel {
+  padding: .9rem 1rem !important;
+}
+.payslip-setup-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1.25rem;
+}
+.payslip-setup-intro {
+  min-width: 0;
+  flex: 1;
+}
+.payslip-setup-intro h3 {
+  margin: 0;
+  font-size: .9rem;
+  line-height: 1.25;
+}
+.payslip-setup-intro h3 i {
+  color: #6144ed;
+}
+.payslip-setup-intro p {
+  max-width: 34rem;
+  margin-top: .35rem;
+  color: #526a91;
+  font-size: .65rem;
+  line-height: 1.45;
+}
+.payslip-setup-intro code {
+  color: #435e93;
+  font-size: .6rem;
+}
+.payslip-setup-controls {
+  display: grid;
+  width: min(100%, 22rem);
+  flex: 0 0 22rem;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: .38rem .5rem;
+  align-items: center;
+}
+.payslip-sheet-field,
+.payslip-month-field {
+  min-width: 0;
+  height: 2rem;
+  grid-column: 1 / -1;
+  padding: .25rem .45rem !important;
+  border-color: #c4d7fa !important;
+  border-radius: .65rem !important;
+  background: rgba(247, 250, 255, .9) !important;
+}
+.payslip-sheet-field input,
+.payslip-month-field input {
+  width: 100% !important;
+  min-width: 0;
+  flex: 1;
+  overflow: hidden;
+  font-size: .62rem !important;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.payslip-sheet-field > i,
+.payslip-month-field > i {
+  color: #3859bd;
+}
+.payslip-tab-select {
+  width: 100%;
+  min-width: 0;
+  height: 2rem;
+  border-color: #b9cef5 !important;
+  border-radius: .65rem !important;
+  background: rgba(248, 251, 255, .95) !important;
+  color: #173875 !important;
+  font-size: .62rem !important;
+}
+.payslip-extract-button {
+  height: 2rem;
+  justify-content: center;
+  padding: 0 .85rem !important;
+  border-radius: .65rem !important;
+  background: linear-gradient(110deg, #5942ed, #7138f6) !important;
+  white-space: nowrap;
+  font-size: .65rem !important;
+}
+.payslip-action-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: .75rem;
+  padding-top: .65rem;
+  border-top: 1px solid rgba(183, 205, 246, .65);
+}
+.payslip-action-toolbar > div:first-child {
+  gap: .4rem;
+}
+.payslip-action-toolbar > div:last-child {
+  gap: .45rem;
+}
+.payslip-action-toolbar button {
+  min-height: 1.9rem;
+  padding: .4rem .75rem;
+  border-radius: .65rem;
+  font-size: .62rem;
+}
+.payslip-action-toolbar button:first-child {
+  color: white;
+  background: linear-gradient(110deg, #08a576, #05a876);
+}
+.payslip-action-toolbar button:last-child {
+  color: white;
+  background: linear-gradient(110deg, #4b3cf0, #673df6);
+}
+.payslip-action-toolbar > div:first-child button {
+  color: #365897;
+  background: rgba(238, 245, 255, .95);
+  border-color: #b8cef7;
+}
 .payslip-glass-card > .p-4.border-b,
 .payslip-glass-card > .flex.justify-between.items-center.border-b {
   border-color: rgba(161, 195, 250, .72);
@@ -322,6 +438,19 @@ input[type="date"]::-webkit-calendar-picker-indicator:hover {
     max-width: 42%;
     padding: .42rem .62rem;
     font-size: .68rem;
+  }
+  .payslip-setup-head,
+  .payslip-action-toolbar {
+    align-items: stretch;
+    flex-direction: column;
+  }
+  .payslip-setup-controls {
+    width: 100%;
+    flex-basis: auto;
+  }
+  .payslip-action-toolbar > div:last-child {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
   }
   .payslip-composer-card {
     min-height: 34rem;
