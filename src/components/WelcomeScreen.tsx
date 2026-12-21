@@ -60,11 +60,11 @@ export default function WelcomeScreen({ onContinue }: WelcomeScreenProps) {
         <button
           className="welcome-continue"
           type="button"
-          aria-label="Continue to Login"
+          aria-label="Continue to AGM 360"
           onClick={onContinue}
           style={continueHotspot}
         >
-          <span className="sr-only">Continue to Login</span>
+          <span className="sr-only">Continue to AGM 360</span>
         </button>
       </div>
     </main>
