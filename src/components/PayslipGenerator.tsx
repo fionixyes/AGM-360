@@ -293,10 +293,13 @@ export const PayslipGenerator: React.FC<PayslipGeneratorProps> = ({
     const repName = rep ? rep.name : "Representative";
     const month = rep ? rep.month : "Payslip";
 
-    // Capture using html2canvasSafe with 15s race timeout to prevent UI freezes
+    // Ensure the bundled logo is decoded before html2canvas clones the card.
+    await Promise.all(Array.from(el.querySelectorAll("img")).map(image => image.decode().catch(() => undefined)));
+
+    // Capture at print quality while keeping canvas memory use manageable.
     const canvas = await Promise.race([
       html2canvasSafe(el, {
-        scale: 4,
+        scale: 2.5,
         useCORS: true,
         logging: false,
         backgroundColor: "#ffffff"
@@ -699,7 +702,7 @@ export const PayslipGenerator: React.FC<PayslipGeneratorProps> = ({
   return (
     <div className="payslip-glass-page space-y-6 animate-fadeIn">
       {/* Hidden container for crisp rendering of all rep cards to PDF */}
-      <div style={{ position: "fixed", top: 0, left: "-9999px", width: "420px", zIndex: -9999, pointerEvents: "none", visibility: "visible", opacity: 1 }}>
+      <div style={{ position: "fixed", top: 0, left: 0, width: "420px", pointerEvents: "none", visibility: "visible", opacity: 0 }}>
         {reps.map(rep => (
           <div
             key={`card-render-${rep.id}`}
@@ -707,6 +710,7 @@ export const PayslipGenerator: React.FC<PayslipGeneratorProps> = ({
             className="bg-white text-black p-5 w-[420px] font-sans"
             style={{ boxSizing: "border-box" }}
           >
+            <div className="border-x-2 border-t-2 border-black">
             {/* Header logo banner */}
             <div className="bg-[#0B213F] h-[66px] px-4 flex items-center justify-center border-b-2 border-black">
               <img
@@ -808,9 +812,10 @@ export const PayslipGenerator: React.FC<PayslipGeneratorProps> = ({
                 {formatCurrency(rep.otherBonus)}
               </div>
             </div>
+            </div>
 
             {/* Total Row */}
-            <div className="grid grid-cols-12 border-2 border-black text-sm mt-0.5">
+            <div className="grid grid-cols-12 border-2 border-black text-sm mt-3">
               <div className="col-span-4 bg-[#0F2C59] text-white px-3 py-2.5 flex items-center justify-center font-black text-base border-r-2 border-black">
                 Total
               </div>
@@ -1317,6 +1322,7 @@ export const PayslipGenerator: React.FC<PayslipGeneratorProps> = ({
               <div className="flex flex-col items-center justify-center py-2">
                 {/* Visual Card Display matching the image precisely */}
                 <div className="bg-white text-black p-4 w-[380px] sm:w-[400px] font-sans shadow-xl rounded-sm">
+                  <div className="border-x-2 border-t-2 border-black">
                   {/* Top Logo Banner */}
                   <div className="bg-[#0B213F] h-[66px] px-4 flex items-center justify-center border-b-2 border-black">
                     <img
@@ -1418,9 +1424,10 @@ export const PayslipGenerator: React.FC<PayslipGeneratorProps> = ({
                       {formatCurrency(previewRep.otherBonus)}
                     </div>
                   </div>
+                  </div>
 
                   {/* Total Row */}
-                  <div className="grid grid-cols-12 border-2 border-black text-sm mt-0.5">
+                  <div className="grid grid-cols-12 border-2 border-black text-sm mt-3">
                     <div className="col-span-4 bg-[#0F2C59] text-white px-3 py-2 flex items-center justify-center font-black text-base border-r-2 border-black">
                       Total
                     </div>
