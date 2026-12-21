@@ -135,6 +135,13 @@ export const PayslipGenerator: React.FC<PayslipGeneratorProps> = ({
   const [bulkSending, setBulkSending] = useState<boolean>(false);
   const [bulkProgress, setBulkProgress] = useState<{ current: number; total: number; sent: number; failed: number } | null>(null);
   const [bulkResults, setBulkResults] = useState<{ name: string; email: string; status: "sent" | "failed"; error?: string }[] | null>(null);
+  const [bulkActionPrompt, setBulkActionPrompt] = useState<{
+    action: "download" | "email";
+    selectedIds: string[];
+    availableIds: string[];
+    emails: Record<string, string>;
+    single?: boolean;
+  } | null>(null);
 
   // Session sent history tracker
   const [sentHistory, setSentHistory] = useState<{ [key: string]: { timestamp: string; email: string; repName: string } }>({});
@@ -387,7 +394,7 @@ export const PayslipGenerator: React.FC<PayslipGeneratorProps> = ({
   };
 
   // Single Rep PDF Download
-  const handleDownloadPdf = async (rep: PayslipRepData) => {
+  const executeDownloadPdf = async (rep: PayslipRepData) => {
     setGeneratingPdfId(rep.id);
     setSystemOverlay({
       active: true,
@@ -415,14 +422,26 @@ export const PayslipGenerator: React.FC<PayslipGeneratorProps> = ({
     }
   };
 
-  // Bulk Download selected PDFs
-  const handleBulkDownload = async () => {
-    const selectedReps = reps.filter(r => selectedIds.includes(r.id));
-    if (selectedReps.length === 0) {
-      triggerAlert("Please select at least one rep to download.", "error");
+  const openBulkActionPrompt = (action: "download" | "email", targetIds = selectedIds, single = false) => {
+    if (targetIds.length === 0) {
+      triggerAlert(action === "download" ? "Please select at least one rep to download." : "Please select at least one representative to email.", "error");
       return;
     }
 
+    setBulkActionPrompt({
+      action,
+      selectedIds: [...targetIds],
+      availableIds: single ? [...targetIds] : reps.map(rep => rep.id),
+      emails: Object.fromEntries(reps.map(rep => [rep.id, rep.email])),
+      single
+    });
+  };
+
+  // Bulk Download selected PDFs
+  const handleBulkDownload = () => openBulkActionPrompt("download");
+  const handleDownloadPdf = (rep: PayslipRepData) => openBulkActionPrompt("download", [rep.id], true);
+
+  const executeBulkDownload = async (selectedReps: PayslipRepData[]) => {
     setLoading(true);
     setSystemOverlay({
       active: true,
@@ -448,28 +467,12 @@ export const PayslipGenerator: React.FC<PayslipGeneratorProps> = ({
   };
 
   // Single Rep Email Send
-  const handleSendSingleEmail = async (rep: PayslipRepData) => {
+  const handleSendSingleEmail = (rep: PayslipRepData) => {
     if (!token) {
       triggerAlert("Google Auth token missing. Please sign in with Google.", "error");
       return;
     }
-    if (!rep.email) {
-      triggerAlert(`No email address specified for ${rep.name}. Please enter an email address.`, "error");
-      return;
-    }
-
-    // Check if duplicate send in this session
-    const alreadySentInfo = sentHistory[rep.id] || sentHistory[rep.email];
-    if (alreadySentInfo) {
-      setDoubleSendPrompt({
-        isOpen: true,
-        rep,
-        onConfirmSingle: () => executeSendSingleEmail(rep)
-      });
-      return;
-    }
-
-    await executeSendSingleEmail(rep);
+    openBulkActionPrompt("email", [rep.id], true);
   };
 
   const executeSendSingleEmail = async (rep: PayslipRepData) => {
@@ -550,20 +553,64 @@ export const PayslipGenerator: React.FC<PayslipGeneratorProps> = ({
   };
 
   // Bulk Send Emails to Selected Reps
-  const handleBulkSendEmails = async () => {
+  const handleBulkSendEmails = () => {
     if (!token) {
       triggerAlert("Google Auth token missing. Please sign in with Google.", "error");
       return;
     }
+    openBulkActionPrompt("email");
+  };
 
-    const selectedReps = reps.filter(r => selectedIds.includes(r.id));
-    if (selectedReps.length === 0) {
-      triggerAlert("Please select at least one representative to email.", "error");
+  const confirmBulkAction = () => {
+    if (!bulkActionPrompt) return;
+    const targetReps = reps
+      .filter(rep => bulkActionPrompt.selectedIds.includes(rep.id))
+      .map(rep => ({ ...rep, email: bulkActionPrompt.emails[rep.id]?.trim() || "" }));
+    if (targetReps.length === 0) {
+      triggerAlert("Select at least one representative to continue.", "error");
       return;
     }
 
-    const alreadySent = selectedReps.filter(r => sentHistory[r.id] || sentHistory[r.email]);
-    const newReps = selectedReps.filter(r => !sentHistory[r.id] && !sentHistory[r.email]);
+    if (bulkActionPrompt.action === "email") {
+      const invalid = targetReps.find(rep => !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(rep.email));
+      if (invalid) {
+        triggerAlert(`Enter a valid recipient email for ${invalid.name}.`, "error");
+        return;
+      }
+      setReps(prev => prev.map(rep => {
+        const edited = targetReps.find(target => target.id === rep.id);
+        return edited ? { ...rep, email: edited.email, emailMatchSource: "Custom Confirmed" } : rep;
+      }));
+    }
+
+    setSelectedIds(targetReps.map(rep => rep.id));
+    setBulkActionPrompt(null);
+
+    if (bulkActionPrompt.action === "download") {
+      if (bulkActionPrompt.single) {
+        void executeDownloadPdf(targetReps[0]);
+        return;
+      }
+      void executeBulkDownload(targetReps);
+      return;
+    }
+
+    if (bulkActionPrompt.single) {
+      const rep = targetReps[0];
+      if (sentHistory[rep.id] || sentHistory[rep.email]) {
+        setDoubleSendPrompt({
+          isOpen: true,
+          rep,
+          onConfirmSingle: () => executeSendSingleEmail(rep)
+        });
+        return;
+      }
+      void executeSendSingleEmail(rep);
+      return;
+    }
+
+    const alreadySent = targetReps.filter(r => sentHistory[r.id] || sentHistory[r.email]);
+    const newReps = targetReps.filter(r => !sentHistory[r.id] && !sentHistory[r.email]);
 
     if (alreadySent.length > 0) {
       setDoubleSendPrompt({
@@ -571,13 +618,13 @@ export const PayslipGenerator: React.FC<PayslipGeneratorProps> = ({
         isBulk: true,
         bulkAlreadySent: alreadySent,
         bulkNewReps: newReps,
-        onConfirmBulkAll: () => executeBulkSend(selectedReps),
+        onConfirmBulkAll: () => executeBulkSend(targetReps),
         onConfirmBulkSkip: () => executeBulkSend(newReps)
       });
       return;
     }
 
-    await executeBulkSend(selectedReps);
+    void executeBulkSend(targetReps);
   };
 
   const executeBulkSend = async (targetReps: PayslipRepData[]) => {
@@ -1495,6 +1542,124 @@ export const PayslipGenerator: React.FC<PayslipGeneratorProps> = ({
           </div>
         </div>
       </div>
+
+      {bulkActionPrompt && (
+        <div className="fixed inset-0 bg-slate-950/65 backdrop-blur-sm z-[10000] flex items-center justify-center p-4 animate-fadeIn">
+          <section
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="bulk-action-title"
+            className="w-full max-w-2xl max-h-[88vh] overflow-hidden rounded-3xl border border-blue-200 bg-white shadow-2xl flex flex-col"
+          >
+            <header className="flex items-start justify-between gap-4 px-5 py-4 text-white bg-gradient-to-r from-[#062765] via-[#0b459f] to-[#0756c4]">
+              <div>
+                <h3 id="bulk-action-title" className="text-base font-black">
+                  {bulkActionPrompt.action === "email" ? "Confirm Payslip Email Recipients" : "Confirm Payslip Downloads"}
+                </h3>
+                <p className="mt-1 text-xs text-blue-100">
+                  {bulkActionPrompt.action === "email"
+                    ? "Review names and edit recipient email addresses before sending."
+                    : "Choose which payslip files to download."}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setBulkActionPrompt(null)}
+                aria-label="Close confirmation"
+                className="rounded-lg px-2 py-1 text-white hover:bg-white/15"
+              >
+                <i className="fas fa-times" />
+              </button>
+            </header>
+
+            <div className="px-5 py-3 flex items-center justify-between gap-3 border-b border-blue-100 bg-blue-50/70">
+              <span className="text-xs font-bold text-blue-950">
+                Selected {bulkActionPrompt.selectedIds.length} of {bulkActionPrompt.availableIds.length} payslips
+              </span>
+              {!bulkActionPrompt.single && (
+                <div className="flex gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setBulkActionPrompt(prev => prev ? { ...prev, selectedIds: reps.map(rep => rep.id) } : prev)}
+                    className="rounded-lg border border-blue-200 bg-white px-2.5 py-1 text-[11px] font-bold text-blue-800"
+                  >Select All</button>
+                  <button
+                    type="button"
+                    onClick={() => setBulkActionPrompt(prev => prev ? { ...prev, selectedIds: [] } : prev)}
+                    className="rounded-lg border border-blue-200 bg-white px-2.5 py-1 text-[11px] font-bold text-blue-800"
+                  >Clear</button>
+                </div>
+              )}
+            </div>
+
+            <div className="min-h-0 flex-1 overflow-y-auto p-4 space-y-2">
+              {reps.filter(rep => bulkActionPrompt.availableIds.includes(rep.id)).map(rep => {
+                const isSelected = bulkActionPrompt.selectedIds.includes(rep.id);
+                const month = (rep.month || "Current Period")
+                  .replace(/\s*payslip.*$/i, "")
+                  .replace(/\.\.*$/g, "")
+                  .trim() || "Current Period";
+                const filename = `${rep.name.replace(/[\\/:*?"<>|]/g, "").trim()} - ${month.replace(/[\\/:*?"<>|]/g, "").trim()} - AGM Payslip.pdf`;
+
+                return (
+                  <div key={`bulk-confirm-${rep.id}`} className={`rounded-xl border p-3 ${isSelected ? "border-blue-300 bg-blue-50/70" : "border-slate-200 bg-slate-50/60"}`}>
+                    <div className="flex items-start gap-3">
+                      <input
+                        type="checkbox"
+                        checked={isSelected}
+                        onChange={() => setBulkActionPrompt(prev => prev ? {
+                          ...prev,
+                          selectedIds: isSelected
+                            ? prev.selectedIds.filter(id => id !== rep.id)
+                            : [...prev.selectedIds, rep.id]
+                        } : prev)}
+                        aria-label={`Include payslip for ${rep.name}`}
+                        className="mt-1 h-4 w-4 rounded text-blue-600"
+                      />
+                      <div className="min-w-0 flex-1">
+                        <div className="text-xs font-extrabold text-slate-900">{rep.name}</div>
+                        {bulkActionPrompt.action === "email" ? (
+                          <label className="mt-1 block text-[10px] font-bold uppercase tracking-wide text-slate-500">
+                            Recipient email
+                            <input
+                              type="email"
+                              value={bulkActionPrompt.emails[rep.id] || ""}
+                              disabled={!isSelected}
+                              onChange={event => setBulkActionPrompt(prev => prev ? {
+                                ...prev,
+                                emails: { ...prev.emails, [rep.id]: event.target.value }
+                              } : prev)}
+                              className="mt-1 w-full rounded-lg border border-blue-200 bg-white px-2.5 py-2 text-xs font-medium normal-case text-slate-800 disabled:opacity-50"
+                            />
+                          </label>
+                        ) : (
+                          <div className="mt-1 break-all font-mono text-[11px] text-slate-600">{filename}</div>
+                        )}
+                      </div>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+
+            <footer className="flex flex-col-reverse sm:flex-row justify-end gap-2 border-t border-blue-100 bg-slate-50 px-5 py-4">
+              <button
+                type="button"
+                onClick={() => setBulkActionPrompt(null)}
+                className="rounded-xl border border-slate-300 bg-white px-4 py-2 text-xs font-bold text-slate-700"
+              >Cancel</button>
+              <button
+                type="button"
+                disabled={bulkActionPrompt.selectedIds.length === 0}
+                onClick={confirmBulkAction}
+                className="rounded-xl bg-indigo-600 px-4 py-2 text-xs font-extrabold text-white shadow disabled:cursor-not-allowed disabled:opacity-50"
+              >
+                {bulkActionPrompt.action === "email" ? "Confirm & Send Emails" : "Confirm & Download PDFs"}
+              </button>
+            </footer>
+          </section>
+        </div>
+      )}
 
       {/* 1. Full-Screen System Processing Overlay */}
       {systemOverlay && systemOverlay.active && (
