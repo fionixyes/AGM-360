@@ -697,7 +697,7 @@ export const PayslipGenerator: React.FC<PayslipGeneratorProps> = ({
   const previewRep = reps.find(r => r.id === previewRepId) || reps[0];
 
   return (
-    <div className="space-y-6 animate-fadeIn">
+    <div className="payslip-glass-page space-y-6 animate-fadeIn">
       {/* Hidden container for crisp rendering of all rep cards to PDF */}
       <div style={{ position: "fixed", top: 0, left: "-9999px", width: "420px", zIndex: -9999, pointerEvents: "none", visibility: "visible", opacity: 1 }}>
         {reps.map(rep => (
@@ -840,7 +840,7 @@ export const PayslipGenerator: React.FC<PayslipGeneratorProps> = ({
       </div>
 
       {/* Top Controls Header */}
-      <div className="bg-white dark:bg-slate-900 p-5 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm space-y-4">
+      <div className="payslip-glass-card p-5 rounded-2xl space-y-4">
         <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-4 border-b pb-4 border-slate-200 dark:border-slate-800">
           <div>
             <h3 className="text-lg font-black text-slate-800 dark:text-white flex items-center gap-2">
@@ -978,8 +978,8 @@ export const PayslipGenerator: React.FC<PayslipGeneratorProps> = ({
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
         {/* Left Column: Extracted Representatives List */}
         <div className="lg:col-span-7 space-y-4">
-          <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm overflow-hidden">
-            <div className="p-4 border-b border-slate-200 dark:border-slate-800 flex flex-col sm:flex-row justify-between items-start sm:items-center gap-2 bg-slate-50 dark:bg-slate-950">
+          <div className="payslip-glass-card rounded-2xl overflow-hidden">
+            <div className="p-4 border-b border-blue-200/70 dark:border-blue-900/60 flex flex-col sm:flex-row justify-between items-start sm:items-center gap-2 bg-blue-50/40 dark:bg-slate-950/35">
               <div>
                 <h4 className="text-xs font-black uppercase tracking-wider text-slate-700 dark:text-slate-300 flex items-center gap-1.5">
                   <i className="fas fa-users text-indigo-500" /> Extracted Representatives ({reps.length})
@@ -1015,7 +1015,7 @@ export const PayslipGenerator: React.FC<PayslipGeneratorProps> = ({
                 </button>
               </div>
             ) : (
-              <div className="divide-y divide-slate-100 dark:divide-slate-800 max-h-[600px] overflow-y-auto">
+              <div className="divide-y divide-blue-100/80 dark:divide-blue-950/70 max-h-[600px] overflow-y-auto">
                 {reps.map((rep) => {
                   const isSelected = selectedIds.includes(rep.id);
                   const isPreviewing = previewRepId === rep.id;
@@ -1167,7 +1167,7 @@ export const PayslipGenerator: React.FC<PayslipGeneratorProps> = ({
           </div>
 
           {/* Email Body Composer Settings */}
-          <div className="bg-white dark:bg-slate-900 p-4 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm space-y-4">
+          <div className="payslip-glass-card p-4 rounded-2xl space-y-4">
             <h4 className="text-xs font-black uppercase text-slate-700 dark:text-slate-300 flex items-center gap-1.5 border-b pb-2">
               <i className="fas fa-envelope-open-text text-indigo-500" /> Email Broadcast Composition Template & Signature
             </h4>
@@ -1298,7 +1298,7 @@ export const PayslipGenerator: React.FC<PayslipGeneratorProps> = ({
 
         {/* Right Column: Live Payslip Visual Preview */}
         <div className="lg:col-span-5 space-y-4">
-          <div className="bg-slate-100 dark:bg-slate-950 p-4 rounded-2xl border border-slate-300 dark:border-slate-800 shadow-inner space-y-3">
+          <div className="payslip-glass-card p-4 rounded-2xl space-y-3">
             <div className="flex justify-between items-center border-b pb-2 border-slate-300 dark:border-slate-800">
               <h4 className="text-xs font-black uppercase tracking-wider text-slate-700 dark:text-slate-300 flex items-center gap-1.5">
                 <i className="fas fa-search-dollar text-indigo-500" /> Live Payslip Preview
@@ -1471,7 +1471,7 @@ export const PayslipGenerator: React.FC<PayslipGeneratorProps> = ({
               </div>
             )}
           </div>
-          <div className="bg-white dark:bg-slate-900 p-4 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm space-y-3">
+          <div className="payslip-glass-card p-4 rounded-2xl space-y-3">
             <label className="text-[10px] font-bold text-slate-400 uppercase flex items-center gap-1">
               <i className="fas fa-eye text-indigo-500" /> Correspondence Memo Email Layout Preview:
             </label>
