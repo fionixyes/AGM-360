@@ -296,7 +296,7 @@ export const PayslipGenerator: React.FC<PayslipGeneratorProps> = ({
     // Capture using html2canvasSafe with 15s race timeout to prevent UI freezes
     const canvas = await Promise.race([
       html2canvasSafe(el, {
-        scale: 2,
+        scale: 4,
         useCORS: true,
         logging: false,
         backgroundColor: "#ffffff"
@@ -704,7 +704,7 @@ export const PayslipGenerator: React.FC<PayslipGeneratorProps> = ({
           <div
             key={`card-render-${rep.id}`}
             ref={el => { cardRefs.current[rep.id] = el; }}
-            className="bg-white text-black p-5 w-[420px] font-sans border-2 border-black"
+            className="bg-white text-black p-5 w-[420px] font-sans"
             style={{ boxSizing: "border-box" }}
           >
             {/* Header logo banner */}
@@ -1248,23 +1248,6 @@ export const PayslipGenerator: React.FC<PayslipGeneratorProps> = ({
                 </div>
               </div>
 
-              {/* Visual Correspondence Memo Email Box Preview */}
-              <div className="pt-3 border-t border-slate-100 dark:border-slate-800 space-y-2">
-                <label className="text-[10px] font-bold text-slate-400 uppercase flex items-center gap-1">
-                  <i className="fas fa-eye text-indigo-500" /> Correspondence Memo Email Layout Preview:
-                </label>
-                <div
-                  className="p-4 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 overflow-x-auto text-xs"
-                  dangerouslySetInnerHTML={{
-                    __html: buildFormattedEmailHTML(
-                      previewRep ? previewRep.name : "Representative",
-                      previewRep ? (previewRep.month || currentDynamicMonthYear) : currentDynamicMonthYear,
-                      emailBody,
-                      signatureImg
-                    )
-                  }}
-                />
-              </div>
             </div>
           </div>
 
@@ -1333,7 +1316,7 @@ export const PayslipGenerator: React.FC<PayslipGeneratorProps> = ({
             {previewRep ? (
               <div className="flex flex-col items-center justify-center py-2">
                 {/* Visual Card Display matching the image precisely */}
-                <div className="bg-white text-black p-4 w-[380px] sm:w-[400px] font-sans border-2 border-black shadow-xl rounded-sm">
+                <div className="bg-white text-black p-4 w-[380px] sm:w-[400px] font-sans shadow-xl rounded-sm">
                   {/* Top Logo Banner */}
                   <div className="bg-[#0B213F] h-[66px] px-4 flex items-center justify-center border-b-2 border-black">
                     <img
@@ -1487,6 +1470,22 @@ export const PayslipGenerator: React.FC<PayslipGeneratorProps> = ({
                 Select a representative from the list to preview their payslip.
               </div>
             )}
+          </div>
+          <div className="bg-white dark:bg-slate-900 p-4 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm space-y-3">
+            <label className="text-[10px] font-bold text-slate-400 uppercase flex items-center gap-1">
+              <i className="fas fa-eye text-indigo-500" /> Correspondence Memo Email Layout Preview:
+            </label>
+            <div
+              className="p-3 rounded-xl border border-slate-200 dark:border-slate-800 bg-white overflow-x-auto text-xs"
+              dangerouslySetInnerHTML={{
+                __html: buildFormattedEmailHTML(
+                  previewRep ? previewRep.name : "Representative",
+                  previewRep ? (previewRep.month || currentDynamicMonthYear) : currentDynamicMonthYear,
+                  emailBody,
+                  signatureImg
+                )
+              }}
+            />
           </div>
         </div>
       </div>
