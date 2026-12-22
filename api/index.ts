@@ -1,3 +1,4 @@
+import "dotenv/config";
 import express from "express";
 import { GoogleGenAI, Type } from "@google/genai";
 
@@ -109,6 +110,115 @@ app.post("/api/cs-escalation-webhook", async (req, res) => {
   } catch (error: any) {
     console.error("Error forwarding to CS Escalation Google Chat:", error);
     res.status(500).json({ success: false, error: error.toString() });
+  }
+});
+
+// Send the overview image and text through the authenticated Chat API, then send text to the second Chat webhook.
+app.post("/api/inbound-saves-report-webhooks", async (req, res) => {
+  try {
+    const { text, screenshotDataUrl } = req.body as { text?: string; screenshotDataUrl?: string };
+    const overviewWebhookUrl = process.env.INBOUND_SAVES_OVERVIEW_WEBHOOK_URL;
+    const textWebhookUrl = process.env.INBOUND_SAVES_TEXT_WEBHOOK_URL;
+    const accessToken = req.headers.authorization?.replace(/^Bearer\s+/i, "");
+
+    if (!overviewWebhookUrl || !textWebhookUrl) {
+      return res.status(503).json({
+        success: false,
+        error: "Inbound saves chat webhooks are not configured. Set INBOUND_SAVES_OVERVIEW_WEBHOOK_URL and INBOUND_SAVES_TEXT_WEBHOOK_URL."
+      });
+    }
+    if (!accessToken) {
+      return res.status(401).json({ success: false, error: "Google authorization is required to attach the Overview screenshot." });
+    }
+    if (typeof text !== "string" || !text.trim()) {
+      return res.status(400).json({ success: false, error: "Text report content is required." });
+    }
+    if (typeof screenshotDataUrl !== "string" || !/^data:image\/png;base64,/.test(screenshotDataUrl)) {
+      return res.status(400).json({ success: false, error: "A PNG overview screenshot is required." });
+    }
+
+    const imageBase64 = screenshotDataUrl.slice("data:image/png;base64,".length);
+    const imageBuffer = Buffer.from(imageBase64, "base64");
+    if (imageBuffer.length === 0 || imageBuffer.length > 10 * 1024 * 1024) {
+      return res.status(413).json({ success: false, error: "The overview screenshot must be smaller than 10 MB." });
+    }
+
+    const getChatSpaceName = (rawUrl: string) => {
+      const parsed = new URL(rawUrl);
+      if (parsed.protocol !== "https:" || parsed.hostname !== "chat.googleapis.com") {
+        throw new Error("Configured report webhook URLs must be Google Chat HTTPS webhooks.");
+      }
+      const match = parsed.pathname.match(/^\/v1\/spaces\/([^/]+)\/messages$/);
+      if (!match) throw new Error("A configured Google Chat webhook URL has an invalid space path.");
+      return `spaces/${match[1]}`;
+    };
+
+    const overviewSpace = getChatSpaceName(overviewWebhookUrl);
+    const textSpace = getChatSpaceName(textWebhookUrl);
+    if (overviewSpace === textSpace) {
+      return res.status(400).json({ success: false, error: "The two report webhooks must point to different Google Chat spaces." });
+    }
+
+    const boundary = `agm_report_${Date.now()}_${Math.random().toString(16).slice(2)}`;
+    const uploadBody = Buffer.concat([
+      Buffer.from(`--${boundary}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n${JSON.stringify({ filename: "AGM_Inbound_Saves_Overview.png" })}\r\n--${boundary}\r\nContent-Type: image/png\r\n\r\n`),
+      imageBuffer,
+      Buffer.from(`\r\n--${boundary}--`)
+    ]);
+
+    const uploadResponse = await fetch(`https://chat.googleapis.com/upload/v1/${overviewSpace}/attachments:upload?uploadType=multipart`, {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${accessToken}`,
+        "Content-Type": `multipart/related; boundary=${boundary}`
+      },
+      body: uploadBody
+    });
+    const uploadResult = await uploadResponse.json().catch(() => ({}));
+    if (!uploadResponse.ok || !uploadResult.attachmentDataRef) {
+      return res.status(502).json({
+        success: false,
+        overviewSent: false,
+        textSent: false,
+        error: `Google Chat image upload failed (${uploadResponse.status}). Reconnect Google and confirm Chat API access is enabled.`
+      });
+    }
+
+    const [overviewResponse, textResponse] = await Promise.all([
+      fetch(`https://chat.googleapis.com/v1/${overviewSpace}/messages`, {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${accessToken}`,
+          "Content-Type": "application/json"
+        },
+        body: JSON.stringify({ text, attachment: [uploadResult] })
+      }),
+      fetch(textWebhookUrl, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ text })
+      })
+    ]);
+
+    const results = await Promise.all([overviewResponse, textResponse].map(async (response) => ({
+      ok: response.ok,
+      status: response.status,
+      detail: response.ok ? undefined : (await response.text()).slice(0, 500)
+    })));
+    const [overviewResult, textResult] = results;
+    if (!overviewResult.ok || !textResult.ok) {
+      return res.status(502).json({
+        success: false,
+        overviewSent: overviewResult.ok,
+        textSent: textResult.ok,
+        error: `Webhook delivery status: overview ${overviewResult.status}; text ${textResult.status}.`
+      });
+    }
+
+    return res.json({ success: true, overviewSent: true, textSent: true });
+  } catch (error: any) {
+    console.error("Error sending inbound saves reports to chat:", error);
+    return res.status(500).json({ success: false, error: error.message || "Could not deliver the inbound saves reports." });
   }
 });
 
