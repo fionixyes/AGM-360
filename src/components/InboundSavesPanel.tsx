@@ -46,6 +46,7 @@ interface InboundSavesPanelProps {
 
 export default function InboundSavesPanel({ token, onAlert }: InboundSavesPanelProps) {
   const [loading, setLoading] = useState(false);
+  const [sendingChatReports, setSendingChatReports] = useState(false);
   const [savesResult, setSavesResult] = useState<InboundSavesResult | null>(null);
   const [savesFilter, setSavesFilter] = useState("ALL");
   const [activeTab, setActiveTab] = useState<"v1" | "v2" | "v3">("v1");
@@ -427,6 +428,54 @@ export default function InboundSavesPanel({ token, onAlert }: InboundSavesPanelP
     }
   };
 
+  const handleSendReportsToChats = async () => {
+    if (!savesResult || sendingChatReports) return;
+
+    const currentTab = activeTab;
+    setSendingChatReports(true);
+    try {
+      if (activeTab !== "v1") {
+        setActiveTab("v1");
+        await new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
+      }
+
+      const overview = document.getElementById("isv1-table");
+      if (!overview) throw new Error("The Overview report could not be rendered for the screenshot.");
+
+      const canvas = await html2canvasSafe(overview, {
+        scale: 2,
+        useCORS: true,
+        backgroundColor: "#ffffff",
+        logging: false
+      });
+      const editor = editorRef.current || document.getElementById("saves-rich-editor");
+      const savedEditor = document.createElement("div");
+      if (editorSavedHtml !== null) savedEditor.innerHTML = editorSavedHtml;
+      const text = (editor?.innerText || savedEditor.innerText || savedEditor.textContent || savesResult.view3.textReport || "").trim();
+      if (!text) throw new Error("The text report is empty.");
+
+      const response = await fetch("/api/inbound-saves-report-webhooks", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${token}`
+        },
+        body: JSON.stringify({ text, screenshotDataUrl: canvas.toDataURL("image/png") })
+      });
+      const result = await response.json();
+      if (!response.ok || !result.success) {
+        throw new Error(result.error || `Webhook request failed (${response.status}).`);
+      }
+      onAlert("Overview screenshot and text report sent to the first chat; text report sent to the second chat.", "success");
+    } catch (err: any) {
+      console.error("Inbound saves chat delivery failed:", err);
+      onAlert(`Could not send the reports to chat: ${err.message || String(err)}`, "error");
+    } finally {
+      if (currentTab !== "v1") setActiveTab(currentTab);
+      setSendingChatReports(false);
+    }
+  };
+
   return (
     <div className="bg-white dark:bg-slate-900 border-2 border-indigo-600 rounded-3xl p-6 shadow-xl font-sans text-slate-800 dark:text-slate-100">
       <div className="flex flex-col md:flex-row justify-between items-start md:items-center border-b-3 border-indigo-650 pb-4 mb-6 gap-4">
@@ -455,12 +504,22 @@ export default function InboundSavesPanel({ token, onAlert }: InboundSavesPanelP
             )}
           </button>
           {savesResult && (
-            <button
-              onClick={handleCaptureScreenshot}
-              className="bg-sky-50 dark:bg-slate-800 hover:bg-sky-100 text-sky-600 dark:text-sky-400 font-bold py-2.5 px-4 rounded-xl text-xs border border-sky-200 dark:border-slate-700 flex items-center gap-1.5"
-            >
-              <i className="fas fa-camera" /> Screenshot
-            </button>
+            <>
+              <button
+                onClick={handleCaptureScreenshot}
+                className="bg-sky-50 dark:bg-slate-800 hover:bg-sky-100 text-sky-600 dark:text-sky-400 font-bold py-2.5 px-4 rounded-xl text-xs border border-sky-200 dark:border-slate-700 flex items-center gap-1.5"
+              >
+                <i className="fas fa-camera" /> Screenshot
+              </button>
+              <button
+                onClick={handleSendReportsToChats}
+                disabled={sendingChatReports}
+                className="bg-indigo-600 hover:bg-indigo-700 disabled:opacity-60 text-white font-bold py-2.5 px-4 rounded-xl text-xs flex items-center gap-1.5 shadow"
+              >
+                <i className={`fas ${sendingChatReports ? "fa-spinner fa-spin" : "fa-paper-plane"}`} />
+                {sendingChatReports ? "Sending Reports..." : "Send Reports to Chats"}
+              </button>
+            </>
           )}
         </div>
       </div>
