@@ -116,6 +116,7 @@ export default function App() {
         provider.addScope("https://www.googleapis.com/auth/script.scriptapp");
         provider.addScope("https://www.googleapis.com/auth/drive");
         provider.addScope("https://www.googleapis.com/auth/documents");
+        provider.addScope("https://www.googleapis.com/auth/chat.messages.create");
         
         sessionStorage.setItem("agm_session_active", "true");
         await signInWithRedirect(auth, provider);
