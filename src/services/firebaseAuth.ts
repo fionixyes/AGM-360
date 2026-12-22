@@ -18,6 +18,7 @@ provider.addScope("https://www.googleapis.com/auth/script.external_request");
 provider.addScope("https://www.googleapis.com/auth/script.scriptapp");
 provider.addScope("https://www.googleapis.com/auth/drive");
 provider.addScope("https://www.googleapis.com/auth/documents");
+provider.addScope("https://www.googleapis.com/auth/chat.messages.create");
 
 let isSigningIn = false;
 let cachedAccessToken: string | null = typeof window !== "undefined" ? localStorage.getItem("google_oauth_token") : null;
