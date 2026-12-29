@@ -19,6 +19,15 @@ interface PayslipGeneratorProps {
   lang?: "en" | "es";
 }
 
+const PAYSLIP_MANAGER_EMAIL = "mcano@agmarketingflorida.com";
+
+const getPayslipCc = (supervisorEmail?: string): string => {
+  return Array.from(new Set([supervisorEmail, PAYSLIP_MANAGER_EMAIL]
+    .map(email => email?.trim().toLowerCase())
+    .filter((email): email is string => !!email && /^[^\s@,;]+@[^\s@,;]+\.[^\s@,;]+$/.test(email))))
+    .join(", ");
+};
+
 export const PayslipGenerator: React.FC<PayslipGeneratorProps> = ({
   token,
   supervisorName,
@@ -504,6 +513,7 @@ export const PayslipGenerator: React.FC<PayslipGeneratorProps> = ({
         emailBody,
         signatureImg
       );
+      const cc = getPayslipCc(rep.supervisorEmail);
 
       await sendGmailHTML(
         supervisorName || "AG Marketing HR",
@@ -511,7 +521,7 @@ export const PayslipGenerator: React.FC<PayslipGeneratorProps> = ({
         parsedSubject,
         htmlBody,
         token,
-        undefined,
+        cc,
         [{ name: filename, mimeType: "application/pdf", data: base64 }]
       );
 
@@ -691,6 +701,7 @@ export const PayslipGenerator: React.FC<PayslipGeneratorProps> = ({
           emailBody,
           signatureImg
         );
+        const cc = getPayslipCc(rep.supervisorEmail);
 
         await sendGmailHTML(
           supervisorName || "AG Marketing HR",
@@ -698,7 +709,7 @@ export const PayslipGenerator: React.FC<PayslipGeneratorProps> = ({
           parsedSubject,
           htmlBody,
           token,
-          undefined,
+          cc,
           [{ name: filename, mimeType: "application/pdf", data: base64 }]
         );
 
