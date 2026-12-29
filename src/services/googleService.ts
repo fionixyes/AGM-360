@@ -3742,6 +3742,7 @@ export interface PayslipRepData {
   id: string;
   name: string;
   email: string;
+  supervisorValue?: string;
   supervisorEmail?: string;
   month: string;
   daysWorked: string | number;
@@ -4123,6 +4124,7 @@ export async function getPayslipSheetReps(token: string, selectedTab?: string, c
         id: `payslip-rep-${i}`,
         name,
         email,
+        supervisorValue,
         supervisorEmail,
         month,
         daysWorked,
