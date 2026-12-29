@@ -3742,6 +3742,7 @@ export interface PayslipRepData {
   id: string;
   name: string;
   email: string;
+  supervisorEmail?: string;
   month: string;
   daysWorked: string | number;
   monthlyPay: string | number;
@@ -3851,6 +3852,7 @@ export async function getPayslipSheetReps(token: string, selectedTab?: string, c
       : 0;
 
     const emailIdx = findRawCol("email", "mail", "personal email", "corporate email");
+    const supervisorIdx = findRawCol("supervisor") !== -1 ? findRawCol("supervisor") : 15;
     const monthIdx = findRawCol("month", "period", "date");
 
     const daysWorkedIdx = findRawCol("days worked", "days") !== -1 
@@ -3904,6 +3906,16 @@ export async function getPayslipSheetReps(token: string, selectedTab?: string, c
     const bbbIdx = findRawCol("bbb 5 star reviews", "bbb 5 star", "bbb star", "bbb reviews", "bbb");
 
     const reps: PayslipRepData[] = [];
+
+    const supervisorEmailsByName = new Map<string, string>();
+    const hasSupervisorValues = data.slice(headerRowIdx + 1).some(row => String(row?.[supervisorIdx] || "").trim());
+    if (hasSupervisorValues) {
+      const supervisors = await getSupervisors(token);
+      for (const supervisor of supervisors) {
+        supervisorEmailsByName.set(supervisor.name.trim().toLowerCase(), supervisor.email.trim().toLowerCase());
+        supervisorEmailsByName.set(supervisor.email.trim().toLowerCase(), supervisor.email.trim().toLowerCase());
+      }
+    }
 
     // Fetch corporate email mapping from Rep List tab in sheet 1BMrFqjehyon1-mDZe5hFZHSXdK6qnlRzkGu8Ecvr3pI
     const repListEntries: { rawName: string; cleanName: string; tokens: string[]; email: string }[] = [];
@@ -4071,6 +4083,10 @@ export async function getPayslipSheetReps(token: string, selectedTab?: string, c
         emailMatchConfidence = "low";
       }
       const month = tab || (monthIdx !== -1 ? getVal(monthIdx, "June 2026") : "June 2026");
+      const supervisorValue = getVal(supervisorIdx, "").trim();
+      const supervisorEmail = /^[^\s@,;]+@[^\s@,;]+\.[^\s@,;]+$/.test(supervisorValue)
+        ? supervisorValue.toLowerCase()
+        : supervisorEmailsByName.get(supervisorValue.toLowerCase()) || "";
 
       const daysWorked = getVal(daysWorkedIdx, "30");
       const monthlyPay = getVal(monthlyPayIdx, "$0.00");
@@ -4107,6 +4123,7 @@ export async function getPayslipSheetReps(token: string, selectedTab?: string, c
         id: `payslip-rep-${i}`,
         name,
         email,
+        supervisorEmail,
         month,
         daysWorked,
         monthlyPay,
