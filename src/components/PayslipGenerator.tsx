@@ -910,11 +910,11 @@ export const PayslipGenerator: React.FC<PayslipGeneratorProps> = ({
                     BBB 5 Star Reviews {rep.bbbCount && rep.bbbCount > 1 ? `(${rep.bbbCount})` : ""}
                   </div>
                   <div className="col-span-6 bg-white text-black px-3 py-1.5 flex items-center justify-center font-black text-sm">
-                    {formatCurrency((rep.bbbCount !== undefined && rep.bbbCount > 0) ? rep.bbbCount * 5 : (rep.bbbReviewAmount || "$5.00"))}
+                    {rep.bbbAmountEarned ? formatCurrency(rep.bbbAmountEarned) : ""}
                   </div>
                 </div>
                 <p className="text-[9px] font-black italic text-black mt-1">
-                  *BBB Spiff is Included Inside the Total Spiffs amount
+                  * BBB Spiff is Included Inside the Total Spiffs amount
                 </p>
               </div>
             )}
@@ -1572,11 +1572,11 @@ export const PayslipGenerator: React.FC<PayslipGeneratorProps> = ({
                           BBB 5 Star Reviews
                         </div>
                         <div className="col-span-7 bg-white text-black px-3 py-1.5 flex items-center justify-center font-black text-sm">
-                          {formatCurrency(previewRep.bbbReviewAmount || "$5.00")}
+                          {previewRep.bbbAmountEarned ? formatCurrency(previewRep.bbbAmountEarned) : ""}
                         </div>
                       </div>
                       <p className="text-[9px] font-black italic text-black mt-1">
-                        *BBB Spiff is Included Inside the Total Spiffs amount
+                        * BBB Spiff is Included Inside the Total Spiffs amount
                       </p>
                     </div>
                   ) : (
