@@ -3758,6 +3758,7 @@ export interface PayslipRepData {
   otherBonus: string | number;
   total: string | number;
   bbbReviewAmount: string | number;
+  bbbAmountEarned?: string | number;
   includeBBBReview?: boolean;
   bbbCount?: number;
   rawData?: { [key: string]: any };
@@ -3904,7 +3905,11 @@ export async function getPayslipSheetReps(token: string, selectedTab?: string, c
       ? findRawCol("total", "total pay", "net pay") 
       : 14;
 
-    const bbbIdx = findRawCol("bbb 5 star reviews", "bbb 5 star", "bbb star", "bbb reviews", "bbb");
+    const bbbAmountEarnedIdx = findRawCol("bbb amount earned", "bbb earnings", "bbb payout", "amount earned", "earned amount") !== -1
+      ? findRawCol("bbb amount earned", "bbb earnings", "bbb payout", "amount earned", "earned amount")
+      : 16;
+    const bbbCountCandidateIdx = findRawCol("bbb count", "bbb 5 star reviews", "bbb 5 star", "bbb star", "bbb reviews", "5 star reviews", "bbb");
+    const bbbIdx = bbbCountCandidateIdx === bbbAmountEarnedIdx ? -1 : bbbCountCandidateIdx;
 
     const reps: PayslipRepData[] = [];
 
@@ -4102,6 +4107,8 @@ export async function getPayslipSheetReps(token: string, selectedTab?: string, c
       const otherBonus = getVal(otherBonusIdx, "-");
       const total = getVal(totalIdx, "$0.00");
       const bbbValStr = getVal(bbbIdx, "");
+      const bbbAmountEarnedValue = getVal(bbbAmountEarnedIdx, "").trim();
+      const bbbAmountEarned = bbbAmountEarnedValue && bbbAmountEarnedValue !== "-" ? bbbAmountEarnedValue : "";
       let bbbCount = 1;
       let includeBBB = false;
       let bbbReviewAmount = "$5.00";
@@ -4119,6 +4126,7 @@ export async function getPayslipSheetReps(token: string, selectedTab?: string, c
           }
         }
       }
+      if (bbbAmountEarned) includeBBB = true;
 
       reps.push({
         id: `payslip-rep-${i}`,
@@ -4140,6 +4148,7 @@ export async function getPayslipSheetReps(token: string, selectedTab?: string, c
         otherBonus,
         total,
         bbbReviewAmount,
+        bbbAmountEarned,
         includeBBBReview: includeBBB,
         bbbCount: bbbCount || 1,
         emailMatchSource,
