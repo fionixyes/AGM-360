@@ -340,13 +340,19 @@ export const PayslipGenerator: React.FC<PayslipGeneratorProps> = ({
       format: "a4"
     });
 
-    // Center image on A4 page
+    // Fit the complete payslip inside the printable A4 area.
     const pageWidth = 210;
+    const pageHeight = 297;
     const margin = 15;
     const maxImgWidth = pageWidth - margin * 2;
-    const imgHeight = (canvas.height * maxImgWidth) / canvas.width;
+    const maxImgHeight = pageHeight - margin * 2;
+    const imageScale = Math.min(maxImgWidth / canvas.width, maxImgHeight / canvas.height);
+    const imgWidth = canvas.width * imageScale;
+    const imgHeight = canvas.height * imageScale;
+    const imageX = (pageWidth - imgWidth) / 2;
+    const imageY = (pageHeight - imgHeight) / 2;
 
-    pdf.addImage(imgData, "JPEG", margin, 15, maxImgWidth, imgHeight, undefined, "FAST");
+    pdf.addImage(imgData, "JPEG", imageX, imageY, imgWidth, imgHeight, undefined, "FAST");
 
     const base64 = pdf.output("datauristring").split(",")[1];
     const cleanRepName = (repName || "Representative").replace(/[\\/:*?"<>|]/g, "").trim();
@@ -1238,6 +1244,11 @@ export const PayslipGenerator: React.FC<PayslipGeneratorProps> = ({
                                 ))}
                               </select>
                             </div>
+                          )}
+                          {rep.bbbAmountEarned && (
+                            <span className="ml-1 border-l border-amber-300 pl-2 text-[10px] font-black text-amber-800 dark:border-amber-800 dark:text-amber-200">
+                              BBB Spiff: {formatCurrency(rep.bbbAmountEarned)}
+                            </span>
                           )}
                         </div>
 
