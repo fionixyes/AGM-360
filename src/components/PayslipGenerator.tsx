@@ -21,10 +21,16 @@ interface PayslipGeneratorProps {
 
 const PAYSLIP_MANAGER_EMAIL = "mcano@agmarketingflorida.com";
 
-const getPayslipCc = (supervisorEmail?: string): string => {
-  return Array.from(new Set([supervisorEmail, PAYSLIP_MANAGER_EMAIL]
+const parseCcAddresses = (value: string): string[] => {
+  return value.split(/[;,]/).map(email => email.trim()).filter(Boolean);
+};
+
+const isValidEmailAddress = (email: string): boolean => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email);
+
+const getPayslipCc = (supervisorEmail?: string, additionalCc = ""): string => {
+  return Array.from(new Set([supervisorEmail, ...parseCcAddresses(additionalCc)]
     .map(email => email?.trim().toLowerCase())
-    .filter((email): email is string => !!email && /^[^\s@,;]+@[^\s@,;]+\.[^\s@,;]+$/.test(email))))
+    .filter((email): email is string => !!email && isValidEmailAddress(email))))
     .join(", ");
 };
 
@@ -58,6 +64,7 @@ export const PayslipGenerator: React.FC<PayslipGeneratorProps> = ({
   const [emailBody, setEmailBody] = useState<string>(
     "Dear {{FirstName}},\n\nPlease find attached your payslip for {{Month}}.\n\nKindly review and acknowledge receipt.\n\nIf you have any questions regarding your payment, please don't hesitate to reach out."
   );
+  const [ccEmails, setCcEmails] = useState<string>(PAYSLIP_MANAGER_EMAIL);
   const [signatureImg, setSignatureImg] = useState<string | null>(() => {
     return localStorage.getItem("agm_email_signature_img") || null;
   });
@@ -513,7 +520,7 @@ export const PayslipGenerator: React.FC<PayslipGeneratorProps> = ({
         emailBody,
         signatureImg
       );
-      const cc = getPayslipCc(rep.supervisorEmail);
+      const cc = getPayslipCc(rep.supervisorEmail, ccEmails);
 
       await sendGmailHTML(
         supervisorName || "AG Marketing HR",
@@ -583,9 +590,22 @@ export const PayslipGenerator: React.FC<PayslipGeneratorProps> = ({
     }
 
     if (bulkActionPrompt.action === "email") {
+      const invalidCc = parseCcAddresses(ccEmails).filter(email => !isValidEmailAddress(email));
+      if (invalidCc.length > 0) {
+        triggerAlert(`Enter valid CC email address(es): ${invalidCc.join(", ")}.`, "error");
+        return;
+      }
+
       const invalid = targetReps.find(rep => !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(rep.email));
       if (invalid) {
         triggerAlert(`Enter a valid recipient email for ${invalid.name}.`, "error");
+        return;
+      }
+      const invalidSupervisor = targetReps.find(rep =>
+        rep.supervisorEmail?.trim() && !isValidEmailAddress(rep.supervisorEmail.trim())
+      );
+      if (invalidSupervisor) {
+        triggerAlert(`Enter a valid supervisor CC email for ${invalidSupervisor.name}, or clear the field.`, "error");
         return;
       }
       setReps(prev => prev.map(rep => {
@@ -701,7 +721,7 @@ export const PayslipGenerator: React.FC<PayslipGeneratorProps> = ({
           emailBody,
           signatureImg
         );
-        const cc = getPayslipCc(rep.supervisorEmail);
+        const cc = getPayslipCc(rep.supervisorEmail, ccEmails);
 
         await sendGmailHTML(
           supervisorName || "AG Marketing HR",
@@ -1148,6 +1168,35 @@ export const PayslipGenerator: React.FC<PayslipGeneratorProps> = ({
                               )}
                             </div>
 
+                            <div className="flex flex-col gap-0.5">
+                              <label
+                                htmlFor={`payslip-supervisor-cc-${rep.id}`}
+                                className="text-[9px] font-bold uppercase text-slate-400"
+                              >
+                                Supervisor CC
+                              </label>
+                              <input
+                                id={`payslip-supervisor-cc-${rep.id}`}
+                                type="email"
+                                value={rep.supervisorEmail || ""}
+                                onChange={e => {
+                                  const supervisorEmail = e.target.value;
+                                  setReps(prev => prev.map(r =>
+                                    r.id === rep.id ? { ...r, supervisorEmail } : r
+                                  ));
+                                }}
+                                placeholder="Supervisor email (optional)"
+                                aria-label={`Supervisor CC email for ${rep.name}`}
+                                title={rep.supervisorValue ? `Column P: ${rep.supervisorValue}` : "No supervisor value found in Column P"}
+                                className="px-2 py-0.5 border border-slate-200 dark:border-slate-700 rounded text-[11px] bg-white dark:bg-slate-950 font-mono w-56 focus:outline-none focus:border-indigo-500"
+                              />
+                              {rep.supervisorValue && (
+                                <span className="text-[9px] text-slate-400" title="Original value in Column P">
+                                  Sheet: {rep.supervisorValue}
+                                </span>
+                              )}
+                            </div>
+
                             <span>Base: {formatCurrency(rep.monthlyPay)}</span>
                             <span>Bonus: {formatCurrency(rep.totalBonus)}</span>
                           </div>
@@ -1236,6 +1285,27 @@ export const PayslipGenerator: React.FC<PayslipGeneratorProps> = ({
             </h4>
 
             <div className="space-y-3">
+              <div>
+                <label className="text-[10px] font-bold text-slate-400 uppercase">CC addresses (comma- or semicolon-separated):</label>
+                <input
+                  type="text"
+                  value={ccEmails}
+                  onChange={e => setCcEmails(e.target.value)}
+                  placeholder="name@example.com, another@example.com"
+                  aria-label="Payslip email CC addresses"
+                  className="w-full p-2 border border-slate-200 dark:border-slate-800 rounded-xl text-xs bg-slate-50 dark:bg-slate-950 font-bold text-slate-800 dark:text-slate-100 focus:outline-none focus:border-indigo-500"
+                />
+                <p className="text-[9px] text-slate-500 mt-1">
+                  Effective CC for {previewRep?.name || "the selected representative"}:{" "}
+                  <span className="font-semibold text-indigo-600 dark:text-indigo-300">
+                    {getPayslipCc(previewRep?.supervisorEmail, ccEmails) || "None"}
+                  </span>
+                  {previewRep?.supervisorEmail
+                    ? " (includes their supervisor from Column P when available)."
+                    : " (no supervisor email found for this representative)."}
+                </p>
+              </div>
+
               <div>
                 <label className="text-[10px] font-bold text-slate-400 uppercase">Subject line:</label>
                 <input
